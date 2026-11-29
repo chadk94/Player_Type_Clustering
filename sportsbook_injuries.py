@@ -123,6 +123,7 @@ class TeamInjuries:
     key_minutes: dict = field(default_factory=dict)
     questionables: list = field(default_factory=list)
     unverified: list = field(default_factory=list)
+    coverage_notes: list = field(default_factory=list)
 
 
 def pending_key_players(observations):
@@ -205,6 +206,31 @@ def game_injuries(game, reports, roster, automatic, bundle):
         for reported, status in entry['players'].items():
             matches = names.get(compact(reported), set())
             if len(matches) != 1:
+                rotation = rotations.get(team)
+                approved_matches = [p for p in (rotation or [])
+                                    if compact(p['player_name']) == compact(reported)]
+                if not matches and len(approved_matches) == 1:
+                    # Identity and role importance can be checked from the full
+                    # approval without requiring a prop-model statistical profile.
+                    player = approved_matches[0]
+                    minutes = automatic.get(player['player_id'], player['minutes'])
+                    known = [m for m in (minutes, player['minutes']) if pd.notna(m)]
+                    info.statuses[reported] = status
+                    if known and max(known) > KEY_MINUTES:
+                        info.key_minutes[reported] = (minutes, max(known))
+                    elif not known:
+                        info.key_minutes[reported] = None
+                    if status == 'Out' and any(m > 0 for m in known):
+                        info.complete = False
+                        info.unverified.append(f'{reported} ({team})')
+                    if status == 'Questionable' and info.key_minutes.get(reported) is not None:
+                        info.questionables.append((pair, team, reported, *info.key_minutes[reported]))
+                    info.coverage_notes.append(f'{reported} ({team}): status matched using approved rotation')
+                    continue
+                if not matches and not approved_matches and status in ('Available', 'Probable'):
+                    info.statuses[reported] = status
+                    info.coverage_notes.append(f'{reported} ({team}): {status.lower()}; roster profile pending')
+                    continue
                 # Unknown is not generally zero. Only a confirmed Out plus the
                 # exact game's complete approval establishes exclusion. Q and
                 # Doubtful players can still return, even with zero minutes.
@@ -212,7 +238,7 @@ def game_injuries(game, reports, roster, automatic, bundle):
                         and _excluded_from_rotation(reported, rotations.get(team), automatic)):
                     info.statuses[reported] = status
                     continue
-                info.complete = False  # An unmatched name could be a previously listed player.
+                info.complete = False  # Ambiguous identity or unresolved availability without rotation evidence.
                 info.unverified.append(f'{reported} ({team})')
                 continue
             name = next(iter(matches))

@@ -199,6 +199,35 @@ render_live_dashboard(st, pd.read_csv(ROOT / 'preseason_archetypes.csv'))
         self.assertEqual(self.app.slider[0].value,40.)
         self.assertTrue(any('Approved game minutes' in c.value for c in self.app.caption))
 
+    def test_missing_profile_keeps_game_and_player_pages_available(self):
+        from test_linked_minutes_resilience import slate, seal, TIP
+        from minutes_sync import validate_feed
+        clock = self.mock('datetime', wraps=datetime)
+        clock.now.return_value = datetime(2026,11,18,12,tzinfo=timezone.utc)
+        raw = slate(self.roster, ('MEM','LAL'), None)
+        raw['approvals'][0]['players'][-1].update(player_id=1643133, player_name='Lawson Lovering')
+        self.imported.return_value = validate_feed(dict(bundles=[seal(raw)]), self.roster, '2026-27')
+        self.mock('next_team_game', return_value={'Opponent':'LAL','GameTimeUTC':TIP})
+        refresh = next(b for b in self.app.button if b.label == 'Refresh live data')
+        self.fragment_id = self.fragment_for(refresh)
+        refresh.click().run()
+        self.assert_no_errors()
+        select = self.app.selectbox(key='projection_team')
+        self.fragment_id = self.fragment_for(select)
+        select.select('MEM').run()
+        self.assert_no_errors()
+        self.app.selectbox(key='projection_player').select('Lawson Lovering').run()
+        self.assert_no_errors()
+        self.assertEqual(self.app.slider[0].value, 40.)
+        self.assertFalse(any('projections paused' in w.value for w in self.app.warning))
+        # Missing individual stats remain explicit; another player's page still works.
+        self.assertTrue(any('Unavailable' in c.value for c in self.app.caption))
+        known = raw['approvals'][0]['players'][0]['player_name']
+        self.app.selectbox(key='projection_player').select(known).run()
+        self.assert_no_errors()
+        shown = next(d.value for d in self.app.dataframe if 'Stat' in d.value and 'Projected' in d.value)
+        self.assertTrue(shown.loc[shown.Stat.eq('PTS'), 'Projected'].notna().all())
+
     def test_recent_role_toggle_preserves_player_model_and_reuses_snapshot(self):
         main = next(d.value for d in self.app.dataframe if 'Book implied total' in d.value and 'Projected' in d.value)
         counts = [m.call_count for m in (self.live,self.logs,self.effects,self.imported)]

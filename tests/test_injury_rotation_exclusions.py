@@ -106,12 +106,18 @@ class InjuryRotationExclusionTests(TestCase):
     def test_unresolved_statuses_ambiguity_and_incomplete_reports_stay_unchecked(self):
         game, reports, roster, bundle = fixture()
         key = date.fromisoformat(DAY), 'CHI@BKN', 'CHI'
-        for status in ('Questionable', 'Doubtful', 'Probable', 'Available'):
+        for status in ('Questionable', 'Doubtful'):
             with self.subTest(status=status):
                 reports[key]['players']['Orlando Robinson'] = status
                 info = game_injuries(game, reports, roster, {}, bundle)['CHI']
                 self.assertFalse(info.complete)
                 self.assertIn('Orlando Robinson (CHI)', info.unverified)
+        for status in ('Probable', 'Available'):
+            reports[key]['players']['Orlando Robinson'] = status
+            info = game_injuries(game, reports, roster, {}, bundle)['CHI']
+            self.assertTrue(info.complete)
+            self.assertFalse(info.unverified)
+            self.assertTrue(info.coverage_notes)
         reports[key]['players']['Orlando Robinson'] = 'Out'
         for field in ('partial', 'submitted'):
             changed = deepcopy(reports)

@@ -77,7 +77,8 @@ def read_feed(connection):
 
 def validate_feed(feed, roster, season):
     from approved_minutes import digest, validate_bundle, RosterProfileError
-    games, approvals, blocked, dates = [], [], [], set()
+    games, approvals, blocked, gaps, dates = [], [], [], [], set()
+    known = set(roster.PLAYER_ID)
     for raw in feed['bundles']:
         # Verify the complete original checksum and rotation constraints before
         # isolating profile problems. Never split an unverified payload.
@@ -91,15 +92,20 @@ def validate_feed(feed, roster, season):
             candidate = dict(schema='nba_approved_slate_v1', games=[game], approvals=records)
             candidate['bundle_id'] = digest(candidate)
             try:
-                validate_bundle(candidate, roster, season, allow_roster_moves=True)
+                validate_bundle(candidate, roster, season, allow_roster_moves=True, allow_missing_profiles=True)
             except RosterProfileError as exc:
                 blocked.append({**game, 'reason': str(exc)})
                 continue
             games.append(game)
             approvals.extend(records)
+            gaps.extend(dict(game_date=day, team=a['team'], player=p['player_name'],
+                             player_id=p['player_id'], minutes=p['minutes'])
+                        for a in records for p in a['players']
+                        if p['player_id'] not in known and p['minutes'] > 0)
     if not games and not blocked:
         return None
-    result = dict(schema='nba_linked_minutes_v1', games=games, approvals=approvals, blocked_games=blocked)
+    result = dict(schema='nba_linked_minutes_v1', games=games, approvals=approvals,
+                  blocked_games=blocked, profile_gaps=gaps)
     result['bundle_id'] = digest(result)
     return result
 
@@ -177,6 +183,12 @@ def render_sync(roster, season):
         with st.expander('Minutes sync details'):
             for game in blocked:
                 st.write(f"{game['game_date']}: {game['reason']}")
+    gaps = (state.get('bundle') or {}).get('profile_gaps', [])
+    if gaps:
+        with st.expander(f'{len(gaps)} player profiles pending — games remain available'):
+            st.caption('Your approved minutes are retained. Matching season stats are used where available; missing stats stay unavailable for that player. Their minutes are not redistributed.')
+            for row in gaps:
+                st.write(f"{row['game_date']} · {row['team']}: {row['player']} · {row['minutes']:g} approved min")
     if connection and state.get('bundle'):
         n = len(state['bundle']['approvals'])
         st.caption(f"NBA model linked · {n} approved team rotations · Auto-refresh every {FEED_REFRESH_SECONDS}s · Last checked {state.get('success_at')}.")

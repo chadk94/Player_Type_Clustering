@@ -16,8 +16,8 @@ def digest(value):
     return sha256(json.dumps(value, sort_keys=True, separators=(',', ':'), allow_nan=False).encode()).hexdigest()
 
 
-def validate_bundle(content, roster, season, *, allow_roster_moves=False, check_profiles=True):
-    """Reject incomplete/tampered exports and unmatched positive-minute players."""
+def validate_bundle(content, roster, season, *, allow_roster_moves=False, check_profiles=True, allow_missing_profiles=False):
+    """Validate exact rotations; callers may retain new, profile-pending identities."""
     try:
         bundle = json.loads(content) if isinstance(content, (str, bytes)) else content
         if bundle['schema'] != 'nba_approved_slate_v1': raise ValueError('Unsupported minutes file format')
@@ -60,6 +60,8 @@ def validate_bundle(content, roster, season, *, allow_roster_moves=False, check_
                 if not isinstance(pid,int) or isinstance(pid,bool) or pid in ids or pid in all_players:
                     raise ValueError('Duplicate or invalid player ID')
                 ids.add(pid); all_players.add(pid)
+                if not isinstance(player.get('player_name'), str) or not player['player_name'].strip():
+                    raise ValueError('Approved players need a name')
                 if isinstance(minutes,bool) or not isinstance(minutes,(int,float)) or not math.isfinite(minutes) or not 0 <= minutes <= 48:
                     raise ValueError('Minutes must be finite numbers from 0 to 48')
                 if player['injury_status'] in ('Out','Doubtful') and minutes != 0:
@@ -72,7 +74,7 @@ def validate_bundle(content, roster, season, *, allow_roster_moves=False, check_
                     if allow_roster_moves and pid in known:
                         if name_key(player['player_name']) not in aliases[pid]:
                             raise RosterProfileError(f"{record['team']}: {player['player_name']} ({pid}) does not match the name on its prop-model profile")
-                    elif minutes > 0 and known.get(pid) != team:
+                    elif minutes > 0 and known.get(pid) != team and not (allow_missing_profiles and pid not in known):
                         raise RosterProfileError(f"{record['team']}: {player['player_name']} ({pid}) needs a matching prop-model roster profile before import")
                 total += minutes
             if abs(total-240) > 1e-6 or starters != 5:
@@ -145,6 +147,10 @@ def projection_gaps(bundle, projections):
     for approval in bundle['approvals']:
         for player in approval['players']:
             if player['minutes'] <= 0: continue
+            if player['player_id'] not in profiles.index:
+                rows.append([player['player_name'], approval['team'], player['minutes'],
+                             'Profile pending; approved minutes retained. Other players remain available.'])
+                continue
             profile = profiles.loc[player['player_id']]
             missing = []
             if str(profile['Stat baseline']).startswith('Unavailable'):

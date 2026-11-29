@@ -207,6 +207,11 @@ def render_edge_injuries(ui, game, games, roster, projections, bundle):
             ui.caption('Awaiting a verified team report · ' + ', '.join(pending))
         if unverified:
             ui.caption('Coverage to verify · ' + ' · '.join(unverified))
+        coverage_notes = [note for info in selected_teams.values() for note in info.coverage_notes]
+        if coverage_notes:
+            with ui.expander('Injury roster notes'):
+                for note in coverage_notes:
+                    ui.caption(note)
         if older:
             ui.caption('Latest quarter-hour update unconfirmed. Statuses above may be stale.')
         ui.caption(f'Over {KEY_MINUTES} minutes in the workbook rotation or game projection. Minutes shown are for this game. '
@@ -1074,14 +1079,15 @@ def render_live_dashboard(ui, roster):
             day = pd.Timestamp(start).tz_convert('America/New_York').date()
             game_roster = roster_for_approved_games(source_roster, SEASON, day, approved_bundle)
             minutes = for_matchup(approved_bundle, game_roster, team, opponent, start)
-            moved = game_roster.loc[game_roster.TEAM_ID.ne(roster.TEAM_ID), ['PLAYER_ID', 'TEAM_ID']]
+            current_teams = roster.set_index('PLAYER_ID').TEAM_ID
+            moved = game_roster.loc[game_roster.TEAM_ID.ne(game_roster.PLAYER_ID.map(current_teams)), ['PLAYER_ID', 'TEAM_ID']]
             if not minutes and moved.empty:
                 return projections
             changed_ids = set(minutes).union(moved.PLAYER_ID)
             key = (tuple(sorted(minutes.items())), tuple(moved.itertuples(index=False, name=None)))
             if key not in game_projection_cache:
                 changed = build_projections(game_roster[game_roster.PLAYER_ID.isin(changed_ids)], history, teams, players,
-                    opening_games=OPENING_GAMES, fallback=fallback, approved_minutes=minutes, archetype_priors=archetype_priors, assist_samples=assist_samples, matched_players=matched_players)
+                    opening_games=OPENING_GAMES, fallback=fallback, approved_minutes=minutes, archetype_priors=archetype_priors, assist_samples=assist_samples)
                 game_projection_cache[key] = pd.concat(
                     [projections[~projections.PLAYER_ID.isin(changed_ids)], changed], ignore_index=True)
             return game_projection_cache[key]
@@ -1108,7 +1114,7 @@ def render_live_dashboard(ui, roster):
                     game_roster = roster_for_approved_games(source_roster, SEASON, day, approved_bundle)
                     changed = build_projections(game_roster[game_roster.PLAYER_ID.isin(minutes)], history, teams, players,
                         opening_games=OPENING_GAMES, fallback=fallback, approved_minutes=minutes,
-                        archetype_priors=archetype_priors, assist_samples=assist_samples, matched_players=matched_players)
+                        archetype_priors=archetype_priors, assist_samples=assist_samples)
                     changed['Minutes source'] = {'blended':'50/50 your + TabsNBA', 'yours':'Your rotation scenario', 'tabs':'TabsNBA rotation scenario'}[mode]
                     frame = pd.concat([own[~own.PLAYER_ID.isin(minutes)], changed], ignore_index=True)
                 game_projection_cache[key] = frame
@@ -1122,7 +1128,9 @@ def render_live_dashboard(ui, roster):
             key = (away, home, str(start), mode, hashlib.sha256(pd.util.hash_pandas_object(base).to_numpy().tobytes()).digest())
             if key not in matchup_frame_cache:
                 opponents = base.Team.map({away: home, home: away})
-                before = apply_matchup(base.assign(Opponent=opponents), roster, teams, prior_effects, current_effects)
+                game_roster = roster_for_approved_games(source_roster, SEASON,
+                    pd.Timestamp(start).tz_convert('America/New_York').date(), approved_bundle)
+                before = apply_matchup(base.assign(Opponent=opponents), game_roster, teams, prior_effects, current_effects)
                 if len(matchup_frame_cache) >= 96:
                     del matchup_frame_cache[next(iter(matchup_frame_cache))]
                 matchup_frame_cache[key] = base, before

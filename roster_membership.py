@@ -72,8 +72,28 @@ def roster_for_approved_games(roster, season, game_day, bundle):
     player history, labels, manual overrides and baseline minutes are untouched.
     """
     result = roster_on_date(roster, season, game_day)
-    if not bundle or bundle.get('schema') != 'nba_linked_minutes_v1':
+    if not bundle or bundle.get('schema') not in ('nba_linked_minutes_v1', 'nba_approved_slate_v1'):
         return result
+    # A validated approval supplies identity and minutes, not a statistical role.
+    # Keep new players as date-scoped placeholders so their allocation is never
+    # dropped or redistributed to teammates. Actual stats may still match them.
+    known = set(result.PLAYER_ID)
+    additions = {}
+    for approval in bundle['approvals']:
+        if approval['game_date'] != str(game_day):
+            continue
+        for player in approval['players']:
+            pid = player['player_id']
+            if pid in known:
+                continue
+            additions[pid] = dict(PLAYER_ID=pid, PLAYER_NAME=player['player_name'],
+                WorkbookPlayerName=player['player_name'], TEAM_ID=approval['team_id'],
+                TEAM_ABBREVIATION=approval['team'], PROJECTED_MIN=0.,
+                SEASON_ID=int(season[:4])+20000, HasHistoricalProfile=False,
+                ModelEligibleMinutes=False, FeatureDataStatus='approved_identity_profile_pending',
+                OffAssignmentSource='pending', DefAssignmentSource='pending')
+    if additions:
+        result = pd.concat([result, pd.DataFrame(additions.values()).reindex(columns=result.columns)], ignore_index=True)
     destinations = {p['player_id']: a['team_id'] for a in bundle['approvals']
                     if a['game_date'] == str(game_day) for p in a['players']}
     teams = result.PLAYER_ID.map(destinations)

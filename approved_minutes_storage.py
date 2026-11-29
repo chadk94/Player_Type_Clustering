@@ -34,7 +34,7 @@ def update_upload(state, content, roster, season, clear=False):
             (state['error'] and state.get('checked_moves') != ROSTER_MOVES)):
         state.update(bundle=None, seen_upload=fingerprint, checked_moves=ROSTER_MOVES, error=None)
         try:
-            state['bundle'] = validate_bundle(content, roster, season)
+            state['bundle'] = validate_bundle(content, roster, season, allow_missing_profiles=True)
             command(state, season, 'save', state['bundle'])
         except ValueError as exc:
             # A rejected replacement must not resurrect the older saved rotation.
@@ -69,7 +69,7 @@ def accept_reply(state, reply, roster, season):
             return
         try:
             # Browser storage is untrusted input, just like a fresh upload.
-            state['bundle'] = validate_bundle(reply['bundle'], roster, season)
+            state['bundle'] = validate_bundle(reply['bundle'], roster, season, allow_missing_profiles=True)
         except ValueError as exc:
             state['error'] = f'Saved minutes failed validation: {exc}'
 

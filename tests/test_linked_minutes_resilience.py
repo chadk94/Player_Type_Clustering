@@ -89,13 +89,13 @@ class LinkedMinutesResilienceTests(TestCase):
 
     def mixed_slate(self):
         bad = slate(self.roster)
-        bad['approvals'][0]['players'][-1].update(player_id=99999999, player_name='Unknown player')
+        bad['approvals'][0]['players'][-1].update(player_name='Unknown player')
         good = slate(self.roster, ('BOS','DET'), None)
         bad['games'].extend(good['games'])
         bad['approvals'].extend(good['approvals'])
         return seal(bad)
 
-    def test_unknown_player_pauses_only_its_game_and_never_uses_fallback_minutes(self):
+    def test_identity_conflict_pauses_only_its_game_and_never_uses_fallback_minutes(self):
         raw = self.mixed_slate()
         linked = validate_feed(dict(bundles=[raw]), self.roster, '2026-27')
         self.assertEqual(len(linked['games']),1)
