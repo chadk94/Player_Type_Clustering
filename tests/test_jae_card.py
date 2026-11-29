@@ -371,3 +371,43 @@ class JaeCardTests(TestCase):
         self.assertEqual(get()['offers'],[{'line':9.5, 'odds':125}])
         market['last_update'] = (self.now - timedelta(minutes=16)).isoformat()
         self.assertEqual(get()['offers'],[])
+
+class SheetRequestReliabilityTests(TestCase):
+    def test_only_explicit_prewrite_busy_reply_is_retried(self):
+        from unittest.mock import patch
+        from jae_card import sheet_request
+        connection='https://script.google.com/macros/s/'+'x'*40+'/exec#'+'a'*64
+        response=Mock(status_code=200)
+        response.json.side_effect=[dict(ok=False,code='TRACKER_BUSY',retryable=True),dict(ok=True,existing=[])]
+        with patch('requests.post',return_value=response) as post,patch('time.sleep') as sleep:
+            self.assertTrue(sheet_request(connection,'check','2026-11-29')['ok'])
+        self.assertEqual(post.call_count,2)
+        self.assertEqual(post.call_args_list[0],post.call_args_list[1])
+        sleep.assert_called_once_with(1)
+
+    def test_persistent_busy_is_bounded_and_specific(self):
+        from unittest.mock import patch
+        from jae_card import sheet_request
+        connection='https://script.google.com/macros/s/'+'x'*40+'/exec#'+'a'*64
+        response=Mock(status_code=200)
+        response.json.return_value=dict(ok=False,code='TRACKER_BUSY',retryable=True)
+        with patch('requests.post',return_value=response) as post,patch('time.sleep'):
+            with self.assertRaisesRegex(ValueError,'busy refreshing'):
+                sheet_request(connection,'append','2026-11-29')
+        self.assertEqual(post.call_count,3)
+
+    def test_ambiguous_failure_or_validation_error_is_never_replayed(self):
+        from unittest.mock import patch
+        import requests
+        from jae_card import sheet_request
+        connection='https://script.google.com/macros/s/'+'x'*40+'/exec#'+'a'*64
+        with patch('requests.post',side_effect=requests.Timeout) as post:
+            with self.assertRaisesRegex(ValueError,'did not confirm delivery'):
+                sheet_request(connection,'append','2026-11-29')
+        self.assertEqual(post.call_count,1)
+        response=Mock(status_code=200)
+        response.json.return_value=dict(ok=False,code='ALT_IDENTITY',detail='do not display private diagnostics')
+        with patch('requests.post',return_value=response) as post:
+            with self.assertRaisesRegex(ValueError,'does not match its saved player'):
+                sheet_request(connection,'append','2026-11-29')
+        self.assertEqual(post.call_count,1)

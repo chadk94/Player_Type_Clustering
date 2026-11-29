@@ -297,25 +297,43 @@ def card_quotes(picks, fetch=current_event, clock=lambda: datetime.now(timezone.
 def sheet_request(connection, action, day, *, ids=(), rows=(), edits=(), alt_edits=()):
     """Use the private write key only for the owner's selected Google deployment."""
     import requests
+    import time
     endpoint, separator, key = connection.partition('#')
     if (not separator or not re.fullmatch(r'https://script\.google\.com/macros/s/[\w-]{20,200}/exec', endpoint)
             or not re.fullmatch(r'[a-f0-9]{64}', key)):
         raise ValueError('Paste the connection from the Jae card menu in your Google Sheet.')
     body = dict(key=key, action=action, day=day, ids=list(ids), rows=list(rows), edits=list(edits), alt_edits=list(alt_edits))
-    try:
-        response = requests.post(endpoint, json=body, timeout=(4,25), allow_redirects=False)
-        if response.status_code in (302, 303):
-            location = response.headers.get('Location','')
-            if not location.startswith('https://script.googleusercontent.com/'):
-                raise ValueError('Google needs the sheet owner to finish the connection setup.')
-            response = requests.get(location, timeout=(4,20), allow_redirects=False)
-        response.raise_for_status()
-        data = response.json()
-    except (requests.RequestException, requests.JSONDecodeError):
-        raise ValueError('Google did not confirm delivery. Retry to check the sheet for existing rows.') from None
-    if not isinstance(data, dict) or data.get('ok') is not True:
-        raise ValueError('The sheet rejected the request. Check its connection and daily headers.')
-    return data
+    for attempt in range(3):
+        try:
+            response = requests.post(endpoint, json=body, timeout=(4,25), allow_redirects=False)
+            if response.status_code in (302, 303):
+                location = response.headers.get('Location','')
+                if not location.startswith('https://script.googleusercontent.com/'):
+                    raise ValueError('Google needs the sheet owner to finish the connection setup.')
+                response = requests.get(location, timeout=(4,20), allow_redirects=False)
+            response.raise_for_status()
+            data = response.json()
+        except (requests.RequestException, requests.JSONDecodeError):
+            # An ambiguous timeout may follow a committed write. Do not replay it.
+            raise ValueError('Google did not confirm delivery. Retry to check the sheet for existing rows.') from None
+        if isinstance(data, dict) and data.get('ok') is True:
+            return data
+        # This reply is issued only before the script acquires its write lock.
+        if isinstance(data, dict) and data.get('code') == 'TRACKER_BUSY' and data.get('retryable') is True:
+            if attempt < 2:
+                time.sleep(attempt + 1)
+                continue
+            raise ValueError('Jae’s tracker is busy refreshing. Nothing was sent by this request. Wait a moment and click Send again; existing plays will not be duplicated.')
+        messages = {
+            'CARD_HEADERS': 'The daily card headers changed. Restore its header row before sending.',
+            'ALT_IDENTITY': 'An alternate update does not match its saved player, game or main line. Existing card terms were preserved.',
+            'ORIGINAL_PRICE': 'A saved original price is missing. Restore that quote before changing its play-to.',
+            'ALT_QUOTE': 'A selected alternate has no valid FanDuel quote. Refresh alternate prices before sending.',
+            'ALT_CHOICE': 'A selected alternate could not be read. Reselect it before sending.',
+            'CARD_TIME': 'The card contains an unreadable game or quote time.',
+        }
+        code = data.get('code') if isinstance(data, dict) else None
+        raise ValueError(messages.get(code, 'The sheet rejected the request. Check its connection and daily headers.'))
 
 
 def send_card(day, picks, connection, request=sheet_request, fetch=current_event):
