@@ -59,6 +59,7 @@ from player_navigation import (apply_pending_navigation, selected_game_context,
 from approved_minutes import render_import, for_matchup, projection_gaps, game_minutes_caption, unmatched_minutes_message, blocked_matchup_message
 from import_minutes import TEAM_IDS
 from schedule_feed import load_daily_schedule, ScheduleMemory
+from b2b_schedule import render_team_edge_heading
 from sportsbook_lines import (BOOKS, SELECTABLE_BOOKS, MARKETS, projection_markets, FANDUEL_THREES_OVER_ONLY, OddsFeedError, read_feed, next_matchup,
                               game_quotes, player_quotes, compare_with_book, comparison_style, TEAM_NAMES)
 
@@ -577,7 +578,11 @@ def render_ranked_edges(ui, ranked, columns, roster, effects, game, book, day, p
 
     exports = []
     for group, rows in groups:
-        ui.subheader(f'{group} — {len(rows)} edges')
+        if games is None:
+            game_day = pd.Timestamp(game['GameTimeUTC']).tz_convert('America/New_York').date()
+            render_team_edge_heading(ui, group, len(rows), SEASON, game_day)
+        else:
+            ui.subheader(f'{group} — {len(rows)} edges')
         if rows.empty:
             ui.info('No eligible edges for this team match the current filters.')
             continue

@@ -54,7 +54,7 @@ class ScheduleMemory:
             return backup
 
 
-def validate_daily_schedule(payload, season_year, date):
+def validate_daily_schedule(payload, season_year, date, *, include_completed=False):
     if not isinstance(payload, dict) or not isinstance(payload.get('events'), list):
         raise ValueError('Schedule response is missing its event list')
     event_ids = set()
@@ -72,11 +72,11 @@ def validate_daily_schedule(payload, season_year, date):
         if event.get('season', {}).get('type') != 2:
             continue
         # Do not silently turn a damaged regular-season event into "no games".
-        one = parse_schedule({'events': [event]}, season_year)
+        one = parse_schedule({'events': [event]}, season_year, include_completed=include_completed)
         completed = event.get('status', {}).get('type', {}).get('completed')
-        if not completed and len(one) != 2:
+        if (include_completed or not completed) and len(one) != 2:
             raise ValueError('Schedule returned an incomplete matchup')
-    frame = parse_schedule(payload, season_year)
+    frame = parse_schedule(payload, season_year, include_completed=include_completed)
     if frame.TEAM_ID.duplicated().any():
         raise ValueError('Schedule returned more than one game for a team')
     return frame

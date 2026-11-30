@@ -149,13 +149,13 @@ def load_live_state(season, team_cache=None):
             'as_of': datetime.now(timezone.utc).isoformat(), 'source': 'ESPN regular-season standings and player summaries'}
 
 
-def parse_schedule(payload, season_year):
+def parse_schedule(payload, season_year, *, include_completed=False):
     rows = []
     for event in payload.get('events', []):
         scope = event.get('season', {})
         if scope.get('year') != season_year or scope.get('type') != 2:
             continue
-        if event.get('status', {}).get('type', {}).get('completed'):
+        if event.get('status', {}).get('type', {}).get('completed') and not include_completed:
             continue
         competition = event.get('competitions', [{}])[0]
         competitors = competition.get('competitors', [])
