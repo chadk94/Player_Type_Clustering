@@ -30,10 +30,10 @@ def rotation_240(values):
     return result
 
 
-def minutes_plan(base, references, game, now):
+def minutes_plan(base, references, game, now, *, approved_absences=None):
     """Require complete team coverage; retain explicitly saved browser snapshots.
 
-    Only an explicit Tabs OUT status overrides the arithmetic mean. An omitted
+    Explicit Tabs OUT and approved injury absences override the arithmetic mean. An omitted
     player has a zero Tabs allocation only in a fully matched browser rotation
     totaling 240, fresh when captured; omissions are not injury designations.
     Source-only scenarios retain the two complete source rotations separately.
@@ -45,6 +45,8 @@ def minutes_plan(base, references, game, now):
     metadata['Minutes blend status'] = 'Pending — fresh TabsNBA rotation unavailable'
     metadata['Tabs source time'] = ''
     metadata['Tabs minutes saved'] = False
+    approved_absences = approved_absences or {}
+    metadata['Approved injury status'] = metadata.PLAYER_ID.map(approved_absences).fillna('')
     plans = dict(blended={}, yours={}, tabs={})
     for team, rows in base.groupby('Team', sort=False):
         positions = metadata.Team.eq(team)
@@ -101,14 +103,16 @@ def minutes_plan(base, references, game, now):
         try:
             tab_rotation = rotation_240(tabs)
             average = (own + tabs) / 2
-            explicit_out = [pid for pid,status in statuses.items() if status=='Out']
-            average.loc[explicit_out] = 0.
+            explicit_out = set(pid for pid,status in statuses.items() if status=='Out')
+            explicit_out.update(pid for pid in own.index if own[pid] == 0 and
+                                approved_absences.get(pid) in ('Out', 'Doubtful'))
+            average.loc[list(explicit_out)] = 0.
             blended = rotation_240(average)
         except ValueError:
             continue
         for key, values in [('blended', blended), ('yours', own), ('tabs', tab_rotation)]:
             plans[key].update(values.to_dict())
-        metadata.loc[positions, 'Minutes blend status'] = '50/50 your + TabsNBA; explicit OUT stays out; 240-minute rotation'
+        metadata.loc[positions, 'Minutes blend status'] = '50/50 your + TabsNBA; approved injury absences and Tabs OUT stay out; 240-minute rotation'
         metadata.loc[positions, 'Tabs minutes saved'] = saved
         if saved:
             metadata.loc[positions, 'Minutes blend status'] += '; using saved Tabs minutes — live check pending'

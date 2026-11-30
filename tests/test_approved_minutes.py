@@ -2,7 +2,7 @@ from copy import deepcopy
 import json
 import unittest
 import pandas as pd
-from approved_minutes import digest, validate_bundle, for_matchup, projection_gaps, unmatched_minutes_message
+from approved_minutes import digest, validate_bundle, for_matchup, approved_absences_for_matchup, projection_gaps, unmatched_minutes_message
 from live_projections import build_projections, STAT_NAMES
 from import_minutes import TEAM_IDS
 
@@ -31,6 +31,20 @@ def reseal(bundle):
 
 
 class ApprovalTests(unittest.TestCase):
+    def test_approved_absences_only_apply_to_exact_game_and_injury_zeroes(self):
+        bundle, _ = example()
+        bundle['approvals'][0]['players'][-1]['injury_status'] = 'Out'
+        bundle['approvals'][1]['players'][-1]['injury_status'] = 'Doubtful'
+        original = deepcopy(bundle)
+        self.assertEqual(approved_absences_for_matchup(bundle,'DET','BOS','2026-10-22T01:00:00Z'),
+                         {7:'Out',17:'Doubtful'})
+        for opponent,start in [('BOS','2026-10-23T01:00:00Z'),('CHI','2026-10-22T01:00:00Z'),
+                               ('BOS',None),('BOS','2026-10-21T18:00:00')]:
+            self.assertEqual(approved_absences_for_matchup(bundle,'DET',opponent,start),{})
+        self.assertEqual(bundle,original)
+        bundle['approvals'][0]['players'][-1]['injury_status'] = 'Available'
+        self.assertEqual(approved_absences_for_matchup(bundle,'BOS','DET','2026-10-22T01:00:00Z'),{17:'Doubtful'})
+
     def test_saved_file_notice_matches_exact_game_and_eastern_date(self):
         bundle,roster=example()
         original=deepcopy(bundle)

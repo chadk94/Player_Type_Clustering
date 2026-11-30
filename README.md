@@ -1754,8 +1754,11 @@ does not blur their different effects on an Over or Under.
   A fresh, matched full rotation now blends 50/50 with the user's minutes, before player
   rates, matchup effects and normal team allocation, on all projection pages. If either
   source has a healthy player at zero, average both values normally: 8 and 0 become 4.
-  Only explicit Tabs **OUT** statuses override the mean and stay at zero.
-  Rebalance active minutes to 240, retaining explicit OUT zeroes and a 48-minute cap. Source
+  Explicit Tabs **OUT** statuses and game-specific approved **Out/Doubtful** injury zeroes
+  override the mean and stay at zero, even if the other source has not caught up. Healthy
+  zero-minute reserves still average normally. Injury exclusions apply only to that approved
+  date and opponent; a new healthy approval releases the restriction.
+  Rebalance active minutes to 240, retaining injury zeroes and a 48-minute cap. Source
   totals within two minutes of 240 allow rounding reconciliation; larger gaps, unknown
   profiles or missing active players leave that team's original minutes in use and unchecked.
   Exception: if every supplied browser row is fresh and mapped, with known Projected/Out

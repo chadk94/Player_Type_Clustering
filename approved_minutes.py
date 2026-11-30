@@ -106,6 +106,25 @@ def for_matchup(bundle, roster, team, opponent, start):
     return result
 
 
+def approved_absences_for_matchup(bundle, team, opponent, start):
+    """Keep explicit injury zeroes scoped to the approved game, not future games."""
+    if not bundle or start is None or team not in TEAM_IDS or opponent not in TEAM_IDS:
+        return {}
+    timestamp = pd.Timestamp(start)
+    if timestamp.tzinfo is None:
+        return {}
+    day = str(timestamp.tz_convert('America/New_York').date())
+    ids = {TEAM_IDS[team], TEAM_IDS[opponent]}
+    matches = [g for g in bundle['games'] if g['game_date'] == day and
+               {g['away_team_id'], g['home_team_id']} == ids]
+    if len(matches) != 1:
+        return {}
+    key = matches[0]['game_key']
+    return {p['player_id']: p['injury_status'] for a in bundle['approvals']
+            if a['game_key'] == key and a['team_id'] in ids for p in a['players']
+            if p['minutes'] == 0 and p['injury_status'] in ('Out', 'Doubtful')}
+
+
 def blocked_matchup_message(bundle, team, opponent, start):
     """Never substitute fallback minutes for a rejected game approval."""
     if not bundle or start is None or team not in TEAM_IDS or opponent not in TEAM_IDS:

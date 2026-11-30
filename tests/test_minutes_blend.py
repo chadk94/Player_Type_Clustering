@@ -5,7 +5,7 @@ import pandas as pd
 
 from minutes_blend import minutes_plan, rotation_240
 from edge_review import assess_edges
-from edge_rating_table import minutes_popup
+from edge_rating_table import minutes_popup, minutes_source_detail
 from test_edge_review import raw_team, finalized, reference, edge, healthy, NOW, GAME
 
 
@@ -17,6 +17,45 @@ def references(values):
 
 
 class MinutesBlendTests(unittest.TestCase):
+    def test_approved_injury_zero_cannot_be_revived_by_tabs(self):
+        base=raw_team()
+        values=base.set_index('PLAYER_ID')['Projected minutes'].to_dict()
+        values.update({1:0.,9:30.})
+        refs=references(values).assign(source_status='Projected',source_mode='Browser comparison')
+        originals=(base.copy(deep=True),refs.copy(deep=True))
+        for status in ('Out','Doubtful'):
+            for saved in (False,True):
+                plans,meta=minutes_plan(base,refs.assign(source_saved=saved),GAME,NOW,
+                                        approved_absences={9:status})
+                self.assertEqual(plans['blended'][9],0.)
+                self.assertEqual(plans['yours'][9],0.)
+                self.assertEqual(plans['tabs'][9],30.)  # Preserve the source for comparison.
+                self.assertAlmostEqual(sum(plans['blended'].values()),240.)
+                self.assertTrue(all(0<=v<=48 for v in plans['blended'].values()))
+                detail=minutes_source_detail(meta.loc[meta.PLAYER_ID.eq(9)].iloc[0].to_dict() |
+                                             {'Projected minutes':0.})
+                self.assertIn(f'lists this player as {status.lower()}',detail)
+        # A later healthy approval removes the restriction. A healthy zero keeps averaging.
+        plans,_=minutes_plan(base,refs,GAME,NOW,approved_absences={})
+        self.assertEqual(plans['blended'][9],15.)
+        self.assertEqual(plans['blended'][1],15.)
+        pd.testing.assert_frame_equal(base,originals[0]);pd.testing.assert_frame_equal(refs,originals[1])
+
+    def test_approved_and_tabs_absences_on_both_teams_preserve_totals(self):
+        bos=raw_team();det=raw_team().assign(Team='DET',Opponent='BOS')
+        det.PLAYER_ID+=10
+        base=pd.concat([bos,det],ignore_index=True)
+        values=bos.set_index('PLAYER_ID')['Projected minutes'].to_dict();values.update({1:0.,9:30.})
+        refs=references(values).assign(source_status='Projected')
+        refs.loc[refs.PLAYER_ID.eq(1),'source_status']='Out'
+        other=refs.assign(Team='DET',Opponent='BOS');other.PLAYER_ID+=10
+        plans,_=minutes_plan(base,pd.concat([refs,other],ignore_index=True),GAME,NOW,
+                             approved_absences={9:'Out',19:'Out'})
+        for offset in (0,10):
+            self.assertEqual(plans['blended'][offset+1],0.)
+            self.assertEqual(plans['blended'][offset+9],0.)
+            self.assertAlmostEqual(sum(plans['blended'][offset+i] for i in range(1,10)),240.)
+
     def test_average_preserves_sources_and_total(self):
         base=raw_team();original=base.copy(deep=True)
         tabs=base.set_index('PLAYER_ID')['Projected minutes'].to_dict();tabs.update({1:24.,2:36.})

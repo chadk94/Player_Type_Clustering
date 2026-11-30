@@ -204,6 +204,9 @@ def minutes_source_detail(row):
     lines = [f'Your projection: {minutes("Your minutes")}',
              f'TabsNBA projection: {minutes("Tabs minutes")}',
              f'Used by model: {minutes("Projected minutes")}']
+    injury = row.get('Approved injury status', '')
+    if injury in ('Out', 'Doubtful'):
+        lines.append(f'Your approved rotation lists this player as {injury.lower()}; model minutes stay at 0 even if Tabs still projects minutes.')
     basis = str(row.get('Tabs minutes basis', ''))
     if basis.startswith('Assumed 0'):
         lines.append('TabsNBA’s 0 is inferred from its complete rotation; this player was not listed.')

@@ -56,7 +56,7 @@ from points_tracking import snapshot as probability_snapshot, render_probability
 from opponent_selection import render_opponent_selector
 from player_navigation import (apply_pending_navigation, selected_game_context,
                                render_player_navigation, queue_player_selection, send_player_navigation)
-from approved_minutes import render_import, for_matchup, projection_gaps, game_minutes_caption, unmatched_minutes_message, blocked_matchup_message
+from approved_minutes import render_import, for_matchup, approved_absences_for_matchup, projection_gaps, game_minutes_caption, unmatched_minutes_message, blocked_matchup_message
 from import_minutes import TEAM_IDS
 from schedule_feed import load_daily_schedule, ScheduleMemory
 from b2b_schedule import render_team_edge_heading
@@ -1104,8 +1104,9 @@ def render_live_dashboard(ui, roster):
             game = dict(Home=team, Away=opponent, GameTimeUTC=pd.Timestamp(start))
             refs = st.session_state.get('tabs_minutes_reference')
             now = pd.Timestamp.now(tz='UTC')
-            plan = rotation_plan_cache.get((own, refs, game), now,
-                lambda: minutes_plan(own, refs, game, now), lambda: source_deadlines(refs))
+            absences = approved_absences_for_matchup(approved_bundle, team, opponent, start)
+            plan = rotation_plan_cache.get((own, refs, game, absences), now,
+                lambda: minutes_plan(own, refs, game, now, approved_absences=absences), lambda: source_deadlines(refs))
             return own, *plan
 
         def project_for_game(team, opponent, start, mode='blended'):
@@ -1256,7 +1257,7 @@ def render_live_dashboard(ui, roster):
             ui.caption(f"{row['Offensive archetype']} · {row['Defensive archetype']} · {row['Projected minutes']:.1f} projected minutes ({row['Minutes source']})")
             if 'Minutes blend status' in row:
                 if str(row['Minutes blend status']).startswith('50/50'):
-                    ui.caption(f"Your minutes: {row['Your minutes']:.1f} · TabsNBA: {row['Tabs minutes']:.1f}. Healthy zeroes are averaged; explicit Tabs OUT stays at zero. Team minutes stay at 240. A manual slider setting overrides the blend for this preview.")
+                    ui.caption(f"Your minutes: {row['Your minutes']:.1f} · TabsNBA: {row['Tabs minutes']:.1f}. Healthy zeroes are averaged; approved injury absences and Tabs OUT stay at zero. Team minutes stay at 240. A manual slider setting overrides the blend for this preview.")
                     if row.get('Tabs minutes saved',False):
                         ui.caption('Using the last saved Tabs minutes while the live comparison reconnects.')
                 else:
