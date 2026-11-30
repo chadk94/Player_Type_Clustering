@@ -12,6 +12,12 @@ from sportsbook_lines import BOOKS, MARKETS, TEAM_NAMES, OddsFeedError, american
 
 DENVER = ZoneInfo('America/Denver')
 CONFIDENCE_TIERS = {5: 'Low', 10: 'Medium', 15: 'High'}
+RELATED_UNDERS = {'PTS': 'Points', 'PR': 'P+R', 'PA': 'P+A', '3PM': 'Threes', 'PRA': 'P+R+A'}
+CARD_MARKETS = {**MARKETS, 'player_points_rebounds': 'PR', 'player_points_assists': 'PA'}
+
+
+def related_under_pick(pick):
+    return pick['side'] == 'Under' and pick['stat'] in ('PTS', '3PM', 'PRA')
 
 
 class QuoteReviewRequired(ValueError):
@@ -34,7 +40,7 @@ def worst_price(odds, cents=5):
 
 def current_event(event_id, stats, alternate_stats):
     from FanduelScrape import get_odds_api_key
-    base = [key for key, stat in MARKETS.items() if stat in stats]
+    base = [key for key, stat in CARD_MARKETS.items() if stat in stats]
     alts = [key + '_alternate' for key, stat in MARKETS.items() if stat in alternate_stats]
     if alternate_stats:
         alts.append('player_double_double')
@@ -143,13 +149,55 @@ def next_over(pick, prices):
     return {'line': target, 'odds': next(iter(odds)) if len(odds) == 1 else None}
 
 
-def shopping_prices(pick, ladders):
+def related_under_prices(event, now):
+    """Use exact, fresh main-market Under quotes; never infer a related price."""
+    prices = defaultdict(lambda: defaultdict(set))
+    for book in event.get('bookmakers', []):
+        if book.get('key') != 'fanduel':
+            continue
+        for market in book.get('markets', []):
+            stat = CARD_MARKETS.get(market.get('key'))
+            if stat not in RELATED_UNDERS:
+                continue
+            try:
+                updated = market.get('last_update') or book.get('last_update')
+                age = (now - datetime.fromisoformat(updated.replace('Z', '+00:00'))).total_seconds()
+                if not -60 <= age <= 900:
+                    continue
+            except (AttributeError, TypeError, ValueError):
+                continue
+            for outcome in market.get('outcomes', []):
+                if outcome.get('name') != 'Under' or not outcome.get('description'):
+                    continue
+                try:
+                    line, odds = float(outcome['point']), float(outcome['price'])
+                    if not math.isfinite(line) or line < 0 or line * 2 % 1 or not odds.is_integer() or abs(odds) < 100:
+                        continue
+                except (TypeError, ValueError, KeyError):
+                    continue
+                prices[sportsbook_player_key(outcome['description']), stat][line].add(int(odds))
+    return {key: {'stat': key[1], 'line': line, 'odds': next(iter(odds))}
+            for key, lines in prices.items() if len(lines) == 1
+            for line, odds in lines.items() if len(odds) == 1}
+
+
+def card_quote_stats(picks):
+    stats = {p['stat'] for p in picks}
+    if any(related_under_pick(p) for p in picks):
+        stats.update(RELATED_UNDERS)
+    return stats
+
+
+def shopping_prices(pick, ladders, related=None):
     name, stat, side = sportsbook_player_key(pick['player']), pick['stat'], pick['side']
     ladder = ladders.get((name, stat, side), {})
     offers = [{'line':line, 'odds':next(iter(prices))} for line, prices in sorted(ladder.items())
               if len(prices) == 1 and (line > pick['line'] if side == 'Over' else line < pick['line'])]
     double = ladders.get((name, 'DD', 'Yes'), {}).get(0, set()) if side == 'Over' else set()
-    return {'offers': offers, 'double': next(iter(double)) if len(double) == 1 else None}
+    result = {'offers': offers, 'double': next(iter(double)) if len(double) == 1 else None}
+    if related_under_pick(pick) and related is not None:
+        result['related'] = [related[name, s] for s in RELATED_UNDERS if s != stat and (name, s) in related]
+    return result
 
 
 def valid_alt_choice(pick):
@@ -163,6 +211,9 @@ def valid_alt_choice(pick):
         return choice
     if choice == 'dd' and pick['side'] == 'Over':
         return choice
+    if (isinstance(choice, str) and re.fullmatch(r'related:(PTS|PR|PA|3PM|PRA):\d+(?:\.5)?', choice)
+            and related_under_pick(pick) and choice.split(':')[1] != pick['stat']):
+        return choice
     if isinstance(choice, str) and re.fullmatch(r'line:\d+(?:\.5)?', choice):
         line = float(choice[5:])
         if (line > pick['line'] if pick['side'] == 'Over' else line < pick['line']):
@@ -173,6 +224,8 @@ def valid_alt_choice(pick):
 def missing_alt_quote(choice, shopping):
     choices = choice if isinstance(choice, list) else [choice]
     return any((c == 'dd' and shopping['double'] is None) or
+               (c.startswith('related:') and not any(o['stat'] == c.split(':')[1] and o['line'] == float(c.split(':')[2])
+                                                     for o in shopping.get('related', []))) or
                (c.startswith('line:') and not any(o['line'] == float(c[5:]) for o in shopping['offers']))
                for c in choices)
 
@@ -187,13 +240,14 @@ def alternate_quotes(picks, fetch=current_event, clock=lambda: datetime.now(time
         try:
             if not re.fullmatch(r'[a-fA-F0-9]{32}', event_id):
                 raise ValueError('Event unavailable.')
-            event = fetch(event_id, {p['stat'] for p in group}, {p['stat'] for p in group})
+            event = fetch(event_id, card_quote_stats(group), {p['stat'] for p in group})
             now = clock()
             start = datetime.fromisoformat(event['commence_time'].replace('Z', '+00:00'))
             if event['id'] != event_id or start <= now:
                 raise ValueError('Game has started or is unavailable.')
             game = f"{TEAM_NAMES[event['away_team']]} @ {TEAM_NAMES[event['home_team']]}"
             ladders = alternate_prices(event, now)
+            related = related_under_prices(event, now)
         except (ValueError, KeyError, OddsFeedError):
             skipped.extend(f"{p['player']}: alternate prices unavailable; existing card unchanged." for p in group)
             continue
@@ -201,7 +255,7 @@ def alternate_quotes(picks, fetch=current_event, clock=lambda: datetime.now(time
             if game != p['game'] or start.astimezone(DENVER).date().isoformat() != p['day']:
                 skipped.append(f"{p['player']}: alternate game/date mismatch.")
                 continue
-            shopping = shopping_prices(p, ladders)
+            shopping = shopping_prices(p, ladders, related)
             choice = valid_alt_choice(p)
             if not preview and missing_alt_quote(choice, shopping):
                 skipped.append(f"{p['player']}: selected alternate has no fresh FanDuel quote; existing card unchanged.")
@@ -225,7 +279,13 @@ def preview_alternates(picks, fetch=current_event):
             options.append({'value': f'line:{line:g}', 'label': f"{label} · FD {o['odds']:+d}"})
         if p['shopping']['double'] is not None:
             options.append({'value': 'dd', 'label': f"Double-double · FD {p['shopping']['double']:+d}"})
-        result[p['id']] = {'options': options, 'quoted': p['quoted']}
+        for o in p['shopping'].get('related', []):
+            options.append({'value': f"related:{o['stat']}:{o['line']:g}", 'group': 'related',
+                            'label': f"Under {o['line']:g} {RELATED_UNDERS[o['stat']]} · FD {o['odds']:+d}"})
+        unavailable = [label for stat, label in RELATED_UNDERS.items() if stat != p['stat']
+                       and stat not in {o['stat'] for o in p['shopping'].get('related', [])}]
+        result[p['id']] = {'options': options, 'quoted': p['quoted'],
+                          'related_unavailable': unavailable if related_under_pick(p) else []}
     return result, skipped
 
 
@@ -240,7 +300,7 @@ def card_quotes(picks, fetch=current_event, clock=lambda: datetime.now(timezone.
         try:
             if not re.fullmatch(r'[a-fA-F0-9]{32}', event_id):
                 raise ValueError('unrecognized event')
-            event = fetch(event_id, {p['stat'] for p in group}, {p['stat'] for p in group})
+            event = fetch(event_id, card_quote_stats(group), {p['stat'] for p in group})
             now = clock()
             start = datetime.fromisoformat(event['commence_time'].replace('Z', '+00:00'))
             if event['id'] != event_id or start <= now:
@@ -248,6 +308,7 @@ def card_quotes(picks, fetch=current_event, clock=lambda: datetime.now(timezone.
             game = f"{TEAM_NAMES[event['away_team']]} @ {TEAM_NAMES[event['home_team']]}"
             quotes = game_quotes(event, [p['player'] for p in group], 'fanduel', now)
             ladders = alternate_prices(event, now)
+            related = related_under_prices(event, now)
         except (OddsFeedError, ValueError, TypeError, KeyError, AttributeError):
             skipped.extend(f"{p['player']} {p['side']} {p['line']:g} {p['stat']} (FanDuel) — game or quote unavailable." for p in group)
             continue
@@ -283,7 +344,7 @@ def card_quotes(picks, fetch=current_event, clock=lambda: datetime.now(timezone.
                 skipped.append(f"{label} — line moved to {quote['Book line']:g}. Review it on Edges.")
                 continue
             choice = valid_alt_choice(p)
-            shopping = shopping_prices(p, ladders)
+            shopping = shopping_prices(p, ladders, related)
             if missing_alt_quote(choice, shopping):
                 skipped.append(f"{p['player']}: selected alternate has no fresh FanDuel quote; play not sent.")
                 continue
@@ -363,6 +424,9 @@ def send_card(day, picks, connection, request=sheet_request, fetch=current_event
     aliases = {p['id']: {p['id']} | {prop_id(dict(p, book=b)) for b in BOOKS} for p in confirmed}
     all_ids = sorted(set().union(*aliases.values()))
     check = request(connection, 'check', day, ids=all_ids)
+    if any(any(c.startswith('related:') for c in (choice if isinstance(choice, list) else [choice]))
+           for p in confirmed for choice in [valid_alt_choice(p)]) and not check.get('relatedUnders'):
+        raise ValueError('The sheet needs the related-unders update before sending these choices.')
     if any(isinstance(valid_alt_choice(p), list) for p in confirmed) and not check.get('multipleAlternates'):
         raise ValueError('The sheet needs the multiple-alternate update before sending these choices.')
     sent = set(check['existing'])
