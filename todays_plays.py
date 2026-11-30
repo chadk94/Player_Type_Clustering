@@ -19,7 +19,7 @@ from zoneinfo import ZoneInfo
 import pandas as pd
 import streamlit as st
 
-from jae_card import CONFIDENCE_TIERS, QuoteReviewRequired, send_card, sheet_request, valid_alt_choice, preview_alternates
+from jae_card import CONFIDENCE_TIERS, PRICE_REVIEW_CENTS, QuoteReviewRequired, send_card, sheet_request, valid_alt_choice, preview_alternates
 from play_identity import prop_id
 from sportsbook_lines import BOOKS
 
@@ -287,7 +287,7 @@ def render_shortlist(ui):
     js = (ROOT/'play_storage.mjs').read_text() + '\n' + (ROOT/'todays_plays.mjs').read_text()
     component = shortlist_component(st.runtime.get_instance(), js, (ROOT/'todays_plays.css').read_text())
     component(key=key, data=dict(
-        today=datetime.now(ZoneInfo('America/Denver')).date().isoformat(),
+        today=datetime.now(ZoneInfo('America/Denver')).date().isoformat(), price_review_cents=PRICE_REVIEW_CENTS,
         jae=st.session_state.get(key+'_jae_reply'), result=st.session_state.get(key+'_result'), workbook=st.session_state.pop(key+'_workbook', None)),
         on_action_change=on_action, on_excel_change=on_excel, on_jae_change=on_jae)
 

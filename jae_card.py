@@ -12,6 +12,7 @@ from sportsbook_lines import BOOKS, MARKETS, TEAM_NAMES, OddsFeedError, american
 
 DENVER = ZoneInfo('America/Denver')
 CONFIDENCE_TIERS = {5: 'Low', 10: 'Medium', 15: 'High'}
+PRICE_REVIEW_CENTS = 5
 RELATED_UNDERS = {'PTS': 'Points', 'PR': 'P+R', 'PA': 'P+A', '3PM': 'Threes', 'PRA': 'P+R+A'}
 CARD_MARKETS = {**MARKETS, 'player_points_rebounds': 'PR', 'player_points_assists': 'PA'}
 
@@ -22,18 +23,27 @@ def related_under_pick(pick):
 
 class QuoteReviewRequired(ValueError):
     def __init__(self, changes, skipped):
-        super().__init__('FanDuel prices changed. Review below before sending. Nothing was sent or updated.')
+        super().__init__('FanDuel odds moved by at least 5¢ or a prop line changed. Review below before sending. Nothing was sent or updated.')
         self.changes = changes
         self.skipped = skipped
 
 
-def worst_price(odds, cents=5):
-    """Move the selected number of price ticks against the bettor, counting even money once."""
+def price_ticks(odds):
+    """American-price cents on one continuous scale through even money."""
     if type(odds) is not int or abs(odds) < 100:
         raise ValueError('Invalid American odds.')
+    return odds - 100 if odds > 0 else odds + 100
+
+
+def price_move_cents(previous, current):
+    return abs(price_ticks(current) - price_ticks(previous))
+
+
+def worst_price(odds, cents=5):
+    """Move the selected number of price ticks against the bettor, counting even money once."""
+    ticks = price_ticks(odds)
     if type(cents) is not int or cents not in CONFIDENCE_TIERS:
         raise ValueError('Choose Low, Medium or High confidence.')
-    ticks = odds - 100 if odds > 0 else odds + 100
     ticks -= cents
     return ticks + 100 if ticks >= 0 else ticks - 100
 
@@ -329,9 +339,9 @@ def card_quotes(picks, fetch=current_event, clock=lambda: datetime.now(timezone.
             worst = worst_price(price, p.get('confidence_cents', 5))
             previous = p.get('send_quote', {}).get('odds', p['odds'])
             moved_line = quote['Book line'] != p['line']
-            # A send can only use the saved price or a price explicitly reviewed
-            # in this browser. Recheck on every attempt, including after approval.
-            if review_changes is not None and (moved_line or price != previous):
+            # Allow small fluctuations from the original or explicitly reviewed
+            # quote. Never reset that anchor merely because a price was checked.
+            if review_changes is not None and (moved_line or price_move_cents(previous, price) >= PRICE_REVIEW_CENTS):
                 review_changes.append(dict(
                     id=p.get('_source_id', p['id']), kind='line' if moved_line else 'price',
                     player=p['player'], side=p['side'], stat=p['stat'], line=p['line'],

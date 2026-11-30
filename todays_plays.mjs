@@ -30,6 +30,12 @@ export function googleDocsTable(day, picks, tiers) {
     };
 }
 
+export function priceMoveNeedsReview(previous, current, threshold=5) {
+    if (![previous,current].every(n=>Number.isInteger(n) && Math.abs(n)>=100)) return true;
+    const ticks = n => n>0 ? n-100 : n+100;
+    return Math.abs(ticks(current)-ticks(previous)) >= threshold;
+}
+
 export function savedAlternateLabel(choice, pick) {
     const related=/^related:(PTS|PR|PA|3PM|PRA):(\d+(?:\.5)?)$/.exec(choice);
     if(related) return `Under ${related[2]} ${{PTS:'Points',PR:'P+R',PA:'P+A','3PM':'Threes',PRA:'P+R+A'}[related[1]]} — refresh price`;
@@ -142,7 +148,7 @@ export default function({data, parentElement, setStateValue}) {
                 const count = confirmed.length;
                 action = button(`Send ${count} confirmed ${count === 1 ? 'play' : 'plays'} to Jae`, () =>
                     requestJae('send', connection, confirmed));
-                action.title = 'Checks FanDuel prices first. Changed prices must be reviewed before sending.';
+                action.title = `Checks FanDuel prices first. Review odds moves of ${data.price_review_cents ?? 5}¢ or more and any prop-line change. Smaller odds moves use the fresh quote.`;
                 action.className = 'jae-send';
                 bar.append(action);
             }
@@ -155,10 +161,11 @@ export default function({data, parentElement, setStateValue}) {
             const changes=feedback.quote_changes || [];
             const unresolved=changes.filter(c=>{
                 const p=savedPlay(localStorage,c.id);
-                return p?.status==='Confirmed' && (c.kind==='line' || p.send_quote?.odds!==c.odds);
+                return p?.status==='Confirmed' && (c.kind==='line' ||
+                    priceMoveNeedsReview(p.send_quote?.odds ?? p.odds,c.odds,data.price_review_cents ?? 5));
             });
             info.append(make('p', ui.jaePending && ui.jaeType!=='alternates' ? 'Checking FanDuel prices and Jae’s sheet…'
-                : changes.length && !unresolved.length ? 'Changes reviewed. Click Send again to recheck prices and send.'
+                : changes.length && !unresolved.length ? 'No remaining price changes to review. Click Send again to recheck prices and send.'
                 : feedback.error || feedback.message));
             if(unresolved.length) {
                 const review=make('div');review.className='quote-review';

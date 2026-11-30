@@ -191,12 +191,44 @@ class JaeCardTests(TestCase):
                 send_card(self.day,[accepted],'test',req,self.fetch)
                 self.assertEqual(req.call_args.kwargs['rows'][0]['odds'],current)
                 self.assertEqual(accepted['odds'],saved)
-                # A later movement must be reviewed again, even after acceptance.
-                self.market['outcomes'][0]['price']=current-1
+                # Another five-cent move from the accepted quote needs review.
+                self.market['outcomes'][0]['price']=current-5
                 req=Mock(return_value=dict(existing=[]))
                 with self.assertRaises(QuoteReviewRequired):
                     send_card(self.day,[accepted],'test',req,self.fetch)
                 req.assert_called_once()
+
+    def test_price_review_threshold_and_even_money_crossings(self):
+        from jae_card import price_move_cents
+        for saved,current,distance in [(-110,-112,2),(-110,-114,4),(-110,-115,5),
+                                        (-110,-105,5),(130,126,4),(130,125,5),
+                                        (102,-102,4),(102,-103,5),(-100,100,0)]:
+            with self.subTest(saved=saved,current=current):
+                self.assertEqual(price_move_cents(saved,current),distance)
+                self.market['outcomes'][0]['price']=current
+                p=dict(self.pick,odds=saved)
+                req=Mock(side_effect=[dict(existing=[]),dict(added=1)])
+                if distance>=5:
+                    with self.assertRaises(QuoteReviewRequired):
+                        send_card(self.day,[p],'test',req,self.fetch)
+                    req.assert_called_once()
+                else:
+                    send_card(self.day,[p],'test',req,self.fetch)
+                    row,=req.call_args.kwargs['rows']
+                    self.assertEqual((row['odds'],row['worst']),(current,worst_price(current)))
+                    self.assertEqual(p['odds'],saved)
+
+    def test_small_moves_use_reviewed_anchor_without_creeping_tolerance(self):
+        p=dict(self.pick,odds=-110,send_quote={'odds':-120,'quoted':self.now.isoformat()})
+        for current in (-122,-124,-125):
+            self.market['outcomes'][0]['price']=current
+            req=Mock(side_effect=[dict(existing=[]),dict(added=1)])
+            if current == -125:
+                with self.assertRaises(QuoteReviewRequired):
+                    send_card(self.day,[p],'test',req,self.fetch)
+            else:
+                send_card(self.day,[p],'test',req,self.fetch)
+            self.assertEqual(p['send_quote']['odds'],-120)
 
     def test_moved_line_is_reported_and_never_sent_as_the_saved_bet(self):
         for o in self.market['outcomes']: o['point']=15.5
