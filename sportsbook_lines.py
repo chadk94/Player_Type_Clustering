@@ -22,6 +22,11 @@ MARKETS = {'player_points':'PTS','player_rebounds':'REB','player_assists':'AST',
            'player_turnovers':'TOV','player_points_rebounds_assists':'PRA'}
 STAT_ORDER = ['PTS','REB','AST','3PM','STL','BLK','TOV','PRA']
 FANDUEL_THREES_OVER_ONLY = 'FanDuel threes milestone — Over only'
+FANDUEL_ALTERNATE_OVER_ONLY = 'FanDuel alternate milestone — Over only'
+OVER_ONLY_QUOTE_BASES = frozenset([FANDUEL_THREES_OVER_ONLY, FANDUEL_ALTERNATE_OVER_ONLY])
+FANDUEL_ALTERNATE_MARKETS = {key + '_alternate': stat for key, stat in MARKETS.items() if stat != 'TOV'}
+MILESTONE_UNITS = {'PTS':'points', 'REB':'rebounds', 'AST':'assists', '3PM':'threes',
+                   'STL':'steals', 'BLK':'blocks', 'PRA':'PRA'}
 PLAY_THRESHOLD_PCT = 5.
 MIN_STEALS_BLOCKS_UNDER_ODDS = -160
 # Schedule and book feeds can disagree by 20 minutes (BOS–DEN, Nov 18, 2026).
@@ -90,8 +95,8 @@ def fair_over_probability(over, under):
 
 
 def projection_markets(bookmaker):
-    """Include FD's X+ threes offers, which may be absent from its main market."""
-    return ','.join([*MARKETS, *(['player_threes_alternate'] if bookmaker == 'fanduel' else [])])
+    """Include FD's alternate/X+ offers in the same cached request."""
+    return ','.join([*MARKETS, *(FANDUEL_ALTERNATE_MARKETS if bookmaker == 'fanduel' else [])])
 
 
 @lru_cache(maxsize=4096)
@@ -132,7 +137,7 @@ def _empty_quotes():
                 'Market status':'No posted line','Saved UTC':'','Quote basis':''} for stat in STAT_ORDER}
 
 
-def _fanduel_threes_fallback(payload, rows, targets, now, max_age_seconds):
+def _fanduel_alternate_fallback(payload, rows, targets, now, max_age_seconds, alternate_lines=None):
     """Use one missing-main Over offer, never create an unquoted Under.
 
     Select the threshold closest to even money without consulting projections.
@@ -144,7 +149,8 @@ def _fanduel_threes_fallback(payload, rows, targets, now, max_age_seconds):
         if book.get('key') != 'fanduel':
             continue
         for market in book.get('markets', []):
-            if market.get('key') != 'player_threes_alternate':
+            stat = FANDUEL_ALTERNATE_MARKETS.get(market.get('key'))
+            if stat is None:
                 continue
             updated = market.get('last_update', book.get('last_update', ''))
             for outcome in market.get('outcomes', []):
@@ -157,13 +163,20 @@ def _fanduel_threes_fallback(payload, rows, targets, now, max_age_seconds):
                     # X+ offers translate to positive half-point lines only.
                     if not np.isfinite(line) or line < .5 or not (line + .5).is_integer():
                         continue
-                    offers.setdefault(matches[0], {}).setdefault(line, set()).add((price, updated))
+                    offers.setdefault((matches[0], stat), {}).setdefault(line, set()).add((price, updated))
                 except (KeyError, TypeError, ValueError):
                     continue
-    for player, lines in offers.items():
-        row = rows[player]['3PM']
+    for (player, stat), lines in offers.items():
+        row = rows[player][stat]
+        # Requote a saved fallback at its original threshold, even if another
+        # alternate becomes closest to even or a different main line appears.
+        requested = (alternate_lines or {}).get(player, {}).get(stat)
+        if requested is not None and requested in lines:
+            lines = {requested: lines[requested]}
+            if row['Book line'] != requested:
+                row = rows[player][stat] = _empty_quotes()[stat]
         if row['Market status'] != 'No posted line':
-            continue  # Never replace a main line, even an ambiguous or stale one.
+            continue  # Default comparisons never replace an existing main quote.
         if any(len(quotes) != 1 for quotes in lines.values()):
             row['Market status'] = 'Ambiguous alternate prices'
             continue
@@ -174,7 +187,7 @@ def _fanduel_threes_fallback(payload, rows, targets, now, max_age_seconds):
             continue
         _, line, price, updated = ranked[0]
         row.update({'Book line':line, 'Over odds':price, 'Updated UTC':updated,
-                    'Quote basis':FANDUEL_THREES_OVER_ONLY})
+                    'Quote basis':FANDUEL_THREES_OVER_ONLY if stat == '3PM' else FANDUEL_ALTERNATE_OVER_ONLY})
         try:
             age = (now - datetime.fromisoformat(updated.replace('Z', '+00:00'))).total_seconds()
             saved = quote_is_saved(payload, updated, now, max_age_seconds)
@@ -189,7 +202,7 @@ def _fanduel_threes_fallback(payload, rows, targets, now, max_age_seconds):
             row['Market status'] = 'Unusable quote — comparison unavailable'
 
 
-def game_quotes(payload, player_names, book_key, now=None, max_age_seconds=900):
+def game_quotes(payload, player_names, book_key, now=None, max_age_seconds=900, *, alternate_lines=None):
     """Parse each outcome once and apply the freshness check at this render's clock."""
     now = now or datetime.now(timezone.utc)
     rows = {name_key(name): _empty_quotes() for name in player_names}
@@ -250,7 +263,7 @@ def game_quotes(payload, player_names, book_key, now=None, max_age_seconds=900):
                 except (ValueError,TypeError,OverflowError):
                     row['Market status']='Unusable quote — comparison unavailable'
     if book_key == 'fanduel':
-        _fanduel_threes_fallback(payload, rows, targets, now, max_age_seconds)
+        _fanduel_alternate_fallback(payload, rows, targets, now, max_age_seconds, alternate_lines)
     return {player: pd.DataFrame(markets.values()) for player, markets in rows.items()}
 
 
@@ -268,7 +281,7 @@ def compare_with_book(preview, quotes):
     implied=comparison['Book implied total']
     valid=implied.gt(0) & np.isfinite(implied) & np.isfinite(comparison.Projected)
     if 'Quote basis' in comparison:
-        over_only = comparison['Quote basis'].eq(FANDUEL_THREES_OVER_ONLY)
+        over_only = comparison['Quote basis'].isin(OVER_ONLY_QUOTE_BASES)
         valid &= ~over_only | comparison.Projected.ge(implied)
     # An Under uses the selected book's Under price, even when the table
     # displays the Over price beside the line. Keep the projection and quote.

@@ -60,7 +60,7 @@ from approved_minutes import render_import, for_matchup, approved_absences_for_m
 from import_minutes import TEAM_IDS
 from schedule_feed import load_daily_schedule, ScheduleMemory
 from b2b_schedule import render_team_edge_heading
-from sportsbook_lines import (BOOKS, SELECTABLE_BOOKS, MARKETS, projection_markets, FANDUEL_THREES_OVER_ONLY, OddsFeedError, read_feed, next_matchup,
+from sportsbook_lines import (BOOKS, SELECTABLE_BOOKS, MARKETS, projection_markets, OVER_ONLY_QUOTE_BASES, OddsFeedError, read_feed, next_matchup,
                               game_quotes, player_quotes, compare_with_book, comparison_style, TEAM_NAMES)
 
 
@@ -363,7 +363,7 @@ def render_sportsbook_refresh(ui, event, book, api_key, key, *, props=True):
     if pd.isna(start) or start.tzinfo is None or start <= pd.Timestamp.now(tz='UTC'):
         return False
     if not ui.button('Refresh sportsbook lines', key=key,
-                     help=('Fetch this game and sportsbook only. Up to 11 credits for props plus spread/total.'
+                     help=('Fetch this game and sportsbook only. Up to 17 credits for FanDuel props/alternates plus spread/total.'
                            if props else 'Fetch this game’s spread/total only. Up to 2 credits.')):
         return False
     failures = []
@@ -1393,8 +1393,9 @@ def render_live_dashboard(ui, roster):
                 ui.caption(RECENT_CAPTION)
             display = comparison[display_columns]
             ui.caption('Edge % measures the gap from the book-implied total. Plays require a gap above 5%. Steals and blocks Unders also require an Under price of −160 or better. Darker shading indicates a larger edge.')
-            if comparison['Quote basis'].eq(FANDUEL_THREES_OVER_ONLY).any():
-                ui.caption('3PM uses FanDuel’s X+ threes offer because no main line is posted. Only the Over is quoted; its implied total retains the book margin. No Under price is assumed.')
+            fallback_stats = comparison.loc[comparison['Quote basis'].isin(OVER_ONLY_QUOTE_BASES), 'Stat'].tolist()
+            if fallback_stats:
+                ui.caption(', '.join(fallback_stats) + ' uses FanDuel’s alternate / X+ offer because no main line is posted. Only the Over is used; its implied total retains the book margin. No Under price is assumed.')
             ui.dataframe(display.style.apply(comparison_style,axis=1).format(
                 {**{column:'{:.2f}' for column in display_columns if column not in ['Stat','Play','Edge %','Matchup rating','Book line (Over)','Recent role status']},
                  **{column:'{:.1%}' for column in PROBABILITY_COLUMNS},'Edge %':'{:+.2f}%', 'Recent change %':'{:+.1f}%'},na_rep='—'),hide_index=True,width='stretch')
@@ -1670,7 +1671,7 @@ def render_live_dashboard(ui, roster):
         probability_observations = []
         ui.subheader('💰 Sportsbook Edges')
         ui.caption('Hourly sportsbook updates while the app is open. Saved lines show their timestamp and age between updates. Refresh sportsbook lines checks this game early.')
-        ui.caption('Players are ranked by their strongest edge from the book-implied total. Paired prices remove the margin; FanDuel X+ threes fallbacks retain it and quote only the Over. More robust plays combines all games. Steals and blocks Unders require an Under price of −160 or better.')
+        ui.caption('Players are ranked by their strongest edge from the book-implied total. Paired prices remove the margin; FanDuel alternate / X+ fallbacks retain it and quote only the Over. More robust plays combines all games. Steals and blocks Unders require an Under price of −160 or better.')
         # All plays stays game-scoped; only the opt-in robust view loads the slate.
         try:
             edge_key = get_odds_api_key()
@@ -1773,7 +1774,7 @@ def render_live_dashboard(ui, roster):
                     render_tabs_minutes_status([game], 'edges_game_tabs_status')
                     if not reviewed.empty:
                         ui.caption(tabs_projection_coverage(reviewed))
-                    ui.caption('Paired prices where available. X+ threes marks FanDuel’s Over-only fallback; no Under price is assumed. Saved and Over-only quotes are excluded from live probability tracking. Use Refresh sportsbook lines to retry. Edge % is a projection gap, not a win probability or expected betting return.')
+                    ui.caption('Paired prices where available. X+ labels mark FanDuel’s alternate Over-only fallback; no Under price is assumed. Saved and Over-only quotes are excluded from live probability tracking. Use Refresh sportsbook lines to retry. Edge % is a projection gap, not a win probability or expected betting return.')
                     if not selected_stats:
                         ui.info('Check at least one stat category to show edges.')
                     elif ranked.empty:

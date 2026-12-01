@@ -21,7 +21,7 @@ import streamlit as st
 
 from jae_card import CONFIDENCE_TIERS, PRICE_REVIEW_CENTS, QuoteReviewRequired, send_card, sheet_request, valid_alt_choice, preview_alternates
 from play_identity import prop_id
-from sportsbook_lines import BOOKS
+from sportsbook_lines import BOOKS, OVER_ONLY_QUOTE_BASES
 
 ROOT = Path(__file__).parent
 STATS = {'PTS', 'REB', 'AST', '3PM', 'STL', 'BLK', 'PRA'}
@@ -48,6 +48,8 @@ def edge_pick(row, event, book, day, *, reverse=False):
                 edge=float(gap if side == 'Over' else -gap), quoted=str(quote) if pd.notna(quote) else '', status='Review', alt_choice='none')
     if reverse:
         pick.update(model_override=True, model_side=model_side)
+    if row.get('Quote basis') in OVER_ONLY_QUOTE_BASES:
+        pick['quote_basis'] = row['Quote basis']
     return dict(pick, id=prop_id(pick))
 
 
@@ -70,6 +72,10 @@ def clean_picks(day, picks, limit=MAX_PLAYS):
             p['confidence_edited'] = raw.get('confidence_edited', 'confidence_cents' in raw)
             p['alt_choice'] = valid_alt_choice({**p, 'alt_choice': raw.get('alt_choice', 'auto')})
             p['alt_edited'] = raw.get('alt_edited', False)
+            if 'quote_basis' in raw:
+                if raw['quote_basis'] not in OVER_ONLY_QUOTE_BASES or p['side'] != 'Over':
+                    raise ValueError
+                p['quote_basis'] = raw['quote_basis']
             if raw.get('model_override'):
                 if (raw['model_override'] is not True or raw.get('model_side') not in ('Over', 'Under')
                         or raw['model_side'] == p['side'] or p['edge'] >= 0):

@@ -122,20 +122,24 @@ Streamlit Cloud redeploys or reboots may replace temporary storage. This feature
 cannot recover responses that were never saved before deployment. No source
 quotes or account credentials are committed to the repository.
 
-### FanDuel X+ threes fallback
+### FanDuel alternate / X+ fallback
 
-FanDuel threes may be posted only in the **X+ threes** market. When a player has
-no main threes quote, projections and Edges use the unique alternate Over offer
+FanDuel points, rebounds, assists, threes, steals, blocks and PRA may be posted
+only in **alternate / X+** markets. When a player has no main quote for a stat,
+projections and Edges use the unique alternate Over offer
 closest to even money. Selection never depends on the player's projection.
 The table labels the equivalent threshold (3+ = Over 2.5), leaves Under odds
 blank, and only permits Over edges. Its Poisson implied mean uses the quoted
 Over probability **with margin retained**, since one price cannot establish a
 no-vig probability. Existing paired quotes keep their original calculation and
 take priority. These offers use the same timestamp, saved-price and ambiguity
-checks; they can be saved to Today's Plays and freshly verified for Jae's card.
+checks; they can be saved to Today's Plays and freshly verified for Jae's card
+at the exact saved line, even if a different alternate later becomes closest
+to even money. No Under price is invented or inferred from the alternate ladder.
 The paired-price probability tracker skips one-sided quotes. Fetching FanDuel
-props includes `player_threes_alternate` in the same hourly request (one extra
-market credit); other sportsbooks retain their original request.
+props includes the seven corresponding `_alternate` markets in the same hourly
+request (up to seven extra market credits); other sportsbooks retain their
+original request. Projections, the 5% threshold and ranking formula are unchanged.
 
 ### Experimental prop probabilities
 

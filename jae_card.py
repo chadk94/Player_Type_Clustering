@@ -8,7 +8,7 @@ from zoneinfo import ZoneInfo
 
 from live_projections import name_key
 from play_identity import prop_id
-from sportsbook_lines import BOOKS, MARKETS, TEAM_NAMES, OddsFeedError, american_probability, game_quotes, read_feed, sportsbook_player_key
+from sportsbook_lines import BOOKS, MARKETS, TEAM_NAMES, OVER_ONLY_QUOTE_BASES, OddsFeedError, american_probability, game_quotes, read_feed, sportsbook_player_key
 
 DENVER = ZoneInfo('America/Denver')
 CONFIDENCE_TIERS = {5: 'Low', 10: 'Medium', 15: 'High'}
@@ -316,6 +316,8 @@ def card_quotes(picks, fetch=current_event, clock=lambda: datetime.now(timezone.
             if event['id'] != event_id or start <= now:
                 raise ValueError('event unavailable or already started')
             game = f"{TEAM_NAMES[event['away_team']]} @ {TEAM_NAMES[event['home_team']]}"
+            # Each saved fallback may refer to a different rung for the same
+            # player/stat. Requote those individually below at their exact line.
             quotes = game_quotes(event, [p['player'] for p in group], 'fanduel', now)
             ladders = alternate_prices(event, now)
             related = related_under_prices(event, now)
@@ -328,6 +330,9 @@ def card_quotes(picks, fetch=current_event, clock=lambda: datetime.now(timezone.
                 skipped.append(f'{label} — game changed.')
                 continue
             quote = quotes[name_key(p['player'])].set_index('Stat').loc[p['stat']]
+            if p.get('quote_basis') in OVER_ONLY_QUOTE_BASES:
+                quote = game_quotes(event, [p['player']], 'fanduel', now,
+                    alternate_lines={name_key(p['player']): {p['stat']: p['line']}})[name_key(p['player'])].set_index('Stat').loc[p['stat']]
             if quote['Market status'] != 'Current':
                 skipped.append(f"{label} — no fresh price ({quote['Market status']}). Not sent.")
                 continue

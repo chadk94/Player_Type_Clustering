@@ -7,7 +7,7 @@ import numpy as np
 import pandas as pd
 from scipy.stats import poisson
 
-from sportsbook_lines import (MARKETS, FANDUEL_THREES_OVER_ONLY, american_probability,
+from sportsbook_lines import (MARKETS, FANDUEL_ALTERNATE_MARKETS, FANDUEL_THREES_OVER_ONLY, american_probability,
     player_quotes, compare_with_book, projection_markets, implied_total)
 from sportsbook_edges import game_edges
 from saved_sportsbook_lines import SOURCE, SAVED
@@ -105,7 +105,7 @@ class FanDuelMilestoneTests(TestCase):
     def test_regular_quotes_and_other_books_keep_existing_markets(self):
         self.assertEqual(projection_markets('draftkings'),','.join(MARKETS))
         self.assertEqual(projection_markets('betmgm'),','.join(MARKETS))
-        self.assertEqual(projection_markets('fanduel'),','.join([*MARKETS,'player_threes_alternate']))
+        self.assertEqual(projection_markets('fanduel'),','.join([*MARKETS,*FANDUEL_ALTERNATE_MARKETS]))
         # Exercise the request path, not just the selector helper.
         import projection_dashboard as dashboard
         with patch.object(dashboard,'read_saved_feed',return_value=self.payload) as fetch:
