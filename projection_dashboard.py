@@ -150,7 +150,7 @@ def render_edge_injuries(ui, game, games, roster, projections, bundle):
             ui.markdown(f"**Key questionable players** · {game['Away']} @ {game['Home']}")
     scope = ui.radio('Injury alerts', ['All games on this slate', 'Selected game', 'Off'],
                      key='injury_alert_scope', horizontal=True,
-                     help=f'Top-right pop-ups for NBA status changes to players above {KEY_MINUTES} minutes in either rotation. Checks every five minutes while the dashboard is open.')
+                     help=f'Top-right pop-ups for NBA status changes to players with {KEY_MINUTES} minutes or more in either rotation. Checks every five minutes while the dashboard is open.')
     history = st.session_state.setdefault('injury_alert_history', {})
     active_ids = {g['id'] for g in upcoming if scope == 'All games on this slate'
                   or (scope == 'Selected game' and g == selected)}
@@ -215,7 +215,7 @@ def render_edge_injuries(ui, game, games, roster, projections, bundle):
                     ui.caption(note)
         if older:
             ui.caption('Latest quarter-hour update unconfirmed. Statuses above may be stale.')
-        ui.caption(f'Over {KEY_MINUTES} minutes in the workbook rotation or game projection. Minutes shown are for this game. '
+        ui.caption(f'{KEY_MINUTES} minutes or more in the workbook rotation or game projection. Minutes shown are for this game. '
                    f'[NBA report · {stamp:%b %d, %I:%M %p %Z}]({url}) · Updates automatically while this page is open.')
 
 

@@ -68,8 +68,8 @@ import pandas as pd
 import streamlit as st
 from projection_dashboard import render_edge_injuries
 roster = pd.DataFrame(dict(TEAM_ABBREVIATION=['CLE','NYK','NYK'], PLAYER_ID=[1,2,3],
-    PLAYER_NAME=['First','Second','Reserve'], PROJECTED_MIN=[30.,31.,20.]))
-projections = pd.DataFrame({'PLAYER_ID':[1,2,3], 'Projected minutes':[0.,31.,20.]})
+    PLAYER_NAME=['First','Second','Reserve'], PROJECTED_MIN=[15.,31.,14.9]))
+projections = pd.DataFrame({'PLAYER_ID':[1,2,3], 'Projected minutes':[0.,31.,14.9]})
 games = st.session_state['fixtures']
 render_edge_injuries(st, games[st.session_state['selection']], games, roster, projections, None)
 """
@@ -93,6 +93,7 @@ render_edge_injuries(st, games[st.session_state['selection']], games, roster, pr
             self.assertFalse(app.toast)
             self.assertEqual(voice.call_args.args[-1], [])
             self.assertTrue(any('First (CLE) — Questionable' in w.value for w in app.warning))
+            self.assertTrue(any('15 minutes or more' in c.value for c in app.caption))
             self.assertFalse(any('Second (NYK)' in w.value for w in app.warning))
             self.assertEqual(app.radio(key='injury_alert_scope').value, 'All games on this slate')
             app.radio(key='injury_alert_scope').set_value('Selected game').run()
@@ -135,8 +136,8 @@ render_edge_injuries(st, games[st.session_state['selection']], games, roster, pr
         roster = pd.DataFrame({'TEAM_ABBREVIATION':'CLE', 'PLAYER_ID':[1,2,3,4,5],
             'PLAYER_NAME':['A One','B Two','C Three','D Four','E Five'],
             'WorkbookPlayerName':['A One','B Two Jr.','C Three','D Four','E Five'],
-            'PROJECTED_MIN':[30.,0.,20.,40.,10.]})
-        projected = pd.DataFrame({'PLAYER_ID':[1,2,3,4,5], 'Projected minutes':[0.,31.,20.,40.,1.]})
+            'PROJECTED_MIN':[15.,0.,20.,40.,14.9]})
+        projected = pd.DataFrame({'PLAYER_ID':[1,2,3,4,5], 'Projected minutes':[0.,15.,20.,40.,14.9]})
         tip = pd.Timestamp('2026-11-10T00:00Z')
         games = [dict(Away='CLE',Home='CHA',GameTimeUTC=tip)]
         key = date(2026,11,9), 'CLE@CHA', 'CLE'
@@ -145,12 +146,12 @@ render_edge_injuries(st, games[st.session_state['selection']], games, roster, pr
             'Unknown Player':'Questionable'}}
         reports = {key:entry, (date(2026,11,10),'CHA@CLE','CLE'):dict(entry, players={'D Four':'Questionable'})}
         rows, pending, unverified = slate_questionables(games,reports,roster,projected,None)
-        self.assertEqual([(r[2],r[3]) for r in rows],[('A One',0.),('B Two',31.)])
+        self.assertEqual([(r[2],r[3]) for r in rows],[('A One',0.),('B Two',15.),('C Three',20.)])
         self.assertEqual(pending,['CHA'])
         self.assertEqual(unverified,['Unknown Player (CLE)'])
         entry['players']['A One'] = 'Available'
         rows, _, _ = slate_questionables(games,reports,roster,projected,None)
-        self.assertEqual([r[2] for r in rows],['B Two'])
+        self.assertEqual([r[2] for r in rows],['B Two','C Three'])
 
     def test_latest_available_quarter_hour_and_bounded_outage(self):
         now = datetime(2026,11,9,21,2,tzinfo=timezone.utc)

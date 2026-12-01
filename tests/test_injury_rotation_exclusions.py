@@ -85,6 +85,28 @@ class InjuryRotationExclusionTests(TestCase):
                 game, reports, roster, bundle = fixture(team, opponent)
                 self.assertTrue(game_injuries(game, reports, roster, {}, bundle)[team].complete)
 
+    def test_fifteen_minute_cutoff_includes_exact_boundary_with_or_without_profile(self):
+        for minutes in (14.9, 15., 20.):
+            for status in ('Questionable', 'Doubtful'):
+                for has_profile in (False, True):
+                    with self.subTest(minutes=minutes, status=status, has_profile=has_profile):
+                        game, reports, roster, bundle = fixture()
+                        add_excluded(bundle, minutes=minutes)
+                        bundle['approvals'][0]['players'][-1]['injury_status'] = status
+                        reports[date.fromisoformat(DAY), 'CHI@BKN', 'CHI']['players']['Orlando Robinson'] = status
+                        if has_profile:
+                            roster.loc[len(roster)] = dict(PLAYER_ID=999,
+                                PLAYER_NAME='Orlando Robinson', TEAM_ID=TEAM_IDS['CHI'],
+                                TEAM_ABBREVIATION='CHI', PROJECTED_MIN=10.)
+                        before = deepcopy((game, reports, bundle))
+                        roster_before = roster.copy(deep=True)
+                        info = game_injuries(game, reports, roster, {}, bundle)
+                        rows = pending_key_players(info)
+                        self.assertEqual([r['Player'] for r in rows],
+                                         ['Orlando Robinson'] if minutes >= 15 else [])
+                        self.assertEqual((game, reports, bundle), before)
+                        pd.testing.assert_frame_equal(roster, roster_before)
+
     def test_only_exact_complete_team_approval_can_resolve_an_unknown_out(self):
         for case in ('none', 'date', 'opponent', 'approval_date', 'approval_team',
                      'approval_opponent', 'duplicate', 'missing_team', 'partial_rotation'):

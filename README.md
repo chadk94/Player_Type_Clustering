@@ -576,9 +576,9 @@ The earlier 209-player counts above describe the initial pre-approval screen.
 
 ### Sportsbook edges by team
 
-**Key questionable players** lists officially Questionable players from the two
+**Key questionable players** lists officially Questionable or Doubtful players from the two
 teams in the selected sportsbook game.
-The NBA model's key-player cutoff is strictly above 20 minutes in either the
+The injury-warning key-player cutoff is 15 minutes or more in either the
 saved workbook rotation or the game projection. The list shows game minutes,
 including a projected zero for a regular who is being held out. The panel
 checks [NBA injury reports](https://official.nba.com/nba-injury-report-2026-27-season/)

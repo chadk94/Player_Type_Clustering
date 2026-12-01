@@ -17,7 +17,7 @@ from sportsbook_lines import TEAM_NAMES
 
 ET = ZoneInfo('America/New_York')
 REPORT_BASE = 'https://ak-static.cms.nba.com/referee/injury/Injury-Report_'
-KEY_MINUTES = 20
+KEY_MINUTES = 15
 HEADERS = ('GameDate', 'GameTime', 'Matchup', 'Team', 'PlayerName', 'CurrentStatus', 'Reason')
 STATUSES = {'Available', 'Probable', 'Questionable', 'Doubtful', 'Out'}
 
@@ -199,7 +199,7 @@ def game_injuries(game, reports, roster, automatic, bundle):
                     names.setdefault(compact(alias), set()).add(player.PLAYER_NAME)
             minutes = approved.get(player.PLAYER_ID, automatic.get(player.PLAYER_ID))
             known = [m for m in (minutes, player.PROJECTED_MIN) if pd.notna(m)]
-            if known and max(known) > KEY_MINUTES:
+            if known and max(known) >= KEY_MINUTES:
                 info.key_minutes[player.PLAYER_NAME] = (minutes, max(known))
             elif len(known) < 2:
                 info.key_minutes[player.PLAYER_NAME] = None
@@ -216,7 +216,7 @@ def game_injuries(game, reports, roster, automatic, bundle):
                     minutes = automatic.get(player['player_id'], player['minutes'])
                     known = [m for m in (minutes, player['minutes']) if pd.notna(m)]
                     info.statuses[reported] = status
-                    if known and max(known) > KEY_MINUTES:
+                    if known and max(known) >= KEY_MINUTES:
                         info.key_minutes[reported] = (minutes, max(known))
                     elif not known:
                         info.key_minutes[reported] = None
