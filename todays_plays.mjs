@@ -279,6 +279,10 @@ export default function({data, parentElement, setStateValue}) {
                 for (const text of [p.player,p.game,prop,(p.odds>0?'+':'')+p.odds,p.book,p.projected.toFixed(2),p.edge.toFixed(2)+'%']) {
                     tr.insertCell().textContent=text;
                 }
+                if(p.model_override) {
+                    tr.cells[4].append(make('small','⇄ Your override · model favors '+p.model_side));
+                    tr.cells[8].title='Model edge for your chosen side at selection; negative means the model favors the other side.';
+                }
                 if(p.send_quote) tr.cells[5].append(make('small','Reviewed: '+oddsText(p.send_quote.odds)));
                 tr.title=p.quoted ? 'Quote updated '+p.quoted : 'Saved sportsbook quote';
                 const alternate=make('div');alternate.className='alt-options';

@@ -79,6 +79,26 @@ class TodaysPlaysTests(unittest.TestCase):
         for quote in [True,{}, {'odds':0,'quoted':'x'}, {'odds':-150,'quoted':[]}, {'odds':-150,'quoted':''}]:
             with self.assertRaises(ValueError): clean_picks(self.day,[dict(p,send_quote=quote)])
 
+    def test_reverse_uses_opposite_odds_identity_and_negative_model_edge(self):
+        from todays_plays import clean_picks
+        original = self.row.copy(deep=True)
+        p = edge_pick(self.row, self.game, 'FanDuel', date.fromisoformat(self.day), reverse=True)
+        self.assertEqual((p['side'],p['odds'],p['edge'],p['model_side']),('Over',-120,-8.,'Under'))
+        self.assertTrue(p['model_override'])
+        self.assertNotEqual(p['id'],self.pick()['id'])
+        saved, = clean_picks(self.day,[p])
+        self.assertTrue(saved['model_override'])
+        self.assertEqual(saved['projected'],self.row.Projected)
+        pd.testing.assert_series_equal(self.row,original)
+        self.assertEqual(read_board(publish(self.day,self.owner,[p]))['picks'][0]['edge'],-8.)
+        for bad in [dict(p,model_override=False),dict(p,model_side='Over'),dict(p,edge=8.)]:
+            with self.assertRaises(ValueError):clean_picks(self.day,[bad])
+        for stat,price in [('AST',float('nan')),('STL',-200),('BLK',-161)]:
+            row=self.row.copy();row['Signed edge %']=8.;row['Stat']=stat;row['Under odds']=price
+            self.assertIsNone(edge_pick(row,self.game,'FanDuel',date.fromisoformat(self.day),reverse=True))
+        row=self.row.copy();row['Signed edge %']=8.;row['Stat']='STL';row['Under odds']=-160
+        self.assertEqual(edge_pick(row,self.game,'FanDuel',date.fromisoformat(self.day),reverse=True)['odds'],-160)
+
     def test_private_scopes_updates_feedback_and_expiry(self):
         p=self.pick()
         token=publish(self.day,self.owner,[p])

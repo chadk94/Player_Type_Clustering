@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import render from '../edge_rating_table.mjs';
+import {CONFIDENCE_TIERS,saveConfidence,savedPlay,setPick} from '../play_storage.mjs';
 
 // Minimal DOM for exercising the real component's event handlers without feeds.
 class Element {
@@ -33,13 +34,14 @@ class Element {
     }
     getBoundingClientRect() { return {left:900, right:950, top:100, bottom:130, width:600, height:400}; }
     getRootNode() { return document; }
+    closest(tag) { return this.tag===tag ? this : this.parentElement?.closest(tag); }
     focus() { document.activeElement = this; this.onfocus?.(); }
     matches() { return this.open; }
     showPopover() { this.open = true; this.shows++; }
     hidePopover() { this.open = false; this.hides++; }
 }
 
-function fixture(shared = false, reviews = false) {
+function fixture(shared = false, reviews = false, picks = null) {
     if (!shared) {
         globalThis.document = new EventTarget();
         document.createElement = tag => new Element(tag);
@@ -65,6 +67,7 @@ function fixture(shared = false, reviews = false) {
                 detail:i ? 'Opposes Under · 4/5 over 4.5' : 'Supports Over · 4/5 over 4.5', technical:'Sample rules'}];
         });
     }
+    if(picks) Object.assign(data.rows[0],picks);
     const cleanup = render({data, parentElement:root});
     const button = name => root.find(el => el.getAttribute('aria-label') === name+' 3PM matchup rating 4');
     const tip = root.find(el => el.hasAttribute('popover'));
@@ -74,6 +77,39 @@ function fixture(shared = false, reviews = false) {
     const hover = button => button.onpointerenter({pointerType:'mouse'});
     return {root,tip,guard:button('Guard'),center:button('Center'),cleanup,dispatch,hover};
 }
+
+test('reverse control saves the selected side without changing model cells or sending',()=>{
+    Object.assign(globalThis,{CONFIDENCE_TIERS,saveConfidence,savedPlay,setPick,notifyPicks:()=>{}});
+    globalThis.localStorage={getItem(k){return this[k]??null;},setItem(k,v){this[k]=String(v);},removeItem(k){delete this[k];}};
+    const pick={id:'under',player:'Guard',side:'Under',stat:'3PM',line:2.5,odds:110,edge:12,day:'2026-12-01',status:'Review'};
+    const reversePick={...pick,id:'over',side:'Over',odds:-140,edge:-12,model_override:true,model_side:'Under'};
+    let f=fixture(false,false,{pick,reversePick});
+    try {
+        const reverse=f.root.find(el=>el.className==='reverse-pick');
+        reverse.onclick();
+        assert.equal(savedPlay(localStorage,'over'),null,'switching does not save/send');
+        assert.equal(reverse.getAttribute('aria-pressed'),'true');
+        const input=f.root.find(el=>el.getAttribute('aria-label')==='High confidence (15¢) for Guard Over 2.5 3PM');
+        input.checked=true;input.onchange();
+        assert.deepEqual(savedPlay(localStorage,'over'),{alt_choice:'none',...reversePick,confidence_cents:15,confidence_edited:true});
+        assert.equal(savedPlay(localStorage,'under'),null);
+        assert.match(f.root.textContent,/Your override/);
+        reverse.onclick();
+        assert.equal(reverse.getAttribute('aria-pressed'),'false');
+        assert.equal(savedPlay(localStorage,'over').odds,-140,'switching back never deletes a saved override');
+    } finally {f.cleanup();}
+    f=fixture(false,false,{pick,reversePick});
+    try {
+        assert.equal(f.root.find(el=>el.className==='reverse-pick').getAttribute('aria-pressed'),'true');
+        const input=f.root.find(el=>el.getAttribute('aria-label')==='High confidence (15¢) for Guard Over 2.5 3PM');
+        assert.equal(input.checked,true,'saved override survives remount');
+        input.checked=false;input.onchange();
+        assert.equal(savedPlay(localStorage,'over'),null);
+    } finally {f.cleanup();}
+    f=fixture(false,false,{pick,reversePick:null});
+    try {assert.equal(f.root.find(el=>el.className==='reverse-pick').disabled,true);}
+    finally {f.cleanup();}
+});
 
 test('expansion stays in the top layer and keeps its archetype under stray hover events', () => {
     const f = fixture();

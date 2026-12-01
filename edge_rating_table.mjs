@@ -257,19 +257,41 @@ export default function({data, parentElement}) {
             if (row.playerRowSpan) body = table.createTBody();
             const tr = body.insertRow();
             const saveCell = tr.insertCell();
-            const pick = row.pick;
+            let pick = row.pick || row.reversePick;
             if (pick) {
                 const group = make('div'), inputs = new Map();
-                const description = pick.player+' '+pick.side+' '+pick.line+' '+pick.stat;
+                const saveChoice = make('div'), choiceLabel = make('span'), reverse = make('button','⇄');
+                saveChoice.className = 'save-side';
+                reverse.type = 'button'; reverse.className = 'reverse-pick';
+                reverse.disabled = !row.pick || !row.reversePick;
+                reverse.title = reverse.disabled ? 'Opposite price unavailable or excluded by your steals/blocks Under price limit.'
+                    : 'Switch the side to save. Choose Lo, Med or Hi afterward; this does not send a play.';
+                const choice = {pick,inputs};
+                function showChoice() {
+                    choice.pick = pick;
+                    const description = pick.player+' '+pick.side+' '+pick.line+' '+pick.stat;
+                    choiceLabel.textContent = pick.side+' '+(pick.odds>0?'+':'')+pick.odds+(pick.model_override?' · Your override':'');
+                    choiceLabel.title = pick.model_override
+                        ? 'Model favors '+pick.model_side+'. Model edge for this '+pick.side+': '+pick.edge.toFixed(2)+'%. Table ratings and flags describe the model’s side.'
+                        : 'Side and price to save. Table ratings and flags describe the model’s side.';
+                    group.setAttribute('aria-label','Save '+description);
+                    reverse.setAttribute('aria-label','Reverse side for '+pick.player+' '+pick.stat);
+                    reverse.setAttribute('aria-pressed',String(!!pick.model_override));
+                    for(const [cents,input] of inputs)
+                        input.setAttribute('aria-label',CONFIDENCE_TIERS.get(cents).label+' confidence ('+cents+'¢) for '+description);
+                    updateChecks();
+                }
+                reverse.onclick = () => {
+                    pick = pick === row.reversePick ? row.pick : row.reversePick;
+                    showChoice();
+                };
                 group.className = 'confidence-checks';
                 group.setAttribute('role', 'group');
-                group.setAttribute('aria-label', 'Save '+description);
                 for (const [cents, tier] of CONFIDENCE_TIERS) {
                     const label = make('label'), input = make('input');
                     label.className = 'confidence-choice confidence-'+cents;
                     label.title = tier.label+' confidence · '+cents+'¢ play-to allowance. Choose one; uncheck to remove.';
                     input.type = 'checkbox';
-                    input.setAttribute('aria-label', tier.label+' confidence ('+cents+'¢) for '+description);
                     input.onchange = () => {
                         try {
                             if (input.checked) saveConfidence(localStorage, pick, cents);
@@ -279,7 +301,7 @@ export default function({data, parentElement}) {
                             }
                             updateChecks();
                             const saved = savedPlay(localStorage, pick.id);
-                            note.textContent = pick.player + (saved ? " saved to Today's Plays · "+CONFIDENCE_TIERS.get(Number(saved.confidence_cents ?? 5))?.label : " removed from Today's Plays") + ' · '+pick.day;
+                            note.textContent = pick.player+' '+pick.side+' '+pick.line+' '+pick.stat + (saved ? " saved to Today's Plays · "+CONFIDENCE_TIERS.get(Number(saved.confidence_cents ?? 5))?.label : " removed from Today's Plays") + ' · '+pick.day;
                             notifyPicks(pick.day);
                         } catch { updateChecks(); note.textContent='Could not save this change. Check your browser storage.'; }
                     };
@@ -287,7 +309,12 @@ export default function({data, parentElement}) {
                     label.append(input, make('span', cents === 5 ? 'Lo' : cents === 10 ? 'Med' : 'Hi'));
                     group.append(label);
                 }
-                selectors.set(group,{pick,inputs});saveCell.append(group);
+                selectors.set(group,choice);
+                saveChoice.append(choiceLabel,reverse);saveCell.append(saveChoice,group);
+                try {
+                    if(row.reversePick && savedPlay(localStorage,row.reversePick.id) && (!row.pick || !savedPlay(localStorage,row.pick.id))) pick=row.reversePick;
+                } catch { /* Storage errors are shown by updateChecks. */ }
+                showChoice();
             }
             for (const [i, label] of row.labels.entries()) {
                 const playerCell = ['Rank', 'Player'].includes(data.columns[i]);
@@ -364,7 +391,7 @@ export default function({data, parentElement}) {
             }
         }
     }
-    const saveHeader=make('th','Save');saveHeader.scope='col';saveHeader.title='Lo = 5¢, Med = 10¢, Hi = 15¢. Choose one confidence level; uncheck it to remove the play.';headers.append(saveHeader);
+    const saveHeader=make('th','Save');saveHeader.scope='col';saveHeader.title='Lo = 5¢, Med = 10¢, Hi = 15¢. ⇄ switches the side to save; then choose confidence. Model rankings and flags stay unchanged.';headers.append(saveHeader);
     data.columns.forEach((label, i) => {
         const th = make('th', data.headers?.[i] || label);
         th.scope = 'col';

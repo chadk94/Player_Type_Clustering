@@ -97,6 +97,15 @@ class JaeCardTests(TestCase):
             current_event('a'*32,{'AST'},{'AST'})
         self.assertEqual(feed.call_args.kwargs['includeLinks'],'true')
 
+    def test_model_override_sends_selected_side_and_price_with_same_confidence_rules(self):
+        p=dict(self.pick,side='Over',odds=-115,edge=-8.,model_override=True,model_side='Under',
+               confidence_cents=10,alt_choice='none')
+        rows,skipped=card_quotes([p],self.fetch,lambda:self.now,review_changes=[])
+        self.assertFalse(skipped)
+        self.assertEqual(len(rows),1)
+        self.assertEqual((rows[0]['side'],rows[0]['odds'],rows[0]['worst']),('Over',-115,-125))
+        self.assertEqual(rows[0]['id'],p['id'])
+
     def test_multiple_alternates_validate_send_and_resend_without_new_main_rows(self):
         from jae_card import valid_alt_choice
         p=dict(self.pick,side='Over',line=14.5,alt_choice=['line:24.5','dd','line:19.5'],alt_edited=True)

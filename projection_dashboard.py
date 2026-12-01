@@ -592,6 +592,7 @@ def render_ranked_edges(ui, ranked, columns, roster, effects, game, book, day, p
     ui.caption('Experimental probabilities use each player’s final projection and the saved line, conditional on playing. '
                'Players are ranked by their best Edge %, with their props grouped together. Extra columns include push probability.')
     ui.caption('Hover over minutes to compare your projection with TabsNBA. Hover over a player’s name or photo for their full game projection. Hover over a matchup rating for 3 recent same-archetype performances; click to expand to 10. Ratings range from 1 (poor) to 5 (excellent).')
+    ui.caption('To take the opposite side, click ⇄ beside the save controls, then choose Lo, Med or Hi. Your override uses that side’s quoted odds. Table rankings and flags continue to describe the model’s pick.')
     label = 'Download full-slate robust plays' if games is not None else 'Download all edges for this game'
     filename = f'robust-plays-{day}.csv' if games is not None else f"{game['Away']}_{game['Home']}_edges.csv"
     ui.download_button(label, pd.concat(exports, ignore_index=True).to_csv(index=False),

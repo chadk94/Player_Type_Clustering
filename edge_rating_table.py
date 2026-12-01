@@ -14,7 +14,7 @@ from points_probability import PROBABILITY_COLUMNS
 from sportsbook_lines import comparison_style, PLAY_THRESHOLD_PCT, FANDUEL_THREES_OVER_ONLY
 from todays_plays import edge_pick
 
-EDGE_TABLE_UI_VERSION = 'tabs_price_agreement_v3'
+EDGE_TABLE_UI_VERSION = 'reverse_pick_v1'
 
 PLAYER_PREVIEW_STATS = {'PTS': 'PTS', 'REB': 'REB', 'AST': 'AST', '3PM': 'FG3M',
                         'STL': 'STL', 'BLK': 'BLK', 'TOV': 'TOV', 'PF': 'PF', 'PRA': 'PRA'}
@@ -302,7 +302,9 @@ def table_payload(edges, columns, roster, effects, team, game, book, day, projec
                                detail=row.get('History detail',''), technical=row.get('History technical','')))
         if not badges and 'Review group' in row:
             badges.append(dict(label='✓' if row.get('Robust play') else 'Review',color='clear' if row.get('Robust play') else 'unchecked',detail=row.get('Review detail','')))
-        output.append(dict(pick=edge_pick(row, event, book, day), values=values, labels=labels, styles=comparison_style(raw),
+        output.append(dict(pick=edge_pick(row, event, book, day),
+                           reversePick=edge_pick(row, event, book, day, reverse=True),
+                           values=values, labels=labels, styles=comparison_style(raw),
                            quoteDetail=('FanDuel X+ threes, equivalent to this Over line. No Under price is posted. '
                                         'The implied total retains the quoted margin; no vig removal is assumed.'
                                         if row.get('Quote basis') == FANDUEL_THREES_OVER_ONLY else ''),

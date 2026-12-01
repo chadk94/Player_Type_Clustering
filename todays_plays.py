@@ -30,11 +30,14 @@ TOKEN = re.compile(r'[0-9a-f]{64}\Z')
 MAX_PLAYS = 400
 
 
-def edge_pick(row, event, book, day):
+def edge_pick(row, event, book, day, *, reverse=False):
     gap = row['Signed edge %']
     if not pd.notna(gap) or gap == 0:
         return None
     side = 'Over' if gap > 0 else 'Under'
+    model_side = side
+    if reverse:
+        side = 'Under' if side == 'Over' else 'Over'
     odds = row[f'{side} odds']
     if pd.isna(odds) or (side == 'Under' and row.Stat in ('STL','BLK') and odds < -160):
         return None
@@ -42,7 +45,9 @@ def edge_pick(row, event, book, day):
     pick = dict(day=day.isoformat(), event=str(event['id']), game=f"{event['Away']} @ {event['Home']}",
                 book=book, player_id=int(row.PLAYER_ID), player=row.Player, stat=row.Stat, side=side,
                 line=float(row['Book line']), odds=int(odds), projected=float(row.Projected),
-                edge=float(row['Edge %']), quoted=str(quote) if pd.notna(quote) else '', status='Review', alt_choice='none')
+                edge=float(gap if side == 'Over' else -gap), quoted=str(quote) if pd.notna(quote) else '', status='Review', alt_choice='none')
+    if reverse:
+        pick.update(model_override=True, model_side=model_side)
     return dict(pick, id=prop_id(pick))
 
 
@@ -65,6 +70,11 @@ def clean_picks(day, picks, limit=MAX_PLAYS):
             p['confidence_edited'] = raw.get('confidence_edited', 'confidence_cents' in raw)
             p['alt_choice'] = valid_alt_choice({**p, 'alt_choice': raw.get('alt_choice', 'auto')})
             p['alt_edited'] = raw.get('alt_edited', False)
+            if raw.get('model_override'):
+                if (raw['model_override'] is not True or raw.get('model_side') not in ('Over', 'Under')
+                        or raw['model_side'] == p['side'] or p['edge'] >= 0):
+                    raise ValueError
+                p.update(model_override=True, model_side=raw['model_side'])
             if raw.get('send_quote') is not None:
                 quote = raw['send_quote']
                 if (not isinstance(quote, dict) or type(quote.get('odds')) is not int
@@ -81,7 +91,9 @@ def clean_picks(day, picks, limit=MAX_PLAYS):
                     or any(not isinstance(p[k],str) or not 0 < len(p[k]) <= 120 for k in ('player','game','event'))
                     or not isinstance(p['quoted'],str) or len(p['quoted']) > 60
                     or any(type(p[k]) not in (float,int) or not math.isfinite(p[k]) or p[k] < 0
-                           for k in ('line','projected','edge'))
+                           for k in ('line','projected'))
+                    or type(p['edge']) not in (float,int) or not math.isfinite(p['edge'])
+                    or (p['edge'] < 0 and not p.get('model_override'))
                     or prop_id(p) != p['id'] or p['id'] in seen):
                 raise ValueError
         except (KeyError, TypeError, ValueError, OverflowError) as exc:
