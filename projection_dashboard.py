@@ -1710,20 +1710,21 @@ def render_live_dashboard(ui, roster):
                         selected_stats.append(stat)
             plays_only = ui.checkbox('Only show plays above 5% edge',value=True,key='edges_plays_only')
             review_view = ui.pills('Play review',REVIEW_VIEWS,default='All plays',selection_mode='single',key='edges_review_view') or 'All plays'
-            ui.caption('🟠 Minutes risk: the play fails with your minutes or TabsNBA’s · Gray Minutes unverified: a full source rotation is missing · 🟣 ROLE: recent role works against the bet · 🔵 Q: availability could hurt this bet. Click a badge for details. More robust requires more than 5% edge under both sources and the role checks.')
-            ui.caption('🟢 History +: recent results support the pick · 🔴 History −: recent results oppose it. Informational only; projections and filters are unchanged.')
-            ui.caption('🟢 Tabs agrees: more than 5% edge on our side · 🟡 Tabs disagrees: more than 5% against · Gray Tabs neutral: within ±5%. Tabs checks use the price-adjusted market projection. More robust requires green plus the existing checks. Missing data shows no Tabs flag; our projections and rankings stay unchanged.')
-            if ui.button('Refresh review checks',key='edges_review_refresh',help='Read any completed background minutes and passing updates. Your model projections stay unchanged.'):
-                review_cache.clear()
-                rotation_plan_cache.clear()
-            show_recent = ui.toggle('Show recent-role comparison', value=False, key='edges_recent_role',
-                                    help='Compare recent shot volume and assists beside the current model. Rankings and the 5% rule stay unchanged.')
-            edge_schedule = schedule_for_view(ui, edge_date, 'edges_schedule_reload')
+            with ui.expander('Display options & flag guide', expanded=False):
+                ui.caption('🟠 Minutes risk: the play fails with your minutes or TabsNBA’s · Gray Minutes unverified: a full source rotation is missing · 🟣 ROLE: recent role works against the bet · 🔵 Q: availability could hurt this bet. Click a badge for details. More robust requires more than 5% edge under both sources and the role checks.')
+                ui.caption('🟢 History +: recent results support the pick · 🔴 History −: recent results oppose it. Informational only; projections and filters are unchanged.')
+                ui.caption('🟢 Tabs agrees: more than 5% edge on our side · 🟡 Tabs disagrees: more than 5% against · Gray Tabs neutral: within ±5%. Tabs checks use the price-adjusted market projection. More robust requires green plus the existing checks. Missing data shows no Tabs flag; our projections and rankings stay unchanged.')
+                if ui.button('Refresh review checks',key='edges_review_refresh',help='Read any completed background minutes and passing updates. Your model projections stay unchanged.'):
+                    review_cache.clear()
+                    rotation_plan_cache.clear()
+                show_recent = ui.toggle('Show recent-role comparison', value=False, key='edges_recent_role',
+                                        help='Compare recent shot volume and assists beside the current model. Rankings and the 5% rule stay unchanged.')
+                edge_schedule = schedule_for_view(ui, edge_date, 'edges_schedule_reload')
+                ui.caption('Minutes use your rotation + TabsNBA when a fresh full rotation is available. Manage the connection in TabsNBA minutes comparison at the top of the app.')
             if edge_schedule is None:
                 return
             games = scheduled_book_games(edge_events,edge_schedule,now=now)
             st.session_state['edges_minutes_source'] = 'TabsNBA'
-            ui.caption('Minutes use your rotation + TabsNBA when a fresh full rotation is available. Manage the connection in TabsNBA minutes comparison at the top of the app.')
             if not games:
                 ui.info('No upcoming regular-season games with a verified sportsbook event were found for this date. Choose another date. Lines are never substituted from a different game.')
             elif review_view == 'More robust plays':
