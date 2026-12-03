@@ -227,7 +227,7 @@ export default function({data, parentElement, setStateValue}) {
         renderJae(rows.filter(p => p.status === 'Confirmed'), rows.length > 0);
         if (rows.length) {
             const altTools=make('div');altTools.className='tools';
-            const loadAlts=button('Refresh alt prices',()=>requestJae('alternates','',rows));
+            const loadAlts=button('Refresh alt / related prices',()=>requestJae('alternates','',rows));
             loadAlts.disabled=!!ui.jaePending;
             altTools.append(loadAlts,make('span','Prices load automatically. Check any alts or related plays you want; new plays start with none.'));
             root.append(altTools);
@@ -243,7 +243,7 @@ export default function({data, parentElement, setStateValue}) {
             const scroll=make('div'); scroll.className='play-table';
             const table=make('table'); table.setAttribute('aria-label','Saved player props');
             const header=table.createTHead().insertRow();
-            for (const title of ['For Jae','Confidence','Player','Game','Prop','Saved odds','Sportsbook','Projection','Saved edge','Alts','Related Plays','Actions']) {
+            for (const title of ['For Jae','Confidence','Player','Game','Prop','Saved odds','Alts & Related Plays','Sportsbook','Projection','Saved edge','Actions']) {
                 const th=make('th',title); th.scope='col'; header.append(th);
             }
             const body=table.createTBody();
@@ -276,16 +276,16 @@ export default function({data, parentElement, setStateValue}) {
                     } catch { storageFailure(); }
                 };
                 tr.insertCell().append(confidence);
-                for (const text of [p.player,p.game,prop,(p.odds>0?'+':'')+p.odds,p.book,p.projected.toFixed(2),p.edge.toFixed(2)+'%']) {
+                for (const text of [p.player,p.game,prop,(p.odds>0?'+':'')+p.odds]) {
                     tr.insertCell().textContent=text;
                 }
                 if(p.model_override) {
                     tr.cells[4].append(make('small','⇄ Your override · model favors '+p.model_side));
-                    tr.cells[8].title='Model edge for your chosen side at selection; negative means the model favors the other side.';
                 }
                 if(p.send_quote) tr.cells[5].append(make('small','Reviewed: '+oddsText(p.send_quote.odds)));
                 tr.title=p.quoted ? 'Quote updated '+p.quoted : 'Saved sportsbook quote';
                 const alternate=make('div');alternate.className='alt-options';
+                alternate.append(make('strong','Alts'));
                 alternate.setAttribute('role','group');
                 alternate.setAttribute('aria-label','Alternates for '+p.player+' '+prop);
                 const options=[{label:'Auto — closest standard alt',value:'auto'},...(ui.altOptions?.[p.id]?.options || [])];
@@ -296,6 +296,7 @@ export default function({data, parentElement, setStateValue}) {
                 for(const choice of choices) if(!options.some(o=>o.value===choice))
                     options.push({label:savedAlternateLabel(choice,p),value:choice});
                 const related=make('div');related.className='alt-options';related.setAttribute('role','group');
+                related.append(make('strong','Related Plays'));
                 related.setAttribute('aria-label','Related Plays for '+p.player+' '+prop);
                 for(const o of options) {
                     const isRelated=o.value.startsWith('related:'),target=isRelated?related:alternate;
@@ -318,13 +319,18 @@ export default function({data, parentElement, setStateValue}) {
                 }
                 const unavailable=ui.altOptions?.[p.id]?.related_unavailable || [];
                 if(unavailable.length) related.append(make('small','No current FD quote: '+unavailable.join(', ')));
-                if(['PTS','3PM','PRA'].includes(p.stat)) related.append(make('small','Related '+p.side.toLowerCase()+'s · each has its own price and result.'));
-                else related.append(make('small','—'));
+                if(['PTS','REB','AST','3PM','PRA'].includes(p.stat)) {
+                    related.append(make('small','Related '+p.side.toLowerCase()+'s · choose any to send with this play. Tracked separately from Alts.'));
+                    if(!options.some(o=>o.value.startsWith('related:')) && !unavailable.length)
+                        related.append(make('small','No related prices loaded. Refresh alt / related prices to check availability.'));
+                } else related.append(make('small','No related markets for this prop.'));
                 alternate.title=ui.altOptions?.[p.id]?.quoted ? 'FanDuel quotes checked '+ui.altOptions[p.id].quoted : 'Prices load automatically; Refresh retries unavailable prices.';
                 related.title=alternate.title;
-                const altCell=tr.insertCell();altCell.append(alternate);
-                const relatedCell=tr.insertCell();relatedCell.append(related);
-                if(p.alt_edited) {const pending=make('small','Unsent change');pending.className='alt-pending';relatedCell.append(pending);}
+                const selection=make('div');selection.className='extra-play-options';selection.append(alternate,related);
+                const selectionCell=tr.insertCell();selectionCell.append(selection);
+                if(p.alt_edited) {const pending=make('small','Unsent change — send confirmed plays to update Jae');pending.className='alt-pending';selectionCell.append(pending);}
+                for(const text of [p.book,p.projected.toFixed(2),p.edge.toFixed(2)+'%']) tr.insertCell().textContent=text;
+                if(p.model_override) tr.cells[9].title='Model edge for your chosen side at selection; negative means the model favors the other side.';
                 const actions=tr.insertCell();
                 const remove=button('Remove',()=>{
                     try {

@@ -18,7 +18,7 @@ CARD_MARKETS = {**MARKETS, 'player_points_rebounds': 'PR', 'player_points_assist
 
 
 def related_under_pick(pick):
-    return pick['side'] in ('Over', 'Under') and pick['stat'] in ('PTS', '3PM', 'PRA')
+    return pick['side'] in ('Over', 'Under') and pick['stat'] in ('PTS', 'REB', 'AST', '3PM', 'PRA')
 
 
 class QuoteReviewRequired(ValueError):

@@ -15,8 +15,11 @@ th {background:var(--st-secondary-background-color,#8882)}
 td button+button {margin-inline-start:.4rem}
 a {color:var(--st-link-color,LinkText)}
 .alt-options {min-width:17rem;max-width:26rem;max-height:12rem;overflow:auto;display:grid;gap:.3rem}
+.extra-play-options {display:flex;align-items:flex-start;gap:1rem}
+.extra-play-options > .alt-options + .alt-options {border-left:1px solid var(--st-border-color,#8886);padding-left:1rem}
+.alt-options > strong {position:sticky;top:0;background:var(--st-background-color,Canvas);padding-bottom:.2rem}
 .alt-options small {white-space:normal;line-height:1.3}
-.alt-options label {display:flex;align-items:center;gap:.45rem;font-weight:400;cursor:pointer}
+.alt-options label {display:flex;align-items:center;gap:.45rem;font-weight:400;cursor:pointer;white-space:normal}
 .alt-options input {width:1.1rem;height:1.1rem;accent-color:#176944;flex-shrink:0}
 .alt-pending {display:block;margin-top:.2rem;color:var(--st-text-color);opacity:.8}
 .quote-review {border:2px solid #bd8418;border-radius:.5rem;padding:.8rem;margin:.7rem 0}

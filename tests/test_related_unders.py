@@ -62,9 +62,31 @@ class RelatedUndersTests(TestCase):
         self.assertEqual(rows,[])
         self.assertIn('no fresh FanDuel quote',skipped[0])
 
-    def test_over_and_non_scoring_picks_do_not_offer_related_unders(self):
+    def test_rebounds_and_assists_offer_related_plays_in_the_saved_direction(self):
         self.add_related()
-        for p in [dict(self.pick,side='Over'),dict(self.pick,stat='REB')]:
+        for side in ('Over', 'Under'):
+            for market in self.event['bookmakers'][0]['markets']:
+                for outcome in market['outcomes']:
+                    outcome['name'] = side
+                market['outcomes'] = [market['outcomes'][0]]
+            for stat in ('REB', 'AST'):
+                p = dict(self.pick, stat=stat, side=side, alt_choice='related:PRA:24.5')
+                original = deepcopy(p)
+                data, skipped = preview_alternates([p], self.fetch)
+                self.assertEqual(skipped, [])
+                option = next(o for o in data[p['id']]['options'] if o['value'] == p['alt_choice'])
+                self.assertTrue(option['label'].startswith(side + ' 24.5 P+R+A'))
+                self.assertEqual(valid_alt_choice(p), p['alt_choice'])
+                rows, skipped = alternate_quotes([p], self.fetch, lambda: self.now)
+                self.assertEqual(skipped, [])
+                self.assertEqual(rows[0]['stat'], stat)
+                self.assertEqual(rows[0]['odds'], original['odds'])
+                self.assertEqual(p, original)
+                self.assertTrue({'PTS', 'PR', 'PA', '3PM', 'PRA', stat} <= self.fetch.call_args.args[1])
+
+    def test_other_stats_and_invalid_related_choices_are_rejected(self):
+        self.add_related()
+        for p in [dict(self.pick,stat='BLK'), dict(self.pick,stat='STL')]:
             data,_=preview_alternates([p],self.fetch)
             self.assertEqual(data[p['id']]['related_unavailable'],[])
             self.assertFalse(any(o['value'].startswith('related:') for o in data[p['id']]['options']))
@@ -86,3 +108,17 @@ class RelatedUndersTests(TestCase):
         with self.assertRaisesRegex(ValueError,'related-unders update'):
             send_card(self.day,[dict(self.pick,alt_choice='related:PR:20.5')],'connection',request=request,fetch=self.fetch)
         self.assertEqual(request.call_count,1)
+
+    def test_related_overs_use_over_quotes_and_require_updated_sheet(self):
+        self.add_related()
+        for market in self.event['bookmakers'][0]['markets']:
+            market['outcomes'] += [dict(o,name='Over',price=-105) for o in list(market['outcomes']) if o['name']=='Under']
+        p=dict(self.pick,side='Over',alt_choice='related:PRA:24.5')
+        data,skipped=preview_alternates([p],self.fetch)
+        self.assertEqual(skipped,[])
+        option=next(o for o in data[p['id']]['options'] if o['value']=='related:PRA:24.5')
+        self.assertEqual(option['label'],'Over 24.5 P+R+A · FD -105')
+        self.assertEqual(valid_alt_choice(p),'related:PRA:24.5')
+        request=Mock(return_value=dict(existing=[],multipleAlternates=True,relatedUnders=True))
+        with self.assertRaisesRegex(ValueError,'related-plays update'):
+            send_card(self.day,[p],'connection',request=request,fetch=self.fetch)
