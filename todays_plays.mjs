@@ -38,7 +38,7 @@ export function priceMoveNeedsReview(previous, current, threshold=5) {
 
 export function savedAlternateLabel(choice, pick) {
     const related=/^related:(PTS|PR|PA|3PM|PRA):(\d+(?:\.5)?)$/.exec(choice);
-    if(related) return `Under ${related[2]} ${{PTS:'Points',PR:'P+R',PA:'P+A','3PM':'Threes',PRA:'P+R+A'}[related[1]]} — refresh price`;
+    if(related) return `${pick.side} ${related[2]} ${{PTS:'Points',PR:'P+R',PA:'P+A','3PM':'Threes',PRA:'P+R+A'}[related[1]]} — refresh price`;
     return `${pick.side} ${choice.slice(5)} ${pick.stat} — refresh price`;
 }
 
@@ -229,7 +229,7 @@ export default function({data, parentElement, setStateValue}) {
             const altTools=make('div');altTools.className='tools';
             const loadAlts=button('Refresh alt prices',()=>requestJae('alternates','',rows));
             loadAlts.disabled=!!ui.jaePending;
-            altTools.append(loadAlts,make('span','Prices load automatically. Check any alts or related unders you want; new plays start with none.'));
+            altTools.append(loadAlts,make('span','Prices load automatically. Check any alts or related plays you want; new plays start with none.'));
             root.append(altTools);
             if(ui.jaeType==='alternates') root.append(make('p','Loading FanDuel alt prices…'));
             else if(ui.altFeedback?.day===ui.day) {
@@ -243,7 +243,7 @@ export default function({data, parentElement, setStateValue}) {
             const scroll=make('div'); scroll.className='play-table';
             const table=make('table'); table.setAttribute('aria-label','Saved player props');
             const header=table.createTHead().insertRow();
-            for (const title of ['For Jae','Confidence','Player','Game','Prop','Saved odds','Sportsbook','Projection','Saved edge','Alts / related unders','Actions']) {
+            for (const title of ['For Jae','Confidence','Player','Game','Prop','Saved odds','Sportsbook','Projection','Saved edge','Alts','Related Plays','Actions']) {
                 const th=make('th',title); th.scope='col'; header.append(th);
             }
             const body=table.createTBody();
@@ -295,26 +295,36 @@ export default function({data, parentElement, setStateValue}) {
                 const rawChoice=p.alt_choice || 'auto', choices=Array.isArray(rawChoice)?rawChoice:[rawChoice];
                 for(const choice of choices) if(!options.some(o=>o.value===choice))
                     options.push({label:savedAlternateLabel(choice,p),value:choice});
-                const related=options.filter(o=>o.value.startsWith('related:'));
-                const ordered=[...options.filter(o=>o.value==='none'),...related,...options.filter(o=>o.value!=='none' && !o.value.startsWith('related:'))];
-                for(const o of ordered) {
-                    if(o===related[0]) alternate.append(make('strong','Related unders'));
-                    else if(related.length && o.value==='auto') alternate.append(make('strong','Same-stat alts'));
+                const related=make('div');related.className='alt-options';related.setAttribute('role','group');
+                related.setAttribute('aria-label','Related Plays for '+p.player+' '+prop);
+                for(const o of options) {
+                    const isRelated=o.value.startsWith('related:'),target=isRelated?related:alternate;
                     const label=make('label'), box=make('input');box.type='checkbox';
-                    box.checked=choices.includes(o.value);box.disabled=!!ui.jaePending;
+                    box.checked=o.value==='none' ? !choices.some(c=>c!=='none' && !c.startsWith('related:')) : choices.includes(o.value);
+                    box.disabled=!!ui.jaePending;
                     box.setAttribute('aria-label',`${p.player} ${prop}: ${o.label}`);
                     box.onchange=()=>{
-                        try {saveAlternate(localStorage,p,toggleAlternate(savedPlay(localStorage,p.id)?.alt_choice || 'auto',o.value,box.checked));notifyPicks(p.day);}
-                        catch(error) {ui.jaeFeedback={day:ui.day,error:error.message};draw();}
+                        try {
+                            const current=savedPlay(localStorage,p.id)?.alt_choice || 'none';
+                            let next;
+                            if(o.value==='none' && box.checked) {
+                                const keep=(Array.isArray(current)?current:[current]).filter(c=>c.startsWith('related:'));
+                                next=keep.length?keep:'none';
+                            } else next=toggleAlternate(current,o.value,box.checked);
+                            saveAlternate(localStorage,p,next);notifyPicks(p.day);
+                        } catch(error) {ui.jaeFeedback={day:ui.day,error:error.message};draw();}
                     };
-                    label.append(box,make('span',o.label));alternate.append(label);
+                    label.append(box,make('span',o.label));target.append(label);
                 }
                 const unavailable=ui.altOptions?.[p.id]?.related_unavailable || [];
-                if(unavailable.length) alternate.append(make('small','No current FD quote: '+unavailable.join(', ')));
-                if(['PTS','3PM','PRA'].includes(p.stat) && p.side==='Under') alternate.append(make('small','Related lines are choices to review; each has its own price and result.'));
-                alternate.title=ui.altOptions?.[p.id]?.quoted ? 'FanDuel quotes checked '+ui.altOptions[p.id].quoted : 'Alt prices load automatically; Refresh retries unavailable prices.';
+                if(unavailable.length) related.append(make('small','No current FD quote: '+unavailable.join(', ')));
+                if(['PTS','3PM','PRA'].includes(p.stat)) related.append(make('small','Related '+p.side.toLowerCase()+'s · each has its own price and result.'));
+                else related.append(make('small','—'));
+                alternate.title=ui.altOptions?.[p.id]?.quoted ? 'FanDuel quotes checked '+ui.altOptions[p.id].quoted : 'Prices load automatically; Refresh retries unavailable prices.';
+                related.title=alternate.title;
                 const altCell=tr.insertCell();altCell.append(alternate);
-                if(p.alt_edited) {const pending=make('small','Unsent change');pending.className='alt-pending';altCell.append(pending);}
+                const relatedCell=tr.insertCell();relatedCell.append(related);
+                if(p.alt_edited) {const pending=make('small','Unsent change');pending.className='alt-pending';relatedCell.append(pending);}
                 const actions=tr.insertCell();
                 const remove=button('Remove',()=>{
                     try {

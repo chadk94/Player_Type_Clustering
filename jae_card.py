@@ -18,7 +18,7 @@ CARD_MARKETS = {**MARKETS, 'player_points_rebounds': 'PR', 'player_points_assist
 
 
 def related_under_pick(pick):
-    return pick['side'] == 'Under' and pick['stat'] in ('PTS', '3PM', 'PRA')
+    return pick['side'] in ('Over', 'Under') and pick['stat'] in ('PTS', '3PM', 'PRA')
 
 
 class QuoteReviewRequired(ValueError):
@@ -159,8 +159,8 @@ def next_over(pick, prices):
     return {'line': target, 'odds': next(iter(odds)) if len(odds) == 1 else None}
 
 
-def related_under_prices(event, now):
-    """Use exact, fresh main-market Under quotes; never infer a related price."""
+def related_under_prices(event, now, side='Under'):
+    """Use exact, fresh main-market quotes for the requested side."""
     prices = defaultdict(lambda: defaultdict(set))
     for book in event.get('bookmakers', []):
         if book.get('key') != 'fanduel':
@@ -177,7 +177,7 @@ def related_under_prices(event, now):
             except (AttributeError, TypeError, ValueError):
                 continue
             for outcome in market.get('outcomes', []):
-                if outcome.get('name') != 'Under' or not outcome.get('description'):
+                if outcome.get('name') != side or not outcome.get('description'):
                     continue
                 try:
                     line, odds = float(outcome['point']), float(outcome['price'])
@@ -206,6 +206,7 @@ def shopping_prices(pick, ladders, related=None):
     double = ladders.get((name, 'DD', 'Yes'), {}).get(0, set()) if side == 'Over' else set()
     result = {'offers': offers, 'double': next(iter(double)) if len(double) == 1 else None}
     if related_under_pick(pick) and related is not None:
+        related = related.get(side, related)
         result['related'] = [related[name, s] for s in RELATED_UNDERS if s != stat and (name, s) in related]
     return result
 
@@ -257,7 +258,7 @@ def alternate_quotes(picks, fetch=current_event, clock=lambda: datetime.now(time
                 raise ValueError('Game has started or is unavailable.')
             game = f"{TEAM_NAMES[event['away_team']]} @ {TEAM_NAMES[event['home_team']]}"
             ladders = alternate_prices(event, now)
-            related = related_under_prices(event, now)
+            related = {side: related_under_prices(event, now, side) for side in ('Over', 'Under')}
         except (ValueError, KeyError, OddsFeedError):
             skipped.extend(f"{p['player']}: alternate prices unavailable; existing card unchanged." for p in group)
             continue
@@ -291,7 +292,7 @@ def preview_alternates(picks, fetch=current_event):
             options.append({'value': 'dd', 'label': f"Double-double · FD {p['shopping']['double']:+d}"})
         for o in p['shopping'].get('related', []):
             options.append({'value': f"related:{o['stat']}:{o['line']:g}", 'group': 'related',
-                            'label': f"Under {o['line']:g} {RELATED_UNDERS[o['stat']]} · FD {o['odds']:+d}"})
+                            'label': f"{p['side']} {o['line']:g} {RELATED_UNDERS[o['stat']]} · FD {o['odds']:+d}"})
         unavailable = [label for stat, label in RELATED_UNDERS.items() if stat != p['stat']
                        and stat not in {o['stat'] for o in p['shopping'].get('related', [])}]
         result[p['id']] = {'options': options, 'quoted': p['quoted'],
@@ -320,7 +321,7 @@ def card_quotes(picks, fetch=current_event, clock=lambda: datetime.now(timezone.
             # player/stat. Requote those individually below at their exact line.
             quotes = game_quotes(event, [p['player'] for p in group], 'fanduel', now)
             ladders = alternate_prices(event, now)
-            related = related_under_prices(event, now)
+            related = {side: related_under_prices(event, now, side) for side in ('Over', 'Under')}
         except (OddsFeedError, ValueError, TypeError, KeyError, AttributeError):
             skipped.extend(f"{p['player']} {p['side']} {p['line']:g} {p['stat']} (FanDuel) — game or quote unavailable." for p in group)
             continue
@@ -442,6 +443,10 @@ def send_card(day, picks, connection, request=sheet_request, fetch=current_event
     if any(any(c.startswith('related:') for c in (choice if isinstance(choice, list) else [choice]))
            for p in confirmed for choice in [valid_alt_choice(p)]) and not check.get('relatedUnders'):
         raise ValueError('The sheet needs the related-unders update before sending these choices.')
+    if any(p['side']=='Over' and any(c.startswith('related:') for c in
+           (valid_alt_choice(p) if isinstance(valid_alt_choice(p),list) else [valid_alt_choice(p)]))
+           for p in confirmed) and not check.get('relatedOvers'):
+        raise ValueError('The sheet needs the related-plays update before sending these choices.')
     if any(isinstance(valid_alt_choice(p), list) for p in confirmed) and not check.get('multipleAlternates'):
         raise ValueError('The sheet needs the multiple-alternate update before sending these choices.')
     sent = set(check['existing'])
