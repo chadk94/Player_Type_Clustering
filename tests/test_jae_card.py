@@ -355,7 +355,7 @@ class JaeCardTests(TestCase):
         self.assertEqual(synced,{p['id']:'dd'})
         self.assertIn('1 alternate(s) updated',message)
         options,_=preview_alternates([p],self.fetch)
-        self.assertIn({'value':'dd','label':'Double-double · FD +275'},options[p['id']]['options'])
+        self.assertIn({'value':'dd','group':'alts','label':'Double-double · FD +275'},options[p['id']]['options'])
         self.fetch.reset_mock()
         req=Mock(return_value=dict(existing=[p['id']],alternateEdits=True,altChoices={p['id']:'dd'}))
         self.assertEqual(send_card(self.day,[p],'test',req,self.fetch)[3],{p['id']:'dd'})
@@ -384,7 +384,7 @@ class JaeCardTests(TestCase):
                         dict(name='Yes', description=p['player'], price=275)])]
                 options, skipped = preview_alternates([p], self.fetch)
                 self.assertFalse(skipped)
-                self.assertEqual(options[p['id']]['options'], [{'value':'dd', 'label':'Double-double · FD +275'}])
+                self.assertEqual(options[p['id']]['options'], [{'value':'dd', 'group':'alts', 'label':'Double-double · FD +275'}])
                 req = Mock(side_effect=[dict(existing=[p['id']], alternateEdits=True, altChoices={}),
                     dict(added=0, altUpdated=1, altAccepted=[p['id']])])
                 _, skipped, _, synced = send_card(self.day, [p], 'test', req, self.fetch)

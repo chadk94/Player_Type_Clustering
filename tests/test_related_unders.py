@@ -122,3 +122,62 @@ class RelatedUndersTests(TestCase):
         request=Mock(return_value=dict(existing=[],multipleAlternates=True,relatedUnders=True))
         with self.assertRaisesRegex(ValueError,'related-plays update'):
             send_card(self.day,[p],'connection',request=request,fetch=self.fetch)
+
+    def test_same_stat_and_double_double_options_match_tracker_price_categories(self):
+        p = dict(self.pick, player='Alperen Sengun', side='Over', stat='REB', line=8.5, odds=-142)
+        self.event['bookmakers'][0]['markets'] += [
+            dict(key='player_rebounds_alternate', last_update=self.now.isoformat(), outcomes=[
+                dict(name='Over', description=p['player'], point=line, price=price)
+                for line, price in [(9.5, 110), (10.5, 129), (11.5, 130), (13.5, 240)]]),
+            dict(key='player_double_double', last_update=self.now.isoformat(), outcomes=[
+                dict(name='Yes', description=p['player'], price=-105)])]
+        original = deepcopy(p)
+        data, skipped = preview_alternates([p], self.fetch)
+        self.assertEqual(skipped, [])
+        options = {o['value']: o for o in data[p['id']]['options']}
+        self.assertEqual(options['line:9.5']['label'], '10+ REB · FD +110')
+        for choice in ('line:9.5', 'line:10.5', 'dd'):
+            self.assertEqual(options[choice]['group'], 'related')
+        for choice in ('line:11.5', 'line:13.5'):
+            self.assertEqual(options[choice]['group'], 'alts')
+        self.assertEqual(p, original)
+
+    def test_related_points_milestones_are_quoted_and_send_at_the_exact_saved_line(self):
+        p = dict(self.pick, player='Marcus Smart', stat='3PM', side='Over', line=.5,
+                 alt_choice='related:PTS:4.5')
+        self.event['bookmakers'][0]['markets'] = [
+            dict(key='player_points_alternate', last_update=self.now.isoformat(), outcomes=[
+                dict(name='Over', description=p['player'], point=line, price=price)
+                for line, price in [(4.5, -160), (5.5, -110), (9.5, 240)]])]
+        data, skipped = preview_alternates([p], self.fetch)
+        self.assertEqual(skipped, [])
+        self.assertEqual(self.fetch.call_args.args[2], {'PTS','3PM','PRA'})
+        self.assertEqual(data[p['id']]['options'], [
+            dict(value='related:PTS:4.5', group='related', label='5+ Points · FD -160')])
+        rows, skipped = alternate_quotes([p], self.fetch, lambda: self.now)
+        self.assertEqual(skipped, [])
+        self.assertEqual(rows[0]['shopping']['related'][0]['line'], 4.5)
+        self.assertEqual(rows[0]['shopping']['related'][0]['odds'], -160)
+        same_stat = dict(p, stat='PTS', line=5.5)
+        options = preview_alternates([same_stat], self.fetch)[0][p['id']]['options']
+        self.assertIn(dict(value='related:PTS:4.5', group='related', label='5+ Points · FD -160'), options)
+        self.assertEqual(valid_alt_choice(same_stat), 'related:PTS:4.5')
+        self.assertEqual(alternate_quotes([same_stat], self.fetch, lambda: self.now)[1], [])
+        request = Mock(return_value=dict(existing=[], multipleAlternates=True, relatedUnders=True, relatedOvers=True))
+        with self.assertRaisesRegex(ValueError, 'related-milestone update'):
+            send_card(self.day, [same_stat], 'connection', request=request, fetch=self.fetch)
+        self.assertEqual(request.call_count, 1)
+        self.event['bookmakers'][0]['markets'][0]['outcomes'][0]['point'] = 3.5
+        self.assertEqual(alternate_quotes([p], self.fetch, lambda: self.now)[0], [])
+
+    def test_stale_conflicting_and_other_player_milestones_remain_unavailable(self):
+        p = dict(self.pick, stat='3PM', side='Over', line=.5)
+        market = dict(key='player_points_alternate', last_update=self.now.isoformat(), outcomes=[
+            dict(name='Over', description=p['player'], point=4.5, price=-160),
+            dict(name='Over', description=p['player'], point=4.5, price=-170),
+            dict(name='Over', description='Other Player', point=9.5, price=-110)])
+        self.event['bookmakers'][0]['markets'] = [market]
+        self.assertEqual(preview_alternates([p], self.fetch)[0][p['id']]['options'], [])
+        market['outcomes'] = market['outcomes'][:1]
+        market['last_update'] = (self.now-timedelta(minutes=16)).isoformat()
+        self.assertEqual(preview_alternates([p], self.fetch)[0][p['id']]['options'], [])

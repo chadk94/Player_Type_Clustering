@@ -198,6 +198,13 @@ def card_quote_stats(picks):
     return stats
 
 
+def card_alternate_stats(picks):
+    stats = {p['stat'] for p in picks}
+    if any(related_under_pick(p) and p['side'] == 'Over' for p in picks):
+        stats.update({'PTS', '3PM', 'PRA'})
+    return stats
+
+
 def shopping_prices(pick, ladders, related=None):
     name, stat, side = sportsbook_player_key(pick['player']), pick['stat'], pick['side']
     ladder = ladders.get((name, stat, side), {})
@@ -208,6 +215,18 @@ def shopping_prices(pick, ladders, related=None):
     if related_under_pick(pick) and related is not None:
         related = related.get(side, related)
         result['related'] = [related[name, s] for s in RELATED_UNDERS if s != stat and (name, s) in related]
+        # Main-market-only lookups miss Player Stat X+ quotes. Offer the common,
+        # lower-priced milestones as additional ways to get the same side down.
+        seen = {(o['stat'], o['line']) for o in result['related']}
+        if side == 'Over':
+            for s, step in (('PTS', 5), ('3PM', 1), ('PRA', 5)):
+                for line, prices in sorted(ladders.get((name, s, side), {}).items()):
+                    if (line % 1 != .5 or (line + .5) % step or len(prices) != 1
+                            or (s, line) in seen or (s == stat and line >= pick['line'])):
+                        continue
+                    odds = next(iter(prices))
+                    if odds < 130:
+                        result['related'].append(dict(stat=s, line=line, odds=odds, milestone=True))
     return result
 
 
@@ -223,8 +242,10 @@ def valid_alt_choice(pick):
     if choice == 'dd' and pick['side'] == 'Over':
         return choice
     if (isinstance(choice, str) and re.fullmatch(r'related:(PTS|PR|PA|3PM|PRA):\d+(?:\.5)?', choice)
-            and related_under_pick(pick) and choice.split(':')[1] != pick['stat']):
-        return choice
+            and related_under_pick(pick)):
+        stat, line = choice.split(':')[1], float(choice.split(':')[2])
+        if stat != pick['stat'] or (line < pick['line'] if pick['side'] == 'Over' else line > pick['line']):
+            return choice
     if isinstance(choice, str) and re.fullmatch(r'line:\d+(?:\.5)?', choice):
         line = float(choice[5:])
         if (line > pick['line'] if pick['side'] == 'Over' else line < pick['line']):
@@ -251,7 +272,7 @@ def alternate_quotes(picks, fetch=current_event, clock=lambda: datetime.now(time
         try:
             if not re.fullmatch(r'[a-fA-F0-9]{32}', event_id):
                 raise ValueError('Event unavailable.')
-            event = fetch(event_id, card_quote_stats(group), {p['stat'] for p in group})
+            event = fetch(event_id, card_quote_stats(group), card_alternate_stats(group))
             now = clock()
             start = datetime.fromisoformat(event['commence_time'].replace('Z', '+00:00'))
             if event['id'] != event_id or start <= now:
@@ -287,12 +308,16 @@ def preview_alternates(picks, fetch=current_event):
         for o in offers:
             line = o['line']
             label = f"{line + .5:g}+ {p['stat']}" if p['side'] == 'Over' and line % 1 == .5 else f"{p['side']} {line:g} {p['stat']}"
-            options.append({'value': f'line:{line:g}', 'label': f"{label} · FD {o['odds']:+d}"})
+            options.append({'value': f'line:{line:g}', 'group': 'related' if o['odds'] < 130 else 'alts',
+                            'label': f"{label} · FD {o['odds']:+d}"})
         if p['shopping']['double'] is not None:
-            options.append({'value': 'dd', 'label': f"Double-double · FD {p['shopping']['double']:+d}"})
+            options.append({'value': 'dd', 'group': 'related' if p['shopping']['double'] < 130 else 'alts',
+                            'label': f"Double-double · FD {p['shopping']['double']:+d}"})
         for o in p['shopping'].get('related', []):
+            label = (f"{o['line'] + .5:g}+ {RELATED_UNDERS[o['stat']]}" if o.get('milestone')
+                     else f"{p['side']} {o['line']:g} {RELATED_UNDERS[o['stat']]}")
             options.append({'value': f"related:{o['stat']}:{o['line']:g}", 'group': 'related',
-                            'label': f"{p['side']} {o['line']:g} {RELATED_UNDERS[o['stat']]} · FD {o['odds']:+d}"})
+                            'label': f"{label} · FD {o['odds']:+d}"})
         unavailable = [label for stat, label in RELATED_UNDERS.items() if stat != p['stat']
                        and stat not in {o['stat'] for o in p['shopping'].get('related', [])}]
         result[p['id']] = {'options': options, 'quoted': p['quoted'],
@@ -311,7 +336,7 @@ def card_quotes(picks, fetch=current_event, clock=lambda: datetime.now(timezone.
         try:
             if not re.fullmatch(r'[a-fA-F0-9]{32}', event_id):
                 raise ValueError('unrecognized event')
-            event = fetch(event_id, card_quote_stats(group), {p['stat'] for p in group})
+            event = fetch(event_id, card_quote_stats(group), card_alternate_stats(group))
             now = clock()
             start = datetime.fromisoformat(event['commence_time'].replace('Z', '+00:00'))
             if event['id'] != event_id or start <= now:
@@ -449,6 +474,10 @@ def send_card(day, picks, connection, request=sheet_request, fetch=current_event
         raise ValueError('The sheet needs the related-plays update before sending these choices.')
     if any(isinstance(valid_alt_choice(p), list) for p in confirmed) and not check.get('multipleAlternates'):
         raise ValueError('The sheet needs the multiple-alternate update before sending these choices.')
+    if any(any(c.startswith('related:' + p['stat'] + ':') for c in
+               (choice if isinstance(choice, list) else [choice]))
+           for p in confirmed for choice in [valid_alt_choice(p)]) and not check.get('relatedSameStat'):
+        raise ValueError('The sheet needs the related-milestone update before sending these choices.')
     sent = set(check['existing'])
     existing = {pid for pid, keys in aliases.items() if keys & sent}
     changes = []

@@ -42,6 +42,14 @@ export function savedAlternateLabel(choice, pick) {
     return `${pick.side} ${choice.slice(5)} ${pick.stat} — refresh price`;
 }
 
+export function isRelatedOption(option) {
+    return option.group==='related' || option.value.startsWith('related:');
+}
+
+export function selectedRelatedChoices(choices, options) {
+    return choices.filter(value=>isRelatedOption(options.find(o=>o.value===value) || {value}));
+}
+
 export default function({data, parentElement, setStateValue}) {
     const root = parentElement.querySelector('section');
     const ui = parentElement.playsUI ||= {day: data.today, pending: null};
@@ -299,9 +307,9 @@ export default function({data, parentElement, setStateValue}) {
                 related.append(make('strong','Related Plays'));
                 related.setAttribute('aria-label','Related Plays for '+p.player+' '+prop);
                 for(const o of options) {
-                    const isRelated=o.value.startsWith('related:'),target=isRelated?related:alternate;
+                    const isRelated=isRelatedOption(o),target=isRelated?related:alternate;
                     const label=make('label'), box=make('input');box.type='checkbox';
-                    box.checked=o.value==='none' ? !choices.some(c=>c!=='none' && !c.startsWith('related:')) : choices.includes(o.value);
+                    box.checked=o.value==='none' ? choices.filter(c=>c!=='none').length===selectedRelatedChoices(choices,options).length : choices.includes(o.value);
                     box.disabled=!!ui.jaePending;
                     box.setAttribute('aria-label',`${p.player} ${prop}: ${o.label}`);
                     box.onchange=()=>{
@@ -309,7 +317,7 @@ export default function({data, parentElement, setStateValue}) {
                             const current=savedPlay(localStorage,p.id)?.alt_choice || 'none';
                             let next;
                             if(o.value==='none' && box.checked) {
-                                const keep=(Array.isArray(current)?current:[current]).filter(c=>c.startsWith('related:'));
+                                const keep=selectedRelatedChoices(Array.isArray(current)?current:[current],options);
                                 next=keep.length?keep:'none';
                             } else next=toggleAlternate(current,o.value,box.checked);
                             saveAlternate(localStorage,p,next);notifyPicks(p.day);
@@ -320,8 +328,8 @@ export default function({data, parentElement, setStateValue}) {
                 const unavailable=ui.altOptions?.[p.id]?.related_unavailable || [];
                 if(unavailable.length) related.append(make('small','No current FD quote: '+unavailable.join(', ')));
                 if(['PTS','REB','AST','3PM','PRA'].includes(p.stat)) {
-                    related.append(make('small','Related '+p.side.toLowerCase()+'s · choose any to send with this play. Tracked separately from Alts.'));
-                    if(!options.some(o=>o.value.startsWith('related:')) && !unavailable.length)
+                    related.append(make('small','Related stats and prices below +130. Choose any to send with this play. Tracked separately from Alts.'));
+                    if(!options.some(isRelatedOption) && !unavailable.length)
                         related.append(make('small','No related prices loaded. Refresh alt / related prices to check availability.'));
                 } else related.append(make('small','No related markets for this prop.'));
                 alternate.title=ui.altOptions?.[p.id]?.quoted ? 'FanDuel quotes checked '+ui.altOptions[p.id].quoted : 'Prices load automatically; Refresh retries unavailable prices.';
