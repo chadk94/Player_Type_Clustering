@@ -1,9 +1,9 @@
 {
   "season": "2026-27",
-  "rows": 5688,
-  "through": "2026-11-24",
-  "retrieved_at": "2026-11-25T19:17:22.363518+00:00",
-  "sha256": "976deab11bf4d4073c44ccf9ab6a5291f179355e7a055ede2816a610d54daa75",
+  "rows": 7106,
+  "through": "2026-12-05",
+  "retrieved_at": "2026-12-06T17:02:24.024748+00:00",
+  "sha256": "49efcad95898221fa5b7e02c6ecb06385548733501ab3107701d09b42eee6614",
   "source": "NBA Stats LeagueDashPtStats daily Passing Totals; verified by player, Eastern game date, one appearance, credited assists and rounded minutes against completed ESPN boxes.",
   "endpoint": "https://stats.nba.com/stats/leaguedashptstats",
   "verification": "GP=1; assists equal ESPN; minutes within 0.5 + 1/60. Review-only checkpoint; no picks, prices, minutes plans or private data."

@@ -1,6 +1,11 @@
 from datetime import date
 from unittest import TestCase
 from unittest.mock import Mock, patch
+from tempfile import TemporaryDirectory
+from pathlib import Path
+import hashlib
+import json
+import os
 
 import pandas as pd
 
@@ -10,6 +15,22 @@ from test_edge_review import NOW, GAME, logs, raw_team, finalized, edge, referen
 
 
 class ReviewPassingTests(TestCase):
+    def test_updated_checkpoint_replaces_a_warm_cached_copy(self):
+        with TemporaryDirectory() as folder:
+            root=Path(folder);(root/'data').mkdir()
+            path=root/'data/review_passing_2026-27.csv.gz'
+            meta=path.with_suffix('.source.json')
+            record=dict(PLAYER_ID=1,GAME_ID='a',GAME_DATE='2026-12-02',GP=1,MIN=30,AST=3,POTENTIAL_AST=6,PASSES_MADE=40)
+            def write(rows,stamp):
+                pd.DataFrame(rows).to_csv(path,index=False)
+                meta.write_text(json.dumps(dict(season='2026-27',rows=len(rows),sha256=hashlib.sha256(path.read_bytes()).hexdigest())))
+                for p in (path,meta):os.utime(p,ns=(stamp,stamp))
+            with patch('edge_review_sources.__file__',str(root/'edge_review_sources.py')):
+                write([record],1_000_000_000)
+                self.assertEqual(len(archived_review_passing('2026-27')),1)
+                write([record,dict(record,GAME_ID='b',GAME_DATE='2026-12-04')],2_000_000_000)
+                self.assertEqual(len(archived_review_passing('2026-27')),2)
+
     def test_checkpoint_survives_cold_start_and_only_missing_dates_are_requested(self):
         games=pd.DataFrame(dict(ESPN_PLAYER_ID=['11','11'],GAME_ID=['old','new'],
             GAME_DATE=['2026-11-15T01:00Z','2026-11-17T01:00Z'],MIN=[30.,31.],AST=[3.,4.]))
@@ -137,5 +158,22 @@ class ReviewPassingTests(TestCase):
         read.assert_not_called()
         self.assertEqual(len(result),14)
         evidence=passing_role_evidence(games,2544,5,result)
+        self.assertIn('AST',evidence['ratios'])
+        self.assertNotIn('pending',evidence['passing_detail'])
+
+    def test_herro_all_recent_games_verify_even_when_live_passing_is_unavailable(self):
+        archive=archived_review_passing('2026-27')
+        sample=archive[archive.PLAYER_ID.eq(1629639) & archive.GAME_DATE.le('2026-12-02')].copy()
+        self.assertEqual(len(sample),21)
+        self.assertEqual(sample.tail(4).GAME_DATE.tolist(),['2026-11-25','2026-11-27','2026-11-30','2026-12-02'])
+        self.assertEqual(sample.tail(4).POTENTIAL_AST.tolist(),[11,11,13,13])
+        self.assertEqual(sample.tail(4).PASSES_MADE.tolist(),[44,44,44,45])
+        games=sample[['GAME_ID','GAME_DATE','MIN','AST']].assign(ESPN_PLAYER_ID='4395725',GAME_DATE=sample.GAME_DATE+'T18:00:00Z')
+        read=Mock(return_value={})
+        result=review_passing('2026-27',games,{1629639:pd.Series(dict(ESPN_PLAYER_ID='4395725'))},read)
+        read.assert_not_called()
+        evidence=passing_role_evidence(games,1629639,5,result)
+        self.assertIn('5 of 5 recent games',evidence['passing_detail'])
+        self.assertIn('21 of 21 season games',evidence['passing_detail'])
         self.assertIn('AST',evidence['ratios'])
         self.assertNotIn('pending',evidence['passing_detail'])

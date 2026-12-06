@@ -20,10 +20,19 @@ PASSING_COLUMNS = ['PLAYER_ID','GAME_ID','POTENTIAL_AST','PASSES_MADE']
 PASSING_ARCHIVE_COLUMNS = ['PLAYER_ID','GAME_ID','GAME_DATE','GP','MIN','AST','POTENTIAL_AST','PASSES_MADE']
 
 
-@lru_cache(maxsize=2)
 def archived_review_passing(season):
     """Public, game-level checkpoint for diagnostics only; rechecked against live boxes."""
     path = Path(__file__).parent / 'data' / f'review_passing_{season}.csv.gz'
+    try:
+        # A deployed checkpoint refresh must invalidate an already warm reader.
+        stamp = (path.stat().st_mtime_ns, path.with_suffix('.source.json').stat().st_mtime_ns)
+    except OSError:
+        return pd.DataFrame(columns=PASSING_ARCHIVE_COLUMNS)
+    return _archived_review_passing(path, season, stamp)
+
+
+@lru_cache(maxsize=2)
+def _archived_review_passing(path, season, stamp):
     try:
         meta = json.loads(path.with_suffix('.source.json').read_text())
         if meta['season'] != season or hashlib.sha256(path.read_bytes()).hexdigest() != meta['sha256']:
