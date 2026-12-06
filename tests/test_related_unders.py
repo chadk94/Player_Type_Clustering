@@ -153,14 +153,14 @@ class RelatedUndersTests(TestCase):
         self.assertEqual(skipped, [])
         self.assertEqual(self.fetch.call_args.args[2], {'PTS','3PM','PRA'})
         self.assertEqual(data[p['id']]['options'], [
-            dict(value='related:PTS:4.5', group='related', label='5+ Points · FD -160')])
+            dict(value='related:PTS:4.5', odds=-160, group='related', label='5+ Points · FD -160')])
         rows, skipped = alternate_quotes([p], self.fetch, lambda: self.now)
         self.assertEqual(skipped, [])
         self.assertEqual(rows[0]['shopping']['related'][0]['line'], 4.5)
         self.assertEqual(rows[0]['shopping']['related'][0]['odds'], -160)
         same_stat = dict(p, stat='PTS', line=5.5)
         options = preview_alternates([same_stat], self.fetch)[0][p['id']]['options']
-        self.assertIn(dict(value='related:PTS:4.5', group='related', label='5+ Points · FD -160'), options)
+        self.assertIn(dict(value='related:PTS:4.5', odds=-160, group='related', label='5+ Points · FD -160'), options)
         self.assertEqual(valid_alt_choice(same_stat), 'related:PTS:4.5')
         self.assertEqual(alternate_quotes([same_stat], self.fetch, lambda: self.now)[1], [])
         request = Mock(return_value=dict(existing=[], multipleAlternates=True, relatedUnders=True, relatedOvers=True))
@@ -181,3 +181,24 @@ class RelatedUndersTests(TestCase):
         market['outcomes'] = market['outcomes'][:1]
         market['last_update'] = (self.now-timedelta(minutes=16)).isoformat()
         self.assertEqual(preview_alternates([p], self.fetch)[0][p['id']]['options'], [])
+
+    def test_easier_rebound_milestone_previews_and_keeps_main_terms(self):
+        p = dict(self.pick, player='Isaiah Hartenstein', stat='REB', side='Over', line=10.5,
+                 odds=-102, alt_choice='related:REB:9.5')
+        original = deepcopy(p)
+        self.event['bookmakers'][0]['markets'] = [dict(key='player_rebounds_alternate',
+            last_update=self.now.isoformat(), outcomes=[
+                dict(name='Over', description=p['player'], point=line, price=price)
+                for line, price in [(7.5,-300),(9.5,-145),(10.5,-102),(11.5,145)]])]
+        options = preview_alternates([p], self.fetch)[0][p['id']]['options']
+        self.assertIn(dict(value='related:REB:9.5', odds=-145, group='related', label='10+ Rebounds · FD -145'), options)
+        self.assertFalse(any(o['value']=='related:REB:10.5' for o in options))
+        rows, skipped = alternate_quotes([p], self.fetch, lambda: self.now)
+        self.assertEqual(skipped, [])
+        self.assertEqual(rows[0]['odds'], -102)
+        self.assertEqual(rows[0]['line'], 10.5)
+        self.assertEqual(p, original)
+        request=Mock(return_value=dict(existing=[],multipleAlternates=True,relatedUnders=True,
+                                      relatedOvers=True,relatedSameStat=True))
+        with self.assertRaisesRegex(ValueError,'related-rebound update'):
+            send_card(self.day,[p],'connection',request=request,fetch=self.fetch)

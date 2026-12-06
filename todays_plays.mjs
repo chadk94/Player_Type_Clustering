@@ -37,8 +37,8 @@ export function priceMoveNeedsReview(previous, current, threshold=5) {
 }
 
 export function savedAlternateLabel(choice, pick) {
-    const related=/^related:(PTS|PR|PA|3PM|PRA):(\d+(?:\.5)?)$/.exec(choice);
-    if(related) return `${pick.side} ${related[2]} ${{PTS:'Points',PR:'P+R',PA:'P+A','3PM':'Threes',PRA:'P+R+A'}[related[1]]} — refresh price`;
+    const related=/^related:(PTS|PR|PA|3PM|PRA|REB):(\d+(?:\.5)?)$/.exec(choice);
+    if(related) return `${pick.side} ${related[2]} ${{PTS:'Points',PR:'P+R',PA:'P+A','3PM':'Threes',PRA:'P+R+A',REB:'Rebounds'}[related[1]]} — refresh price`;
     return `${pick.side} ${choice.slice(5)} ${pick.stat} — refresh price`;
 }
 
@@ -48,6 +48,10 @@ export function isRelatedOption(option) {
 
 export function selectedRelatedChoices(choices, options) {
     return choices.filter(value=>isRelatedOption(options.find(o=>o.value===value) || {value}));
+}
+
+export function showExtraPlayOption(option, choices) {
+    return !isRelatedOption(option) || !(option.odds<=-200) || choices.includes(option.value);
 }
 
 export default function({data, parentElement, setStateValue}) {
@@ -306,7 +310,8 @@ export default function({data, parentElement, setStateValue}) {
                 const related=make('div');related.className='alt-options';related.setAttribute('role','group');
                 related.append(make('strong','Related Plays'));
                 related.setAttribute('aria-label','Related Plays for '+p.player+' '+prop);
-                for(const o of options) {
+                const visibleOptions=options.filter(o=>showExtraPlayOption(o,choices));
+                for(const o of visibleOptions) {
                     const isRelated=isRelatedOption(o),target=isRelated?related:alternate;
                     const label=make('label'), box=make('input');box.type='checkbox';
                     box.checked=o.value==='none' ? choices.filter(c=>c!=='none').length===selectedRelatedChoices(choices,options).length : choices.includes(o.value);
@@ -328,8 +333,10 @@ export default function({data, parentElement, setStateValue}) {
                 const unavailable=ui.altOptions?.[p.id]?.related_unavailable || [];
                 if(unavailable.length) related.append(make('small','No current FD quote: '+unavailable.join(', ')));
                 if(['PTS','REB','AST','3PM','PRA'].includes(p.stat)) {
-                    related.append(make('small','Related stats and prices below +130. Choose any to send with this play. Tracked separately from Alts.'));
-                    if(!options.some(isRelatedOption) && !unavailable.length)
+                    related.append(make('small','Related stats and prices below +130. New choices exclude −200 or more expensive. Tracked separately from Alts.'));
+                    if(options.some(isRelatedOption) && !visibleOptions.some(isRelatedOption))
+                        related.append(make('small','Current related prices are −200 or more expensive.'));
+                    else if(!options.some(isRelatedOption) && !unavailable.length)
                         related.append(make('small','No related prices loaded. Refresh alt / related prices to check availability.'));
                 } else related.append(make('small','No related markets for this prop.'));
                 alternate.title=ui.altOptions?.[p.id]?.quoted ? 'FanDuel quotes checked '+ui.altOptions[p.id].quoted : 'Prices load automatically; Refresh retries unavailable prices.';

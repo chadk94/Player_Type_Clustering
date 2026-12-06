@@ -14,6 +14,7 @@ DENVER = ZoneInfo('America/Denver')
 CONFIDENCE_TIERS = {5: 'Low', 10: 'Medium', 15: 'High'}
 PRICE_REVIEW_CENTS = 5
 RELATED_UNDERS = {'PTS': 'Points', 'PR': 'P+R', 'PA': 'P+A', '3PM': 'Threes', 'PRA': 'P+R+A'}
+RELATED_LABELS = {**RELATED_UNDERS, 'REB': 'Rebounds'}
 CARD_MARKETS = {**MARKETS, 'player_points_rebounds': 'PR', 'player_points_assists': 'PA'}
 
 
@@ -219,7 +220,9 @@ def shopping_prices(pick, ladders, related=None):
         # lower-priced milestones as additional ways to get the same side down.
         seen = {(o['stat'], o['line']) for o in result['related']}
         if side == 'Over':
-            for s, step in (('PTS', 5), ('3PM', 1), ('PRA', 5)):
+            for s, step in (('PTS', 5), ('3PM', 1), ('PRA', 5), ('REB', 2)):
+                if s == 'REB' and stat != 'REB':
+                    continue
                 for line, prices in sorted(ladders.get((name, s, side), {}).items()):
                     if (line % 1 != .5 or (line + .5) % step or len(prices) != 1
                             or (s, line) in seen or (s == stat and line >= pick['line'])):
@@ -241,10 +244,11 @@ def valid_alt_choice(pick):
         return choice
     if choice == 'dd' and pick['side'] == 'Over':
         return choice
-    if (isinstance(choice, str) and re.fullmatch(r'related:(PTS|PR|PA|3PM|PRA):\d+(?:\.5)?', choice)
+    if (isinstance(choice, str) and re.fullmatch(r'related:(PTS|PR|PA|3PM|PRA|REB):\d+(?:\.5)?', choice)
             and related_under_pick(pick)):
         stat, line = choice.split(':')[1], float(choice.split(':')[2])
-        if stat != pick['stat'] or (line < pick['line'] if pick['side'] == 'Over' else line > pick['line']):
+        if ((stat != pick['stat'] and stat in RELATED_UNDERS) or
+                (stat == pick['stat'] and (line < pick['line'] if pick['side'] == 'Over' else line > pick['line']))):
             return choice
     if isinstance(choice, str) and re.fullmatch(r'line:\d+(?:\.5)?', choice):
         line = float(choice[5:])
@@ -308,15 +312,15 @@ def preview_alternates(picks, fetch=current_event):
         for o in offers:
             line = o['line']
             label = f"{line + .5:g}+ {p['stat']}" if p['side'] == 'Over' and line % 1 == .5 else f"{p['side']} {line:g} {p['stat']}"
-            options.append({'value': f'line:{line:g}', 'group': 'related' if o['odds'] < 130 else 'alts',
+            options.append({'value': f'line:{line:g}', 'odds': o['odds'], 'group': 'related' if o['odds'] < 130 else 'alts',
                             'label': f"{label} · FD {o['odds']:+d}"})
         if p['shopping']['double'] is not None:
-            options.append({'value': 'dd', 'group': 'related' if p['shopping']['double'] < 130 else 'alts',
+            options.append({'value': 'dd', 'odds': p['shopping']['double'], 'group': 'related' if p['shopping']['double'] < 130 else 'alts',
                             'label': f"Double-double · FD {p['shopping']['double']:+d}"})
         for o in p['shopping'].get('related', []):
-            label = (f"{o['line'] + .5:g}+ {RELATED_UNDERS[o['stat']]}" if o.get('milestone')
-                     else f"{p['side']} {o['line']:g} {RELATED_UNDERS[o['stat']]}")
-            options.append({'value': f"related:{o['stat']}:{o['line']:g}", 'group': 'related',
+            label = (f"{o['line'] + .5:g}+ {RELATED_LABELS[o['stat']]}" if o.get('milestone')
+                     else f"{p['side']} {o['line']:g} {RELATED_LABELS[o['stat']]}")
+            options.append({'value': f"related:{o['stat']}:{o['line']:g}", 'odds': o['odds'], 'group': 'related',
                             'label': f"{label} · FD {o['odds']:+d}"})
         unavailable = [label for stat, label in RELATED_UNDERS.items() if stat != p['stat']
                        and stat not in {o['stat'] for o in p['shopping'].get('related', [])}]
@@ -478,6 +482,9 @@ def send_card(day, picks, connection, request=sheet_request, fetch=current_event
                (choice if isinstance(choice, list) else [choice]))
            for p in confirmed for choice in [valid_alt_choice(p)]) and not check.get('relatedSameStat'):
         raise ValueError('The sheet needs the related-milestone update before sending these choices.')
+    if any(any(c.startswith('related:REB:') for c in (choice if isinstance(choice, list) else [choice]))
+           for p in confirmed for choice in [valid_alt_choice(p)]) and not check.get('relatedRebounds'):
+        raise ValueError('The sheet needs the related-rebound update before sending these choices.')
     sent = set(check['existing'])
     existing = {pid for pid, keys in aliases.items() if keys & sent}
     changes = []

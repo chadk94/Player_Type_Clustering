@@ -42,7 +42,7 @@ export function normalizeAltChoice(choice) {
         const choices=[...new Set(choice.map(normalizeAltChoice))].sort();
         return choices.length===1 ? choices[0] : choices;
     }
-    if (typeof choice!=='string' || (!['auto','none','dd'].includes(choice) && !/^(?:line:|related:(?:PTS|PR|PA|3PM|PRA):)\d+(?:\.5)?$/.test(choice)))
+    if (typeof choice!=='string' || (!['auto','none','dd'].includes(choice) && !/^(?:line:|related:(?:PTS|PR|PA|3PM|PRA|REB):)\d+(?:\.5)?$/.test(choice)))
         throw new Error('Choose a valid alternate.');
     return choice;
 }
