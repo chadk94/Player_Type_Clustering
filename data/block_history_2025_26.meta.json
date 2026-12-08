@@ -1,0 +1,17 @@
+{
+  "source": "NBA regular-season player game logs",
+  "source_season": "2025-26",
+  "target_season": "2026-27",
+  "first_game": "2025-10-21",
+  "last_game": "2026-04-12",
+  "players": 582,
+  "columns": {
+    "MIN": "Exact played minutes summed over the completed regular season",
+    "BLK": "Total blocks"
+  },
+  "source_note": "Same verified NBA game logs used in the approved blocks-shrinkage study; no target-season outcomes. Defensive roles are assigned at load time by the existing approved archetype mapping.",
+  "prior_minutes": 500,
+  "role_prior_minutes": 500,
+  "league_prior_minutes": 5000,
+  "sha256": "59a9cecc78b75fccab6318877b56d0a4bb5daf600ee8bf3be9a90588d1912ea0"
+}

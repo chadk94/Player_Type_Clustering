@@ -17,6 +17,7 @@ from import_minutes import TEAM_IDS
 from archetype_fallback import ARCHETYPE_BASELINE
 from assist_opportunities import apply_assist_sample
 from steal_deflections import adjusted_rate as adjusted_steals_rate
+from block_history import adjusted_rate as adjusted_blocks_rate
 from career_shooting import apply_accuracy, load_career_profiles
 from player_rate_priors import load_prior_season_minutes, stocks_prior_minutes, effective_player_prior
 
@@ -190,12 +191,13 @@ def match_player_stats(roster, current):
     return matches
 
 
-def build_projections(roster, history, teams, current, opening_games=3, prior_minutes=200, fallback=None, stats_start_game=5, minutes_overrides=None, approved_minutes=None, archetype_priors=None, career_profiles=None, prior_season_minutes=None, assist_samples=None, matched_players=None, steal_samples=None):
-    """Actual rookie rates; veteran historical priors phase out by 20 appearances."""
+def build_projections(roster, history, teams, current, opening_games=3, prior_minutes=200, fallback=None, stats_start_game=5, minutes_overrides=None, approved_minutes=None, archetype_priors=None, career_profiles=None, prior_season_minutes=None, assist_samples=None, matched_players=None, steal_samples=None, block_samples=None):
+    """Shared baselines; verified block priors retain a 500-minute history floor."""
     if opening_games < 0 or prior_minutes < 0:
         raise ValueError('Projection settings must be nonnegative')
     assist_samples = assist_samples or {}
     steal_samples = steal_samples or {}
+    block_samples = block_samples or {}
     minutes_overrides = minutes_overrides or {}
     approved_minutes = approved_minutes or {}
     archetype_priors = archetype_priors or {}
@@ -300,6 +302,9 @@ def build_projections(roster, history, teams, current, opening_games=3, prior_mi
         row['Passing games used'] = 0
         row['Steals learned baseline'] = False
         row['Deflections through'] = ''
+        row['Blocks history/role baseline'] = False
+        row['Blocks effective prior minutes'] = 0.
+        row['Blocks current weight'] = stock_weight
         for stat in STAT_NAMES:
             prior_rate = profile.get(stat, np.nan) / profile.MIN if prior_ok else np.nan
             new_rate = observed.get(stat, np.nan) / observed.MIN if current_ok else np.nan
@@ -335,6 +340,20 @@ def build_projections(roster, history, teams, current, opening_games=3, prior_mi
                     prior_minutes=effective_stock_prior if prior_ok and not actual_first and not (fallback_used or archetype_used) else 0.)
                 row['Steals learned baseline'] = applied
                 row['Deflections through'] = sample.get('as_of', '') if applied else ''
+            if stat == 'BLK':
+                sample = block_samples.get(player.PLAYER_ID)
+                # Real previous-season NBA exposure, never an estimated profile,
+                # determines the tested rookie/current-data gate for blocks.
+                block_current_ok = observed_ok and (isinstance(sample, dict) and
+                    (sample.get('minutes') == 0 or played >= stats_start_game - 1))
+                rate, applied, block_prior, block_weight = adjusted_blocks_rate(
+                    rate, sample, appearances=appearances, current_minutes=total_current_minutes,
+                    current_blocks=observed.get('BLK', np.nan) * observed.GP if observed_ok else np.nan,
+                    current_ok=block_current_ok)
+                row['Blocks history/role baseline'] = applied
+                if applied:
+                    row['Blocks effective prior minutes'] = block_prior
+                    row['Blocks current weight'] = block_weight
             row[stat] = rate * minutes if np.isfinite(rate) and np.isfinite(minutes) else np.nan
             if stat in CORE_STATS and pd.isna(row[stat]):
                 missing.append(stat)

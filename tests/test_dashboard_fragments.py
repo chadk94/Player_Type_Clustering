@@ -821,6 +821,15 @@ render_live_dashboard(st, pd.read_csv(ROOT / 'preseason_archetypes.csv'))
             exposure = appearances*24
             baseline = (effective_prior/(exposure+effective_prior)*history[stat]/history.MIN +
                         exposure/(exposure+effective_prior)*3/24)*24
+            if stat == 'BLK':
+                past = assign_game_archetypes(pd.read_csv(ROOT / 'data/block_history_2025_26.csv'),effective_roster)
+                own = past.set_index('PLAYER_ID').loc[player_id]
+                others = past[past.PLAYER_ID.ne(player_id)]
+                peers = others[others.DefCluster.eq(cluster)]
+                role_rate = (peers.BLK.sum()+5000*others.BLK.sum()/others.MIN.sum())/(peers.MIN.sum()+5000)
+                target = (own.BLK+500*role_rate)/(own.MIN+500)
+                block_prior = max(500,effective_prior)
+                baseline = (exposure*3/24+block_prior*target)/(exposure+block_prior)*24
             if stat == 'STL' and deflection_rate is not None:
                 from steal_deflections import learned_rate
                 baseline = learned_rate(baseline/24,deflection_rate)*24

@@ -42,7 +42,7 @@ class PlayerRatePriorTests(unittest.TestCase):
         self.assertAlmostEqual(new.iloc[0]['STL/BLK current weight'],6/31)
         self.assertEqual(new.iloc[0]['STL/BLK prior minutes'],1000.)
         changed = ['STL','BLK','Prior season minutes','STL/BLK prior minutes','STL/BLK current weight',
-                   'STL/BLK effective prior minutes']
+                   'STL/BLK effective prior minutes','Blocks current weight']
         pd.testing.assert_frame_equal(old.drop(columns=changed),new.drop(columns=changed))
         for minutes in [0.,499.,np.nan]:
             result = self.project(minutes)
