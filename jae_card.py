@@ -1,5 +1,6 @@
 """Freeze the selected side of a fresh sportsbook quote for Jae's card."""
 from collections import defaultdict
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 import math
 import re
@@ -11,6 +12,12 @@ from play_identity import prop_id
 from sportsbook_lines import BOOKS, MARKETS, TEAM_NAMES, OVER_ONLY_QUOTE_BASES, OddsFeedError, american_probability, game_quotes, read_feed, sportsbook_player_key
 
 DENVER = ZoneInfo('America/Denver')
+PB_BOOK = 'Propbuilder (BetOnline)'
+
+def sending_book(pick):
+    return PB_BOOK if pick.get('book') in (PB_BOOK, 'Propbuilder') else 'FanDuel'
+
+
 CONFIDENCE_TIERS = {5: 'Low', 10: 'Medium', 15: 'High'}
 PRICE_REVIEW_CENTS = 5
 RELATED_UNDERS = {'PTS': 'Points', 'PR': 'P+R', 'PA': 'P+A', '3PM': 'Threes', 'PRA': 'P+R+A'}
@@ -24,7 +31,7 @@ def related_under_pick(pick):
 
 class QuoteReviewRequired(ValueError):
     def __init__(self, changes, skipped):
-        super().__init__('FanDuel odds moved by at least 5¢ or a prop line changed. Review below before sending. Nothing was sent or updated.')
+        super().__init__('Sportsbook odds moved by at least 5¢ or a prop line changed. Review below before sending. Nothing was sent or updated.')
         self.changes = changes
         self.skipped = skipped
 
@@ -49,7 +56,7 @@ def worst_price(odds, cents=5):
     return ticks + 100 if ticks >= 0 else ticks - 100
 
 
-def current_event(event_id, stats, alternate_stats):
+def current_event(event_id, stats, alternate_stats, *, book_keys=('fanduel',)):
     from FanduelScrape import get_odds_api_key
     base = [key for key, stat in CARD_MARKETS.items() if stat in stats]
     alts = [key + '_alternate' for key, stat in MARKETS.items() if stat in alternate_stats]
@@ -59,7 +66,7 @@ def current_event(event_id, stats, alternate_stats):
 
     def fetch(markets):
         source_links = {'includeLinks': 'true'} if any(market.endswith('_alternate') for market in markets) else {}
-        return read_feed(f'/events/{event_id}/odds', api_key, bookmakers='fanduel',
+        return read_feed(f'/events/{event_id}/odds', api_key, bookmakers=','.join(book_keys),
                          markets=','.join(markets), oddsFormat='american', **source_links)
 
     if alts:
@@ -266,9 +273,46 @@ def missing_alt_quote(choice, shopping):
                for c in choices)
 
 
-def alternate_quotes(picks, fetch=current_event, clock=lambda: datetime.now(timezone.utc), preview=False):
+def prepared_events(picks, fetch, *, preview=False):
+    """Fetch independent games concurrently, once each, with only needed markets."""
+    groups = defaultdict(list)
+    for p in picks:
+        groups[p['event']].append(p)
+
+    def load(item):
+        event_id, group = item
+        try:
+            if not re.fullmatch(r'[a-fA-F0-9]{32}', event_id):
+                raise ValueError('Event unavailable.')
+            choices = [p for p in group if preview or valid_alt_choice(p) != 'none']
+            stats = {p['stat'] for p in group} | (card_quote_stats(choices) if choices else set())
+            alts = card_alternate_stats(choices) if choices else set()
+            alts.update(p['stat'] for p in group if p.get('quote_basis') in OVER_ONLY_QUOTE_BASES)
+            kwargs = {}
+            if fetch is current_event:
+                books = {BOOKS[sending_book(p)] for p in group}
+                if choices:
+                    books.add('fanduel')  # Alt/related choices explicitly display FD.
+                kwargs['book_keys'] = tuple(sorted(books))
+            return event_id, fetch(event_id, stats, alts, **kwargs)
+        except (OddsFeedError, ValueError, TypeError, KeyError, AttributeError) as exc:
+            return event_id, exc
+
+    with ThreadPoolExecutor(max_workers=min(4, len(groups) or 1)) as pool:
+        return dict(pool.map(load, groups.items()))
+
+
+def event_result(events, event_id):
+    result = events[event_id]
+    if isinstance(result, Exception):
+        raise result
+    return result
+
+
+def alternate_quotes(picks, fetch=current_event, clock=lambda: datetime.now(timezone.utc), preview=False, *, events=None):
     """Quote alternate choices without requiring or changing the original main price."""
     rows, skipped = [], []
+    events = prepared_events(picks, fetch, preview=preview) if events is None else events
     groups = defaultdict(list)
     for p in picks:
         groups[p['event']].append(p)
@@ -276,7 +320,7 @@ def alternate_quotes(picks, fetch=current_event, clock=lambda: datetime.now(time
         try:
             if not re.fullmatch(r'[a-fA-F0-9]{32}', event_id):
                 raise ValueError('Event unavailable.')
-            event = fetch(event_id, card_quote_stats(group), card_alternate_stats(group))
+            event = event_result(events, event_id)
             now = clock()
             start = datetime.fromisoformat(event['commence_time'].replace('Z', '+00:00'))
             if event['id'] != event_id or start <= now:
@@ -284,7 +328,7 @@ def alternate_quotes(picks, fetch=current_event, clock=lambda: datetime.now(time
             game = f"{TEAM_NAMES[event['away_team']]} @ {TEAM_NAMES[event['home_team']]}"
             ladders = alternate_prices(event, now)
             related = {side: related_under_prices(event, now, side) for side in ('Over', 'Under')}
-        except (ValueError, KeyError, OddsFeedError):
+        except (ValueError, TypeError, KeyError, AttributeError, OddsFeedError):
             skipped.extend(f"{p['player']}: alternate prices unavailable; existing card unchanged." for p in group)
             continue
         for p in group:
@@ -329,8 +373,9 @@ def preview_alternates(picks, fetch=current_event):
     return result, skipped
 
 
-def card_quotes(picks, fetch=current_event, clock=lambda: datetime.now(timezone.utc), *, review_changes=None):
-    """Requote every confirmed play at FanDuel at its exact saved line."""
+def card_quotes(picks, fetch=current_event, clock=lambda: datetime.now(timezone.utc), *, review_changes=None, events=None):
+    """Requote each selected source at its exact saved line."""
+    events = prepared_events(picks, fetch) if events is None else events
     groups = defaultdict(list)
     for p in picks:
         if p['status'] == 'Confirmed':
@@ -340,7 +385,7 @@ def card_quotes(picks, fetch=current_event, clock=lambda: datetime.now(timezone.
         try:
             if not re.fullmatch(r'[a-fA-F0-9]{32}', event_id):
                 raise ValueError('unrecognized event')
-            event = fetch(event_id, card_quote_stats(group), card_alternate_stats(group))
+            event = event_result(events, event_id)
             now = clock()
             start = datetime.fromisoformat(event['commence_time'].replace('Z', '+00:00'))
             if event['id'] != event_id or start <= now:
@@ -348,20 +393,22 @@ def card_quotes(picks, fetch=current_event, clock=lambda: datetime.now(timezone.
             game = f"{TEAM_NAMES[event['away_team']]} @ {TEAM_NAMES[event['home_team']]}"
             # Each saved fallback may refer to a different rung for the same
             # player/stat. Requote those individually below at their exact line.
-            quotes = game_quotes(event, [p['player'] for p in group], 'fanduel', now)
+            quotes = {book: game_quotes(event, [p['player'] for p in group], BOOKS[book], now)
+                      for book in {sending_book(p) for p in group}}
             ladders = alternate_prices(event, now)
             related = {side: related_under_prices(event, now, side) for side in ('Over', 'Under')}
         except (OddsFeedError, ValueError, TypeError, KeyError, AttributeError):
-            skipped.extend(f"{p['player']} {p['side']} {p['line']:g} {p['stat']} (FanDuel) — game or quote unavailable." for p in group)
+            skipped.extend(f"{p['player']} {p['side']} {p['line']:g} {p['stat']} ({sending_book(p)}) — game or quote unavailable." for p in group)
             continue
         for p in group:
-            label = f"{p['player']} {p['side']} {p['line']:g} {p['stat']} (FanDuel)"
+            book = sending_book(p)
+            label = f"{p['player']} {p['side']} {p['line']:g} {p['stat']} ({book})"
             if game != p['game'] or start.astimezone(DENVER).date().isoformat() != p['day']:
                 skipped.append(f'{label} — game changed.')
                 continue
-            quote = quotes[name_key(p['player'])].set_index('Stat').loc[p['stat']]
+            quote = quotes[book][name_key(p['player'])].set_index('Stat').loc[p['stat']]
             if p.get('quote_basis') in OVER_ONLY_QUOTE_BASES:
-                quote = game_quotes(event, [p['player']], 'fanduel', now,
+                quote = game_quotes(event, [p['player']], BOOKS[book], now,
                     alternate_lines={name_key(p['player']): {p['stat']: p['line']}})[name_key(p['player'])].set_index('Stat').loc[p['stat']]
             if quote['Market status'] != 'Current':
                 skipped.append(f"{label} — no fresh price ({quote['Market status']}). Not sent.")
@@ -378,7 +425,7 @@ def card_quotes(picks, fetch=current_event, clock=lambda: datetime.now(timezone.
             # quote. Never reset that anchor merely because a price was checked.
             if review_changes is not None and (moved_line or price_move_cents(previous, price) >= PRICE_REVIEW_CENTS):
                 review_changes.append(dict(
-                    id=p.get('_source_id', p['id']), kind='line' if moved_line else 'price',
+                    id=p.get('_source_id', p['id']), book=book, kind='line' if moved_line else 'price',
                     player=p['player'], side=p['side'], stat=p['stat'], line=p['line'],
                     current_line=float(quote['Book line']), saved_odds=p['odds'],
                     previous_odds=previous, odds=price, worst=worst,
@@ -395,7 +442,7 @@ def card_quotes(picks, fetch=current_event, clock=lambda: datetime.now(timezone.
                 continue
             rows.append(dict(id=p['id'], day=p['day'], start=start.isoformat(), game=game,
                              player=p['player'], stat=p['stat'], side=p['side'], line=p['line'],
-                             book='FanDuel', alt=next_over(p, ladders), shopping=shopping, alt_choice=choice, odds=price, worst=worst, breakeven=american_probability(worst),
+                             book=book, alt=next_over(p, ladders), shopping=shopping, alt_choice=choice, odds=price, worst=worst, breakeven=american_probability(worst),
                              quoted=quote['Updated UTC'], sent=now.isoformat()))
     return rows, skipped
 
@@ -443,25 +490,27 @@ def sheet_request(connection, action, day, *, ids=(), rows=(), edits=(), alt_edi
 
 
 def send_card(day, picks, connection, request=sheet_request, fetch=current_event):
-    # The same pick can be shortlisted at more than one book. Use its FanDuel
-    # identity on the card so repeat sends and cross-book selections agree.
+    # Preserve PB's source and identity; retired book selections still use FD.
+    # Alias lookups recognize previously delivered copies without duplicating bets.
     unique = {}
     source_ids = defaultdict(list)
     # Prefer an explicit edit. If both are edits, use the tighter limit.
     def priority(item):
         return (not item.get('alt_edited', False), not item.get('confidence_edited', False), item.get('confidence_cents', 5))
 
-    for p in picks:
-        if p['status'] == 'Confirmed':
-            source_id = p['id']
-            p = dict(p, _source_id=source_id)
-            if p['book'] != 'FanDuel':
-                p = dict(p, book='FanDuel')
-                p['id'] = prop_id(p)
-            source_ids[p['id']].append((source_id,p.get('confidence_cents',5)))
-            prior = unique.get(p['id'])
-            if prior is None or priority(p) < priority(prior):
-                unique[p['id']] = p
+    candidates = defaultdict(list)
+    for source in picks:
+        if source['status'] != 'Confirmed':
+            continue
+        p = dict(source, _source_id=source['id'], book=sending_book(source))
+        if p['book'] != source['book']:
+            p['id'] = prop_id(p)
+        identity = prop_id(dict(p, book='FanDuel')) if p['book'] == PB_BOOK else p['id']
+        candidates[identity].append(p)
+    for group in candidates.values():
+        p = min(group, key=priority)
+        unique[p['id']] = p
+        source_ids[p['id']] = [(item['_source_id'], item.get('confidence_cents',5)) for item in group]
     confirmed = list(unique.values())
     if not confirmed:
         raise ValueError('Confirm at least one play for this slate.')
@@ -485,10 +534,16 @@ def send_card(day, picks, connection, request=sheet_request, fetch=current_event
     if any(any(c.startswith('related:REB:') for c in (choice if isinstance(choice, list) else [choice]))
            for p in confirmed for choice in [valid_alt_choice(p)]) and not check.get('relatedRebounds'):
         raise ValueError('The sheet needs the related-rebound update before sending these choices.')
+    if any(sending_book(p) == PB_BOOK for p in confirmed) and not check.get('sourceBooks'):
+        raise ValueError('The sheet needs the Propbuilder sending update before sending PB plays.')
     sent = set(check['existing'])
     existing = {pid for pid, keys in aliases.items() if keys & sent}
     changes = []
-    rows, skipped = card_quotes([p for p in confirmed if p['id'] not in existing], fetch, review_changes=changes)
+    new_picks = [p for p in confirmed if p['id'] not in existing]
+    to_quote = new_picks + [p for p in confirmed if p['id'] in existing and p.get('alt_edited')
+        and check.get('altChoices', {}).get(next(iter(aliases[p['id']] & sent))) != valid_alt_choice(p)]
+    events = prepared_events(to_quote, fetch)
+    rows, skipped = card_quotes(new_picks, fetch, review_changes=changes, events=events)
     if changes:
         # Check the whole new batch before *any* append, confidence or alt edit.
         raise QuoteReviewRequired(changes, skipped)
@@ -518,7 +573,7 @@ def send_card(day, picks, connection, request=sheet_request, fetch=current_event
             alt_synced[p['id']] = valid_alt_choice(p)
         else:
             alt_pending.append(dict(p, id=stored_id))
-    alt_edits, alt_skipped = alternate_quotes(alt_pending, fetch)
+    alt_edits, alt_skipped = alternate_quotes(alt_pending, fetch, events=events)
     skipped.extend(alt_skipped)
     added = updated = alt_updated = 0
     if rows or edits or alt_edits:

@@ -281,6 +281,9 @@ def render_shortlist(ui):
             reply['skipped'] = exc.skipped
         except (KeyError, TypeError, ValueError) as exc:
             reply['error'] = str(exc) if isinstance(exc, ValueError) else 'Unable to confirm delivery. Retry to check the sheet.'
+        except Exception:
+            # Always release the browser's busy state without exposing secrets or URLs.
+            reply['error'] = 'Delivery could not be confirmed. Retry to check the sheet for existing plays. Your selections remain saved.'
         st.session_state[key+'_jae_reply'] = reply
 
     def on_action():

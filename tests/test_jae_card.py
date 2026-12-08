@@ -250,12 +250,55 @@ class JaeCardTests(TestCase):
 
     def test_cross_book_review_targets_the_original_browser_pick(self):
         from play_identity import prop_id
-        p=dict(self.pick,book='Propbuilder',odds=-130)
+        p=dict(self.pick,book='DraftKings',odds=-130)
         p['id']=prop_id(p)
         req=Mock(return_value=dict(existing=[]))
         with self.assertRaises(QuoteReviewRequired) as caught:
             send_card(self.day,[p],'test',req,self.fetch)
         self.assertEqual(caught.exception.changes[0]['id'],p['id'])
+
+    def test_pb_only_line_uses_pb_price_and_keeps_its_identity(self):
+        from jae_card import PB_BOOK
+        from play_identity import prop_id
+        pick = dict(self.pick, book=PB_BOOK, alt_choice='none', confidence_cents=10)
+        pick['id'] = prop_id(pick)
+        self.event['bookmakers'][0]['key'] = 'betonlineag'
+        req = Mock(side_effect=[dict(existing=[], sourceBooks=True), dict(added=1)])
+        message, skipped, synced, _ = send_card(self.day, [pick], 'test', req, self.fetch)
+        self.assertFalse(skipped)
+        row, = req.call_args.kwargs['rows']
+        self.assertEqual((row['id'], row['book'], row['odds'], row['worst']),
+                         (pick['id'], PB_BOOK, 102, -108))
+        self.assertIn(pick['id'], synced)
+        self.assertEqual(self.fetch.call_count, 1)
+        self.fetch.assert_called_with(pick['event'], {'PTS'}, set())
+
+    def test_pb_missing_price_never_substitutes_fanduel(self):
+        from jae_card import PB_BOOK
+        pick = dict(self.pick, book=PB_BOOK, alt_choice='none')
+        req = Mock(return_value=dict(existing=[], sourceBooks=True))
+        _, skipped, synced, _ = send_card(self.day, [pick], 'test', req, self.fetch)
+        self.assertTrue(skipped)
+        self.assertFalse(synced)
+        req.assert_called_once()
+
+    def test_source_specific_fetch_and_parallel_games(self):
+        from jae_card import prepared_events, current_event, PB_BOOK
+        from unittest.mock import patch
+        from threading import Barrier
+        import copy
+        other = dict(self.pick, event='b'*32, book=PB_BOOK, alt_choice='none')
+        picks = [dict(self.pick, alt_choice='none'), other]
+        barrier = Barrier(2)
+        def independent(event, stats, alts):
+            barrier.wait(timeout=2)  # A serial implementation cannot finish this.
+            return event
+        result = prepared_events(picks, independent)
+        self.assertEqual(set(result.values()), {'a'*32, 'b'*32})
+        with patch('FanduelScrape.get_odds_api_key', return_value='test'), patch('jae_card.read_feed') as feed:
+            prepared_events([other], current_event)
+        self.assertEqual(feed.call_args.kwargs['bookmakers'], 'betonlineag')
+        self.assertEqual(feed.call_args.kwargs['markets'], 'player_points')
 
     def test_confidence_sets_play_to_from_the_fresh_side_price(self):
         for cents, limit in [(5,-115),(10,-120),(15,-125)]:

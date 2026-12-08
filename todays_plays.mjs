@@ -54,6 +54,17 @@ export function showExtraPlayOption(option, choices) {
     return !isRelatedOption(option) || !(option.odds<=-200) || choices.includes(option.value);
 }
 
+export function expireJaeRequest(ui, now=Date.now()) {
+    if(!ui.jaePending || now-(ui.jaeStarted || now)<90000) return false;
+    const type=ui.jaeType;
+    const reply={day:ui.jaeDay || ui.day,error:type==='alternates'
+        ? 'Alt prices did not finish loading. Your selections are saved; use Refresh to retry.'
+        : 'Delivery is not confirmed. Click Send again to check the sheet first; saved plays will not be duplicated.'};
+    if(type==='alternates') ui.altFeedback=reply;else ui.jaeFeedback=reply;
+    ui.jaePending=null;ui.jaeType=null;ui.jaeStarted=null;
+    return true;
+}
+
 export default function({data, parentElement, setStateValue}) {
     const root = parentElement.querySelector('section');
     const ui = parentElement.playsUI ||= {day: data.today, pending: null};
@@ -121,6 +132,7 @@ export default function({data, parentElement, setStateValue}) {
         if(ui.jaePending) return;
         ui.jaePending = crypto.randomUUID();
         ui.jaeType = type;
+        ui.jaeStarted = Date.now();ui.jaeDay=ui.day;
         if(type==='alternates') {
             for(const p of picks) ui.altAttempted[p.id]=Date.now();
             ui.altFeedback=null;
@@ -160,7 +172,7 @@ export default function({data, parentElement, setStateValue}) {
                 const count = confirmed.length;
                 action = button(`Send ${count} confirmed ${count === 1 ? 'play' : 'plays'} to Jae`, () =>
                     requestJae('send', connection, confirmed));
-                action.title = `Checks FanDuel prices first. Review odds moves of ${data.price_review_cents ?? 5}¢ or more and any prop-line change. Smaller odds moves use the fresh quote.`;
+                action.title = `Checks the selected sportsbook’s price first. Review odds moves of ${data.price_review_cents ?? 5}¢ or more and any prop-line change. Smaller odds moves use the fresh quote.`;
                 action.className = 'jae-send';
                 bar.append(action);
             }
@@ -176,7 +188,7 @@ export default function({data, parentElement, setStateValue}) {
                 return p?.status==='Confirmed' && (c.kind==='line' ||
                     priceMoveNeedsReview(p.send_quote?.odds ?? p.odds,c.odds,data.price_review_cents ?? 5));
             });
-            info.append(make('p', ui.jaePending && ui.jaeType!=='alternates' ? 'Checking FanDuel prices and Jae’s sheet…'
+            info.append(make('p', ui.jaePending && ui.jaeType!=='alternates' ? 'Checking sportsbook prices and saving to Jae’s sheet…'
                 : changes.length && !unresolved.length ? 'No remaining price changes to review. Click Send again to recheck prices and send.'
                 : feedback.error || feedback.message));
             if(unresolved.length) {
@@ -186,8 +198,8 @@ export default function({data, parentElement, setStateValue}) {
                     const item=make('div');item.className='quote-change';
                     item.append(make('p',`${c.player} · ${c.side} ${c.line} ${c.stat}`));
                     item.append(make('p',c.kind==='line'
-                        ? `Saved: ${c.side} ${c.line} at ${oddsText(c.saved_odds)} → FanDuel now: ${c.side} ${c.current_line} at ${oddsText(c.odds)}. Select the new line from Edges if you still want it.`
-                        : `Saved: ${oddsText(c.saved_odds)} → FanDuel now: ${oddsText(c.odds)}. Play-to: ${oddsText(c.saved_worst)} → ${oddsText(c.worst)} if accepted.`));
+                        ? `Saved: ${c.side} ${c.line} at ${oddsText(c.saved_odds)} → ${c.book || 'FanDuel'} now: ${c.side} ${c.current_line} at ${oddsText(c.odds)}. Select the new line from Edges if you still want it.`
+                        : `Saved: ${oddsText(c.saved_odds)} → ${c.book || 'FanDuel'} now: ${oddsText(c.odds)}. Play-to: ${oddsText(c.saved_worst)} → ${oddsText(c.worst)} if accepted.`));
                     if(c.kind==='price') {
                         const accept=button(`Use ${oddsText(c.odds)} for ${c.player}`,()=>{
                             try { acceptSendQuote(localStorage,c);notifyPicks(ui.day); }
@@ -276,7 +288,7 @@ export default function({data, parentElement, setStateValue}) {
                 };
                 tr.insertCell().append(check);
                 const confidence=confidenceSelect('Confidence for '+p.player+' '+prop+' ('+p.book+')', false);
-                confidence.title='Price movement allowed from the main FanDuel quote when sent';
+                confidence.title='Price movement allowed from the main quoted price when sent';
                 confidence.value=String(p.confidence_cents ?? 5);
                 colorConfidence(confidence);
                 confidence.dataset.pickId=p.id;
@@ -447,6 +459,8 @@ export default function({data, parentElement, setStateValue}) {
         draw();
     };
     const cleanup=watchPicks(onPicks);
+    ui.jaeStarted ||= Date.now();
+    const deliveryWatch = setInterval(()=>{if(expireJaeRequest(ui)) draw();},1000);
     const onConnection = e => { if (e.key === connectionKey) draw(); };
     window.addEventListener('storage', onConnection);
     // Streamlit mounts inactive tabs too. Opening Today's Plays changes its
@@ -455,5 +469,5 @@ export default function({data, parentElement, setStateValue}) {
     visible.observe(root);
     draw();
     if (exportReady && workbook.base64) root.querySelector('a[download]')?.click();
-    return () => { disposed=true;visible.disconnect();cleanup(); window.removeEventListener('storage', onConnection); };
+    return () => { disposed=true;clearInterval(deliveryWatch);visible.disconnect();cleanup(); window.removeEventListener('storage', onConnection); };
 }
