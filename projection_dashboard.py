@@ -3,6 +3,7 @@ from datetime import datetime, timezone
 from functools import lru_cache
 from edge_calculation_cache import GameCalculationCache, source_deadlines
 from background_feed import BackgroundFeed
+from steal_deflections import StealDeflectionFeed, POLICY_VERSION as STEAL_POLICY_VERSION
 from pathlib import Path
 import tempfile
 import hashlib
@@ -72,6 +73,11 @@ def public_team_cache():
 @st.cache_data(ttl=300, show_spinner=False)
 def live_state(season):
     return load_live_state(season, public_team_cache())
+
+
+@st.cache_resource
+def steal_feed(season):
+    return StealDeflectionFeed(season, Path(tempfile.gettempdir()) / "nba-steal-deflections")
 
 
 @st.cache_resource
@@ -609,7 +615,7 @@ def team_game_projection(ui, game, book_name, schedule, now, snapshots, team_rat
     if blocked:
         ui.warning(blocked)
         return
-    snapshot_key = (game['key'], BOOKS[book_name], POLICY_VERSION, MATCHUP_POLICY_VERSION, SHOOTING_POLICY_VERSION, PLAYER_RATE_POLICY_VERSION, ASSIST_POLICY_VERSION)
+    snapshot_key = (game['key'], BOOKS[book_name], POLICY_VERSION, MATCHUP_POLICY_VERSION, SHOOTING_POLICY_VERSION, PLAYER_RATE_POLICY_VERSION, ASSIST_POLICY_VERSION, STEAL_POLICY_VERSION)
     order = [game['Away'], game['Home']]
     base, before = game_frames(*order, game['GameTimeUTC'])
     ui.caption(game_minutes_caption(base, order))
@@ -1013,6 +1019,7 @@ def render_live_dashboard(ui, roster):
             team_schedule.clear()
             current_matchup_logs.clear()
             dashboard_assist_samples.clear()
+            steal_feed(SEASON).feed.invalidate()
             sportsbook_events.clear()
             injury_report_feed().invalidate()
         with ui.spinner('Loading team records and player averages…'):
@@ -1065,12 +1072,13 @@ def render_live_dashboard(ui, roster):
                         ui.warning('Some current-season matchup games could not be loaded. Sample counts may be incomplete.')
                 except (requests.RequestException, ValueError, KeyError, TypeError) as exc:
                     ui.warning(f'Current-season matchup data unavailable: {exc}')
+        steal_samples = steal_feed(SEASON).read()
         assist_samples, missing_days = dashboard_assist_samples(SEASON, roster, players, logs)
         if missing_days:
             ui.caption('Some NBA passing updates are unavailable. Those games use recorded assists alongside the verified passing sample.')
         matched_players = match_player_stats(roster, players)
         projections = build_projections(roster, history, teams, players, matched_players=matched_players, opening_games=OPENING_GAMES, fallback=fallback,
-                                        archetype_priors=archetype_priors, assist_samples=assist_samples)
+                                        archetype_priors=archetype_priors, assist_samples=assist_samples, steal_samples=steal_samples)
         gaps = projection_gaps(approved_bundle, projections)
         if not gaps.empty:
             ui.info(f'{len(gaps)} active player entries need projection data. Where flagged below, temporary archetype averages keep team totals available until individual stats arrive. Players without archetypes retain available individual baseline rates without an adjustment for the unassigned role. Unresolved statistical gaps still leave affected totals blank.')
@@ -1093,7 +1101,7 @@ def render_live_dashboard(ui, roster):
             key = (tuple(sorted(minutes.items())), tuple(moved.itertuples(index=False, name=None)))
             if key not in game_projection_cache:
                 changed = build_projections(game_roster[game_roster.PLAYER_ID.isin(changed_ids)], history, teams, players,
-                    opening_games=OPENING_GAMES, fallback=fallback, approved_minutes=minutes, archetype_priors=archetype_priors, assist_samples=assist_samples)
+                    opening_games=OPENING_GAMES, fallback=fallback, approved_minutes=minutes, archetype_priors=archetype_priors, assist_samples=assist_samples, steal_samples=steal_samples)
                 game_projection_cache[key] = pd.concat(
                     [projections[~projections.PLAYER_ID.isin(changed_ids)], changed], ignore_index=True)
             return game_projection_cache[key]
@@ -1121,7 +1129,7 @@ def render_live_dashboard(ui, roster):
                     game_roster = roster_for_approved_games(source_roster, SEASON, day, approved_bundle)
                     changed = build_projections(game_roster[game_roster.PLAYER_ID.isin(minutes)], history, teams, players,
                         opening_games=OPENING_GAMES, fallback=fallback, approved_minutes=minutes,
-                        archetype_priors=archetype_priors, assist_samples=assist_samples)
+                        archetype_priors=archetype_priors, assist_samples=assist_samples, steal_samples=steal_samples)
                     changed['Minutes source'] = {'blended':'50/50 your + TabsNBA', 'yours':'Your rotation scenario', 'tabs':'TabsNBA rotation scenario'}[mode]
                     frame = pd.concat([own[~own.PLAYER_ID.isin(minutes)], changed], ignore_index=True)
                 game_projection_cache[key] = frame
@@ -1147,7 +1155,7 @@ def render_live_dashboard(ui, roster):
         def manual_player_unit(player_id):
             return build_projections(roster[roster.PLAYER_ID.eq(player_id)], history, teams, players,
                 opening_games=OPENING_GAMES, fallback=fallback, minutes_overrides={player_id:1.},
-                archetype_priors=archetype_priors, assist_samples=assist_samples, matched_players=matched_players)
+                archetype_priors=archetype_priors, assist_samples=assist_samples, steal_samples=steal_samples, matched_players=matched_players)
 
         def manual_player_baseline(player_id, minutes):
             # Individual rates are linear in minutes before opponent and team allocation.
@@ -1265,6 +1273,8 @@ def render_live_dashboard(ui, roster):
                     ui.caption(str(row['Minutes blend status']) + '. Retaining your model minutes.')
             ui.caption(f"Stat baseline: {row['Stat baseline']} · Opponent history: {row['Matchup data']} · Offensive samples: {row['Off prior samples']} prior / {row['Off current samples']} current · Defensive samples: {row['Def prior samples']} prior / {row['Def current samples']} current")
             ui.caption(f"Player rates: {row['Player current weight']:.1%} this season · Steals/blocks: {row['STL/BLK current weight']:.1%} this season · {row['Season appearances']:g} appearances. Three-point accuracy uses its separate career blend; missing actual categories retain labeled fallbacks.")
+            if row['Steals learned baseline']:
+                ui.caption(f"Steals use the tested learned combination of past steals and deflections. Deflections through {row['Deflections through']}. Matchup effects and the probability distribution are unchanged.")
             if row['Passing games used']:
                 ui.caption(f"Assist baseline uses 50% potential assists and 50% passes made, with a 200-minute conversion prior. Verified passing sample: {row['Passing games used']} games.")
             else:

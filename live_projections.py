@@ -16,6 +16,7 @@ import requests
 from import_minutes import TEAM_IDS
 from archetype_fallback import ARCHETYPE_BASELINE
 from assist_opportunities import apply_assist_sample
+from steal_deflections import adjusted_rate as adjusted_steals_rate
 from career_shooting import apply_accuracy, load_career_profiles
 from player_rate_priors import load_prior_season_minutes, stocks_prior_minutes, effective_player_prior
 
@@ -189,11 +190,12 @@ def match_player_stats(roster, current):
     return matches
 
 
-def build_projections(roster, history, teams, current, opening_games=3, prior_minutes=200, fallback=None, stats_start_game=5, minutes_overrides=None, approved_minutes=None, archetype_priors=None, career_profiles=None, prior_season_minutes=None, assist_samples=None, matched_players=None):
+def build_projections(roster, history, teams, current, opening_games=3, prior_minutes=200, fallback=None, stats_start_game=5, minutes_overrides=None, approved_minutes=None, archetype_priors=None, career_profiles=None, prior_season_minutes=None, assist_samples=None, matched_players=None, steal_samples=None):
     """Actual rookie rates; veteran historical priors phase out by 20 appearances."""
     if opening_games < 0 or prior_minutes < 0:
         raise ValueError('Projection settings must be nonnegative')
     assist_samples = assist_samples or {}
+    steal_samples = steal_samples or {}
     minutes_overrides = minutes_overrides or {}
     approved_minutes = approved_minutes or {}
     archetype_priors = archetype_priors or {}
@@ -296,6 +298,8 @@ def build_projections(roster, history, teams, current, opening_games=3, prior_mi
         missing = []
         estimated_stats = []
         row['Passing games used'] = 0
+        row['Steals learned baseline'] = False
+        row['Deflections through'] = ''
         for stat in STAT_NAMES:
             prior_rate = profile.get(stat, np.nan) / profile.MIN if prior_ok else np.nan
             new_rate = observed.get(stat, np.nan) / observed.MIN if current_ok else np.nan
@@ -324,6 +328,13 @@ def build_projections(roster, history, teams, current, opening_games=3, prior_mi
                     rate = (1-stat_weight)*prior_rate + stat_weight*new_rate
             else:
                 rate = new_rate if current_ok else prior_rate
+            if stat == 'STL':
+                sample = steal_samples.get(player.PLAYER_ID)
+                rate, applied = adjusted_steals_rate(rate, sample, current_ok=current_ok,
+                    appearances=appearances, current_minutes=total_current_minutes,
+                    prior_minutes=effective_stock_prior if prior_ok and not actual_first and not (fallback_used or archetype_used) else 0.)
+                row['Steals learned baseline'] = applied
+                row['Deflections through'] = sample.get('as_of', '') if applied else ''
             row[stat] = rate * minutes if np.isfinite(rate) and np.isfinite(minutes) else np.nan
             if stat in CORE_STATS and pd.isna(row[stat]):
                 missing.append(stat)

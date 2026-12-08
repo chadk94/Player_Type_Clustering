@@ -67,6 +67,8 @@ class DashboardFragmentTests(unittest.TestCase):
         state = dict(teams=teams, players=players, errors=[], as_of='test snapshot')
         logs = pd.read_csv(ROOT / 'data/game_logs_2026.csv.gz',
                            dtype={'ESPN_PLAYER_ID': str, 'GAME_ID': str})
+        self.steal_feed = self.mock('steal_feed')
+        self.steal_feed.return_value.read.return_value = {}
         self.live = self.mock('live_state', return_value=state)
         self.logs = self.mock('current_matchup_logs', return_value=(logs, {'errors': []}))
         self.imported = self.mock('render_import', return_value=None)
@@ -769,7 +771,14 @@ render_live_dashboard(st, pd.read_csv(ROOT / 'preseason_archetypes.csv'))
     def test_player_edges_and_team_views_use_current_rates_after_twenty_appearances(self):
         self.assert_shared_player_prior(20,0.)
 
-    def assert_shared_player_prior(self, appearances, effective_prior):
+    def test_learned_steals_shared_across_player_edges_and_team_views(self):
+        player_id = self.roster.set_index('PLAYER_NAME').loc['Jalen Johnson','PLAYER_ID']
+        self.steal_feed.return_value.read.return_value = {player_id: {
+            'current': {'games':20., 'minutes':480., 'deflections':40.}, 'as_of':'2026-12-07'}}
+        self.assert_shared_player_prior(20,0.,deflection_rate=40/480)
+        self.assertTrue(any('tested learned combination' in c.value for c in self.app.caption))
+
+    def assert_shared_player_prior(self, appearances, effective_prior, deflection_rate=None):
         self.live.return_value['players']['GP'] = appearances
         self.live.return_value['teams']['GAMES_PLAYED'] = appearances
         selected = 'Jalen Johnson'  # Veteran eligible for the new 1,000-minute baseline prior.
@@ -812,6 +821,9 @@ render_live_dashboard(st, pd.read_csv(ROOT / 'preseason_archetypes.csv'))
             exposure = appearances*24
             baseline = (effective_prior/(exposure+effective_prior)*history[stat]/history.MIN +
                         exposure/(exposure+effective_prior)*3/24)*24
+            if stat == 'STL' and deflection_rate is not None:
+                from steal_deflections import learned_rate
+                baseline = learned_rate(baseline/24,deflection_rate)*24
             self.assertAlmostEqual(preview.loc[stat,'Baseline'],baseline)
             rates = group[stat]/group.MIN*36
             deviations = (rates[group.Opponent.eq('HOU')]/rates.mean()-1).dropna()

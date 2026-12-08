@@ -1,0 +1,2433 @@
+{
+  "season": "2026-27",
+  "as_of": "2026-12-07",
+  "source": "NBA Stats LeagueHustleStatsPlayer, Regular Season, Totals",
+  "source_sha256": "d2e74324f8b25223c0ef02c6badd1ddaf0786fe1681f5f7be1ea1b2300f3fb68",
+  "players": {
+    "1643407": {
+      "games": 19.0,
+      "minutes": 655.0,
+      "deflections": 52.0
+    },
+    "1631260": {
+      "games": 22.0,
+      "minutes": 352.0,
+      "deflections": 5.0
+    },
+    "1642358": {
+      "games": 4.0,
+      "minutes": 25.0,
+      "deflections": 3.0
+    },
+    "203932": {
+      "games": 20.0,
+      "minutes": 578.0,
+      "deflections": 16.0
+    },
+    "1630174": {
+      "games": 20.0,
+      "minutes": 566.0,
+      "deflections": 23.0
+    },
+    "1630598": {
+      "games": 22.0,
+      "minutes": 559.0,
+      "deflections": 43.0
+    },
+    "1642846": {
+      "games": 24.0,
+      "minutes": 739.0,
+      "deflections": 44.0
+    },
+    "1643530": {
+      "games": 18.0,
+      "minutes": 404.0,
+      "deflections": 11.0
+    },
+    "1641737": {
+      "games": 16.0,
+      "minutes": 237.0,
+      "deflections": 12.0
+    },
+    "1642876": {
+      "games": 8.0,
+      "minutes": 60.0,
+      "deflections": 8.0
+    },
+    "1642349": {
+      "games": 21.0,
+      "minutes": 615.0,
+      "deflections": 57.0
+    },
+    "201143": {
+      "games": 19.0,
+      "minutes": 310.0,
+      "deflections": 18.0
+    },
+    "1627936": {
+      "games": 16.0,
+      "minutes": 355.0,
+      "deflections": 60.0
+    },
+    "1642284": {
+      "games": 6.0,
+      "minutes": 71.0,
+      "deflections": 5.0
+    },
+    "1631457": {
+      "games": 10.0,
+      "minutes": 109.0,
+      "deflections": 7.0
+    },
+    "1642259": {
+      "games": 22.0,
+      "minutes": 574.0,
+      "deflections": 50.0
+    },
+    "1642918": {
+      "games": 18.0,
+      "minutes": 254.0,
+      "deflections": 20.0
+    },
+    "1643512": {
+      "games": 22.0,
+      "minutes": 430.0,
+      "deflections": 40.0
+    },
+    "1630578": {
+      "games": 21.0,
+      "minutes": 701.0,
+      "deflections": 40.0
+    },
+    "1643813": {
+      "games": 5.0,
+      "minutes": 48.0,
+      "deflections": 9.0
+    },
+    "1641708": {
+      "games": 22.0,
+      "minutes": 721.0,
+      "deflections": 37.0
+    },
+    "203083": {
+      "games": 19.0,
+      "minutes": 259.0,
+      "deflections": 12.0
+    },
+    "1629614": {
+      "games": 19.0,
+      "minutes": 616.0,
+      "deflections": 42.0
+    },
+    "203952": {
+      "games": 22.0,
+      "minutes": 551.0,
+      "deflections": 32.0
+    },
+    "1629014": {
+      "games": 23.0,
+      "minutes": 508.0,
+      "deflections": 19.0
+    },
+    "1641710": {
+      "games": 17.0,
+      "minutes": 539.0,
+      "deflections": 58.0
+    },
+    "203076": {
+      "games": 20.0,
+      "minutes": 693.0,
+      "deflections": 51.0
+    },
+    "1630162": {
+      "games": 4.0,
+      "minutes": 135.0,
+      "deflections": 13.0
+    },
+    "1630264": {
+      "games": 6.0,
+      "minutes": 26.0,
+      "deflections": 1.0
+    },
+    "1642854": {
+      "games": 4.0,
+      "minutes": 54.0,
+      "deflections": 8.0
+    },
+    "1641709": {
+      "games": 21.0,
+      "minutes": 629.0,
+      "deflections": 87.0
+    },
+    "1630559": {
+      "games": 17.0,
+      "minutes": 613.0,
+      "deflections": 26.0
+    },
+    "1630245": {
+      "games": 24.0,
+      "minutes": 778.0,
+      "deflections": 54.0
+    },
+    "1642394": {
+      "games": 13.0,
+      "minutes": 133.0,
+      "deflections": 13.0
+    },
+    "1628389": {
+      "games": 22.0,
+      "minutes": 738.0,
+      "deflections": 79.0
+    },
+    "1631248": {
+      "games": 23.0,
+      "minutes": 427.0,
+      "deflections": 46.0
+    },
+    "1642879": {
+      "games": 1.0,
+      "minutes": 9.0,
+      "deflections": 1.0
+    },
+    "1641767": {
+      "games": 1.0,
+      "minutes": 12.0,
+      "deflections": 0.0
+    },
+    "1631097": {
+      "games": 12.0,
+      "minutes": 182.0,
+      "deflections": 6.0
+    },
+    "1642892": {
+      "games": 22.0,
+      "minutes": 443.0,
+      "deflections": 38.0
+    },
+    "1641731": {
+      "games": 22.0,
+      "minutes": 541.0,
+      "deflections": 47.0
+    },
+    "1631104": {
+      "games": 1.0,
+      "minutes": 4.0,
+      "deflections": 1.0
+    },
+    "1626171": {
+      "games": 22.0,
+      "minutes": 415.0,
+      "deflections": 35.0
+    },
+    "203992": {
+      "games": 17.0,
+      "minutes": 228.0,
+      "deflections": 17.0
+    },
+    "1642881": {
+      "games": 2.0,
+      "minutes": 8.0,
+      "deflections": 0.0
+    },
+    "1630538": {
+      "games": 24.0,
+      "minutes": 398.0,
+      "deflections": 38.0
+    },
+    "1643552": {
+      "games": 13.0,
+      "minutes": 228.0,
+      "deflections": 24.0
+    },
+    "1642382": {
+      "games": 14.0,
+      "minutes": 126.0,
+      "deflections": 2.0
+    },
+    "1641764": {
+      "games": 20.0,
+      "minutes": 658.0,
+      "deflections": 42.0
+    },
+    "1627742": {
+      "games": 6.0,
+      "minutes": 186.0,
+      "deflections": 8.0
+    },
+    "1641706": {
+      "games": 19.0,
+      "minutes": 597.0,
+      "deflections": 43.0
+    },
+    "1630314": {
+      "games": 13.0,
+      "minutes": 219.0,
+      "deflections": 17.0
+    },
+    "1643415": {
+      "games": 24.0,
+      "minutes": 559.0,
+      "deflections": 36.0
+    },
+    "1641729": {
+      "games": 22.0,
+      "minutes": 458.0,
+      "deflections": 37.0
+    },
+    "1642355": {
+      "games": 1.0,
+      "minutes": 1.0,
+      "deflections": 0.0
+    },
+    "201572": {
+      "games": 22.0,
+      "minutes": 534.0,
+      "deflections": 30.0
+    },
+    "1642964": {
+      "games": 10.0,
+      "minutes": 77.0,
+      "deflections": 8.0
+    },
+    "1643570": {
+      "games": 6.0,
+      "minutes": 32.0,
+      "deflections": 1.0
+    },
+    "1643624": {
+      "games": 6.0,
+      "minutes": 112.0,
+      "deflections": 8.0
+    },
+    "1631121": {
+      "games": 9.0,
+      "minutes": 156.0,
+      "deflections": 19.0
+    },
+    "1642267": {
+      "games": 17.0,
+      "minutes": 287.0,
+      "deflections": 16.0
+    },
+    "1627741": {
+      "games": 19.0,
+      "minutes": 392.0,
+      "deflections": 47.0
+    },
+    "203468": {
+      "games": 14.0,
+      "minutes": 369.0,
+      "deflections": 23.0
+    },
+    "1630595": {
+      "games": 15.0,
+      "minutes": 522.0,
+      "deflections": 29.0
+    },
+    "1631126": {
+      "games": 3.0,
+      "minutes": 25.0,
+      "deflections": 1.0
+    },
+    "1628997": {
+      "games": 14.0,
+      "minutes": 318.0,
+      "deflections": 25.0
+    },
+    "1643410": {
+      "games": 10.0,
+      "minutes": 308.0,
+      "deflections": 37.0
+    },
+    "1642353": {
+      "games": 4.0,
+      "minutes": 24.0,
+      "deflections": 2.0
+    },
+    "1642285": {
+      "games": 24.0,
+      "minutes": 576.0,
+      "deflections": 40.0
+    },
+    "1630560": {
+      "games": 3.0,
+      "minutes": 49.0,
+      "deflections": 2.0
+    },
+    "1641715": {
+      "games": 2.0,
+      "minutes": 21.0,
+      "deflections": 1.0
+    },
+    "1643409": {
+      "games": 16.0,
+      "minutes": 494.0,
+      "deflections": 34.0
+    },
+    "1643418": {
+      "games": 4.0,
+      "minutes": 33.0,
+      "deflections": 0.0
+    },
+    "1629661": {
+      "games": 18.0,
+      "minutes": 520.0,
+      "deflections": 37.0
+    },
+    "1627747": {
+      "games": 7.0,
+      "minutes": 66.0,
+      "deflections": 5.0
+    },
+    "1643721": {
+      "games": 3.0,
+      "minutes": 23.0,
+      "deflections": 0.0
+    },
+    "1642868": {
+      "games": 21.0,
+      "minutes": 296.0,
+      "deflections": 19.0
+    },
+    "1641717": {
+      "games": 3.0,
+      "minutes": 49.0,
+      "deflections": 6.0
+    },
+    "1642907": {
+      "games": 23.0,
+      "minutes": 665.0,
+      "deflections": 41.0
+    },
+    "1643052": {
+      "games": 15.0,
+      "minutes": 238.0,
+      "deflections": 26.0
+    },
+    "1629646": {
+      "games": 20.0,
+      "minutes": 341.0,
+      "deflections": 21.0
+    },
+    "1642404": {
+      "games": 7.0,
+      "minutes": 83.0,
+      "deflections": 1.0
+    },
+    "1631096": {
+      "games": 3.0,
+      "minutes": 90.0,
+      "deflections": 3.0
+    },
+    "1643416": {
+      "games": 9.0,
+      "minutes": 79.0,
+      "deflections": 5.0
+    },
+    "1643024": {
+      "games": 1.0,
+      "minutes": 6.0,
+      "deflections": 2.0
+    },
+    "1642959": {
+      "games": 7.0,
+      "minutes": 91.0,
+      "deflections": 8.0
+    },
+    "1643515": {
+      "games": 19.0,
+      "minutes": 309.0,
+      "deflections": 41.0
+    },
+    "1631128": {
+      "games": 20.0,
+      "minutes": 669.0,
+      "deflections": 51.0
+    },
+    "203991": {
+      "games": 8.0,
+      "minutes": 106.0,
+      "deflections": 12.0
+    },
+    "1629632": {
+      "games": 14.0,
+      "minutes": 338.0,
+      "deflections": 16.0
+    },
+    "1642262": {
+      "games": 7.0,
+      "minutes": 52.0,
+      "deflections": 4.0
+    },
+    "1630658": {
+      "games": 2.0,
+      "minutes": 11.0,
+      "deflections": 2.0
+    },
+    "1631221": {
+      "games": 22.0,
+      "minutes": 556.0,
+      "deflections": 58.0
+    },
+    "1642867": {
+      "games": 19.0,
+      "minutes": 444.0,
+      "deflections": 68.0
+    },
+    "1629012": {
+      "games": 21.0,
+      "minutes": 374.0,
+      "deflections": 36.0
+    },
+    "1642843": {
+      "games": 21.0,
+      "minutes": 721.0,
+      "deflections": 80.0
+    },
+    "1630557": {
+      "games": 13.0,
+      "minutes": 197.0,
+      "deflections": 4.0
+    },
+    "1641854": {
+      "games": 13.0,
+      "minutes": 157.0,
+      "deflections": 18.0
+    },
+    "1641747": {
+      "games": 3.0,
+      "minutes": 10.0,
+      "deflections": 0.0
+    },
+    "1631342": {
+      "games": 11.0,
+      "minutes": 156.0,
+      "deflections": 6.0
+    },
+    "1643517": {
+      "games": 6.0,
+      "minutes": 63.0,
+      "deflections": 9.0
+    },
+    "1631207": {
+      "games": 2.0,
+      "minutes": 11.0,
+      "deflections": 0.0
+    },
+    "1642261": {
+      "games": 4.0,
+      "minutes": 32.0,
+      "deflections": 1.0
+    },
+    "203081": {
+      "games": 18.0,
+      "minutes": 538.0,
+      "deflections": 32.0
+    },
+    "1629655": {
+      "games": 22.0,
+      "minutes": 508.0,
+      "deflections": 29.0
+    },
+    "1642450": {
+      "games": 22.0,
+      "minutes": 691.0,
+      "deflections": 50.0
+    },
+    "1642874": {
+      "games": 17.0,
+      "minutes": 397.0,
+      "deflections": 25.0
+    },
+    "1643411": {
+      "games": 22.0,
+      "minutes": 808.0,
+      "deflections": 43.0
+    },
+    "1629636": {
+      "games": 22.0,
+      "minutes": 711.0,
+      "deflections": 34.0
+    },
+    "1643408": {
+      "games": 24.0,
+      "minutes": 747.0,
+      "deflections": 60.0
+    },
+    "1642357": {
+      "games": 4.0,
+      "minutes": 17.0,
+      "deflections": 5.0
+    },
+    "1630558": {
+      "games": 22.0,
+      "minutes": 788.0,
+      "deflections": 52.0
+    },
+    "1630549": {
+      "games": 22.0,
+      "minutes": 547.0,
+      "deflections": 55.0
+    },
+    "1628368": {
+      "games": 21.0,
+      "minutes": 620.0,
+      "deflections": 52.0
+    },
+    "1629631": {
+      "games": 20.0,
+      "minutes": 684.0,
+      "deflections": 35.0
+    },
+    "1629001": {
+      "games": 22.0,
+      "minutes": 510.0,
+      "deflections": 65.0
+    },
+    "201599": {
+      "games": 6.0,
+      "minutes": 97.0,
+      "deflections": 8.0
+    },
+    "201942": {
+      "games": 18.0,
+      "minutes": 391.0,
+      "deflections": 26.0
+    },
+    "1629731": {
+      "games": 15.0,
+      "minutes": 399.0,
+      "deflections": 24.0
+    },
+    "1629028": {
+      "games": 22.0,
+      "minutes": 273.0,
+      "deflections": 10.0
+    },
+    "1627749": {
+      "games": 9.0,
+      "minutes": 282.0,
+      "deflections": 28.0
+    },
+    "1630166": {
+      "games": 21.0,
+      "minutes": 682.0,
+      "deflections": 34.0
+    },
+    "203471": {
+      "games": 10.0,
+      "minutes": 285.0,
+      "deflections": 15.0
+    },
+    "1642852": {
+      "games": 24.0,
+      "minutes": 521.0,
+      "deflections": 57.0
+    },
+    "1627884": {
+      "games": 21.0,
+      "minutes": 590.0,
+      "deflections": 43.0
+    },
+    "1628401": {
+      "games": 22.0,
+      "minutes": 658.0,
+      "deflections": 54.0
+    },
+    "1630217": {
+      "games": 20.0,
+      "minutes": 689.0,
+      "deflections": 40.0
+    },
+    "1626164": {
+      "games": 22.0,
+      "minutes": 767.0,
+      "deflections": 29.0
+    },
+    "1642269": {
+      "games": 2.0,
+      "minutes": 16.0,
+      "deflections": 4.0
+    },
+    "1630170": {
+      "games": 22.0,
+      "minutes": 677.0,
+      "deflections": 62.0
+    },
+    "1628415": {
+      "games": 21.0,
+      "minutes": 620.0,
+      "deflections": 45.0
+    },
+    "1627734": {
+      "games": 21.0,
+      "minutes": 679.0,
+      "deflections": 21.0
+    },
+    "1631230": {
+      "games": 6.0,
+      "minutes": 117.0,
+      "deflections": 14.0
+    },
+    "1642270": {
+      "games": 23.0,
+      "minutes": 628.0,
+      "deflections": 33.0
+    },
+    "1628378": {
+      "games": 22.0,
+      "minutes": 745.0,
+      "deflections": 49.0
+    },
+    "1627827": {
+      "games": 2.0,
+      "minutes": 12.0,
+      "deflections": 3.0
+    },
+    "1642962": {
+      "games": 4.0,
+      "minutes": 34.0,
+      "deflections": 1.0
+    },
+    "203110": {
+      "games": 19.0,
+      "minutes": 488.0,
+      "deflections": 35.0
+    },
+    "1630696": {
+      "games": 6.0,
+      "minutes": 55.0,
+      "deflections": 8.0
+    },
+    "1629130": {
+      "games": 15.0,
+      "minutes": 445.0,
+      "deflections": 42.0
+    },
+    "1641871": {
+      "games": 7.0,
+      "minutes": 36.0,
+      "deflections": 3.0
+    },
+    "1642928": {
+      "games": 15.0,
+      "minutes": 211.0,
+      "deflections": 10.0
+    },
+    "1642844": {
+      "games": 19.0,
+      "minutes": 593.0,
+      "deflections": 34.0
+    },
+    "1630700": {
+      "games": 22.0,
+      "minutes": 713.0,
+      "deflections": 133.0
+    },
+    "1643536": {
+      "games": 2.0,
+      "minutes": 7.0,
+      "deflections": 1.0
+    },
+    "1642856": {
+      "games": 16.0,
+      "minutes": 363.0,
+      "deflections": 31.0
+    },
+    "1641989": {
+      "games": 9.0,
+      "minutes": 115.0,
+      "deflections": 14.0
+    },
+    "1643567": {
+      "games": 21.0,
+      "minutes": 373.0,
+      "deflections": 30.0
+    },
+    "1643640": {
+      "games": 1.0,
+      "minutes": 1.0,
+      "deflections": 0.0
+    },
+    "1630596": {
+      "games": 12.0,
+      "minutes": 384.0,
+      "deflections": 18.0
+    },
+    "1643590": {
+      "games": 2.0,
+      "minutes": 3.0,
+      "deflections": 0.0
+    },
+    "1630532": {
+      "games": 21.0,
+      "minutes": 762.0,
+      "deflections": 40.0
+    },
+    "1627832": {
+      "games": 19.0,
+      "minutes": 562.0,
+      "deflections": 51.0
+    },
+    "1641713": {
+      "games": 10.0,
+      "minutes": 170.0,
+      "deflections": 5.0
+    },
+    "1629216": {
+      "games": 5.0,
+      "minutes": 59.0,
+      "deflections": 6.0
+    },
+    "1627780": {
+      "games": 19.0,
+      "minutes": 267.0,
+      "deflections": 35.0
+    },
+    "1629018": {
+      "games": 8.0,
+      "minutes": 106.0,
+      "deflections": 14.0
+    },
+    "1627777": {
+      "games": 21.0,
+      "minutes": 389.0,
+      "deflections": 22.0
+    },
+    "203507": {
+      "games": 20.0,
+      "minutes": 648.0,
+      "deflections": 45.0
+    },
+    "1629048": {
+      "games": 19.0,
+      "minutes": 303.0,
+      "deflections": 23.0
+    },
+    "1641711": {
+      "games": 15.0,
+      "minutes": 230.0,
+      "deflections": 27.0
+    },
+    "1643633": {
+      "games": 12.0,
+      "minutes": 122.0,
+      "deflections": 8.0
+    },
+    "1641761": {
+      "games": 7.0,
+      "minutes": 106.0,
+      "deflections": 6.0
+    },
+    "1629684": {
+      "games": 8.0,
+      "minutes": 168.0,
+      "deflections": 6.0
+    },
+    "1628960": {
+      "games": 17.0,
+      "minutes": 467.0,
+      "deflections": 34.0
+    },
+    "1630611": {
+      "games": 19.0,
+      "minutes": 365.0,
+      "deflections": 25.0
+    },
+    "1643419": {
+      "games": 8.0,
+      "minutes": 93.0,
+      "deflections": 9.0
+    },
+    "203084": {
+      "games": 18.0,
+      "minutes": 279.0,
+      "deflections": 6.0
+    },
+    "1631127": {
+      "games": 1.0,
+      "minutes": 1.0,
+      "deflections": 0.0
+    },
+    "1630529": {
+      "games": 22.0,
+      "minutes": 551.0,
+      "deflections": 48.0
+    },
+    "1642864": {
+      "games": 21.0,
+      "minutes": 307.0,
+      "deflections": 21.0
+    },
+    "1630193": {
+      "games": 19.0,
+      "minutes": 616.0,
+      "deflections": 18.0
+    },
+    "1642403": {
+      "games": 5.0,
+      "minutes": 15.0,
+      "deflections": 0.0
+    },
+    "1630171": {
+      "games": 22.0,
+      "minutes": 537.0,
+      "deflections": 25.0
+    },
+    "1642268": {
+      "games": 16.0,
+      "minutes": 264.0,
+      "deflections": 24.0
+    },
+    "1642384": {
+      "games": 9.0,
+      "minutes": 64.0,
+      "deflections": 11.0
+    },
+    "1642912": {
+      "games": 3.0,
+      "minutes": 15.0,
+      "deflections": 0.0
+    },
+    "1628392": {
+      "games": 23.0,
+      "minutes": 608.0,
+      "deflections": 58.0
+    },
+    "1630543": {
+      "games": 21.0,
+      "minutes": 354.0,
+      "deflections": 48.0
+    },
+    "1630198": {
+      "games": 12.0,
+      "minutes": 292.0,
+      "deflections": 38.0
+    },
+    "1630191": {
+      "games": 18.0,
+      "minutes": 336.0,
+      "deflections": 12.0
+    },
+    "1627826": {
+      "games": 18.0,
+      "minutes": 447.0,
+      "deflections": 4.0
+    },
+    "1629630": {
+      "games": 8.0,
+      "minutes": 219.0,
+      "deflections": 14.0
+    },
+    "1642266": {
+      "games": 22.0,
+      "minutes": 682.0,
+      "deflections": 82.0
+    },
+    "1643551": {
+      "games": 4.0,
+      "minutes": 26.0,
+      "deflections": 3.0
+    },
+    "1631095": {
+      "games": 23.0,
+      "minutes": 749.0,
+      "deflections": 37.0
+    },
+    "1631133": {
+      "games": 18.0,
+      "minutes": 304.0,
+      "deflections": 13.0
+    },
+    "1643558": {
+      "games": 5.0,
+      "minutes": 35.0,
+      "deflections": 4.0
+    },
+    "1630702": {
+      "games": 3.0,
+      "minutes": 12.0,
+      "deflections": 3.0
+    },
+    "1630183": {
+      "games": 23.0,
+      "minutes": 773.0,
+      "deflections": 53.0
+    },
+    "1630256": {
+      "games": 5.0,
+      "minutes": 32.0,
+      "deflections": 7.0
+    },
+    "1642942": {
+      "games": 10.0,
+      "minutes": 138.0,
+      "deflections": 15.0
+    },
+    "1631170": {
+      "games": 22.0,
+      "minutes": 601.0,
+      "deflections": 41.0
+    },
+    "1631222": {
+      "games": 22.0,
+      "minutes": 563.0,
+      "deflections": 64.0
+    },
+    "1627751": {
+      "games": 20.0,
+      "minutes": 518.0,
+      "deflections": 42.0
+    },
+    "1628973": {
+      "games": 23.0,
+      "minutes": 803.0,
+      "deflections": 29.0
+    },
+    "1631105": {
+      "games": 2.0,
+      "minutes": 38.0,
+      "deflections": 3.0
+    },
+    "1630224": {
+      "games": 21.0,
+      "minutes": 574.0,
+      "deflections": 32.0
+    },
+    "1630552": {
+      "games": 19.0,
+      "minutes": 648.0,
+      "deflections": 33.0
+    },
+    "1629618": {
+      "games": 4.0,
+      "minutes": 18.0,
+      "deflections": 2.0
+    },
+    "1641771": {
+      "games": 20.0,
+      "minutes": 281.0,
+      "deflections": 29.0
+    },
+    "1630188": {
+      "games": 19.0,
+      "minutes": 484.0,
+      "deflections": 27.0
+    },
+    "1630591": {
+      "games": 13.0,
+      "minutes": 373.0,
+      "deflections": 47.0
+    },
+    "1631114": {
+      "games": 3.0,
+      "minutes": 95.0,
+      "deflections": 6.0
+    },
+    "1631288": {
+      "games": 12.0,
+      "minutes": 208.0,
+      "deflections": 10.0
+    },
+    "1627750": {
+      "games": 20.0,
+      "minutes": 727.0,
+      "deflections": 37.0
+    },
+    "1642347": {
+      "games": 22.0,
+      "minutes": 518.0,
+      "deflections": 44.0
+    },
+    "1631123": {
+      "games": 7.0,
+      "minutes": 40.0,
+      "deflections": 4.0
+    },
+    "201935": {
+      "games": 20.0,
+      "minutes": 686.0,
+      "deflections": 50.0
+    },
+    "1630164": {
+      "games": 13.0,
+      "minutes": 123.0,
+      "deflections": 7.0
+    },
+    "1642419": {
+      "games": 20.0,
+      "minutes": 409.0,
+      "deflections": 8.0
+    },
+    "1641716": {
+      "games": 19.0,
+      "minutes": 339.0,
+      "deflections": 27.0
+    },
+    "1642272": {
+      "games": 23.0,
+      "minutes": 646.0,
+      "deflections": 45.0
+    },
+    "1628991": {
+      "games": 4.0,
+      "minutes": 104.0,
+      "deflections": 5.0
+    },
+    "1643555": {
+      "games": 5.0,
+      "minutes": 89.0,
+      "deflections": 7.0
+    },
+    "1629020": {
+      "games": 18.0,
+      "minutes": 197.0,
+      "deflections": 20.0
+    },
+    "1628386": {
+      "games": 20.0,
+      "minutes": 566.0,
+      "deflections": 41.0
+    },
+    "1642859": {
+      "games": 14.0,
+      "minutes": 250.0,
+      "deflections": 22.0
+    },
+    "1642914": {
+      "games": 16.0,
+      "minutes": 306.0,
+      "deflections": 24.0
+    },
+    "1629750": {
+      "games": 21.0,
+      "minutes": 401.0,
+      "deflections": 48.0
+    },
+    "1629637": {
+      "games": 20.0,
+      "minutes": 476.0,
+      "deflections": 29.0
+    },
+    "1630643": {
+      "games": 17.0,
+      "minutes": 263.0,
+      "deflections": 10.0
+    },
+    "1627759": {
+      "games": 16.0,
+      "minutes": 531.0,
+      "deflections": 34.0
+    },
+    "1641740": {
+      "games": 11.0,
+      "minutes": 160.0,
+      "deflections": 26.0
+    },
+    "1642377": {
+      "games": 24.0,
+      "minutes": 628.0,
+      "deflections": 34.0
+    },
+    "1643637": {
+      "games": 7.0,
+      "minutes": 93.0,
+      "deflections": 12.0
+    },
+    "1631119": {
+      "games": 9.0,
+      "minutes": 154.0,
+      "deflections": 6.0
+    },
+    "1642281": {
+      "games": 14.0,
+      "minutes": 340.0,
+      "deflections": 16.0
+    },
+    "1643257": {
+      "games": 10.0,
+      "minutes": 127.0,
+      "deflections": 14.0
+    },
+    "1628369": {
+      "games": 21.0,
+      "minutes": 730.0,
+      "deflections": 50.0
+    },
+    "203924": {
+      "games": 15.0,
+      "minutes": 334.0,
+      "deflections": 21.0
+    },
+    "1642847": {
+      "games": 24.0,
+      "minutes": 747.0,
+      "deflections": 83.0
+    },
+    "1630579": {
+      "games": 9.0,
+      "minutes": 97.0,
+      "deflections": 2.0
+    },
+    "1641724": {
+      "games": 5.0,
+      "minutes": 21.0,
+      "deflections": 6.0
+    },
+    "1628975": {
+      "games": 13.0,
+      "minutes": 217.0,
+      "deflections": 14.0
+    },
+    "1642866": {
+      "games": 24.0,
+      "minutes": 429.0,
+      "deflections": 16.0
+    },
+    "1629111": {
+      "games": 8.0,
+      "minutes": 138.0,
+      "deflections": 7.0
+    },
+    "203954": {
+      "games": 17.0,
+      "minutes": 547.0,
+      "deflections": 27.0
+    },
+    "1628381": {
+      "games": 22.0,
+      "minutes": 566.0,
+      "deflections": 38.0
+    },
+    "1642910": {
+      "games": 5.0,
+      "minutes": 22.0,
+      "deflections": 1.0
+    },
+    "1643265": {
+      "games": 1.0,
+      "minutes": 1.0,
+      "deflections": 0.0
+    },
+    "1630228": {
+      "games": 23.0,
+      "minutes": 736.0,
+      "deflections": 51.0
+    },
+    "1642367": {
+      "games": 4.0,
+      "minutes": 69.0,
+      "deflections": 9.0
+    },
+    "203903": {
+      "games": 12.0,
+      "minutes": 122.0,
+      "deflections": 8.0
+    },
+    "1630692": {
+      "games": 18.0,
+      "minutes": 369.0,
+      "deflections": 48.0
+    },
+    "1641722": {
+      "games": 11.0,
+      "minutes": 186.0,
+      "deflections": 9.0
+    },
+    "1629162": {
+      "games": 15.0,
+      "minutes": 167.0,
+      "deflections": 17.0
+    },
+    "1629673": {
+      "games": 18.0,
+      "minutes": 400.0,
+      "deflections": 26.0
+    },
+    "1641775": {
+      "games": 19.0,
+      "minutes": 302.0,
+      "deflections": 26.0
+    },
+    "1630631": {
+      "games": 15.0,
+      "minutes": 182.0,
+      "deflections": 21.0
+    },
+    "1643717": {
+      "games": 10.0,
+      "minutes": 173.0,
+      "deflections": 10.0
+    },
+    "1630581": {
+      "games": 20.0,
+      "minutes": 571.0,
+      "deflections": 18.0
+    },
+    "1630182": {
+      "games": 17.0,
+      "minutes": 380.0,
+      "deflections": 29.0
+    },
+    "1628404": {
+      "games": 18.0,
+      "minutes": 568.0,
+      "deflections": 60.0
+    },
+    "1631169": {
+      "games": 9.0,
+      "minutes": 71.0,
+      "deflections": 17.0
+    },
+    "1629006": {
+      "games": 23.0,
+      "minutes": 408.0,
+      "deflections": 43.0
+    },
+    "1643538": {
+      "games": 1.0,
+      "minutes": 4.0,
+      "deflections": 1.0
+    },
+    "201950": {
+      "games": 22.0,
+      "minutes": 617.0,
+      "deflections": 59.0
+    },
+    "1630577": {
+      "games": 24.0,
+      "minutes": 661.0,
+      "deflections": 32.0
+    },
+    "1642882": {
+      "games": 5.0,
+      "minutes": 27.0,
+      "deflections": 3.0
+    },
+    "1631124": {
+      "games": 5.0,
+      "minutes": 90.0,
+      "deflections": 2.0
+    },
+    "203944": {
+      "games": 22.0,
+      "minutes": 739.0,
+      "deflections": 39.0
+    },
+    "1630551": {
+      "games": 3.0,
+      "minutes": 69.0,
+      "deflections": 5.0
+    },
+    "1642348": {
+      "games": 6.0,
+      "minutes": 62.0,
+      "deflections": 5.0
+    },
+    "203994": {
+      "games": 5.0,
+      "minutes": 101.0,
+      "deflections": 8.0
+    },
+    "1643510": {
+      "games": 2.0,
+      "minutes": 8.0,
+      "deflections": 1.0
+    },
+    "1626157": {
+      "games": 21.0,
+      "minutes": 686.0,
+      "deflections": 56.0
+    },
+    "1631255": {
+      "games": 19.0,
+      "minutes": 311.0,
+      "deflections": 27.0
+    },
+    "1642857": {
+      "games": 18.0,
+      "minutes": 313.0,
+      "deflections": 37.0
+    },
+    "202695": {
+      "games": 2.0,
+      "minutes": 52.0,
+      "deflections": 10.0
+    },
+    "1643413": {
+      "games": 22.0,
+      "minutes": 464.0,
+      "deflections": 31.0
+    },
+    "1631099": {
+      "games": 15.0,
+      "minutes": 471.0,
+      "deflections": 21.0
+    },
+    "1642276": {
+      "games": 24.0,
+      "minutes": 505.0,
+      "deflections": 33.0
+    },
+    "1629640": {
+      "games": 22.0,
+      "minutes": 529.0,
+      "deflections": 33.0
+    },
+    "1626162": {
+      "games": 21.0,
+      "minutes": 535.0,
+      "deflections": 56.0
+    },
+    "1629026": {
+      "games": 21.0,
+      "minutes": 489.0,
+      "deflections": 42.0
+    },
+    "203484": {
+      "games": 24.0,
+      "minutes": 576.0,
+      "deflections": 36.0
+    },
+    "1631165": {
+      "games": 19.0,
+      "minutes": 372.0,
+      "deflections": 50.0
+    },
+    "1642352": {
+      "games": 1.0,
+      "minutes": 3.0,
+      "deflections": 0.0
+    },
+    "201142": {
+      "games": 23.0,
+      "minutes": 761.0,
+      "deflections": 26.0
+    },
+    "1628989": {
+      "games": 21.0,
+      "minutes": 571.0,
+      "deflections": 52.0
+    },
+    "1629645": {
+      "games": 2.0,
+      "minutes": 27.0,
+      "deflections": 1.0
+    },
+    "1626172": {
+      "games": 6.0,
+      "minutes": 50.0,
+      "deflections": 1.0
+    },
+    "1641718": {
+      "games": 23.0,
+      "minutes": 787.0,
+      "deflections": 38.0
+    },
+    "1631215": {
+      "games": 1.0,
+      "minutes": 3.0,
+      "deflections": 0.0
+    },
+    "1642863": {
+      "games": 22.0,
+      "minutes": 418.0,
+      "deflections": 25.0
+    },
+    "203114": {
+      "games": 14.0,
+      "minutes": 220.0,
+      "deflections": 11.0
+    },
+    "1643412": {
+      "games": 17.0,
+      "minutes": 394.0,
+      "deflections": 27.0
+    },
+    "202691": {
+      "games": 21.0,
+      "minutes": 519.0,
+      "deflections": 25.0
+    },
+    "1643520": {
+      "games": 8.0,
+      "minutes": 38.0,
+      "deflections": 1.0
+    },
+    "1641738": {
+      "games": 5.0,
+      "minutes": 83.0,
+      "deflections": 3.0
+    },
+    "1642920": {
+      "games": 19.0,
+      "minutes": 383.0,
+      "deflections": 25.0
+    },
+    "1642851": {
+      "games": 1.0,
+      "minutes": 6.0,
+      "deflections": 0.0
+    },
+    "1627739": {
+      "games": 22.0,
+      "minutes": 548.0,
+      "deflections": 76.0
+    },
+    "1631200": {
+      "games": 16.0,
+      "minutes": 339.0,
+      "deflections": 41.0
+    },
+    "203937": {
+      "games": 11.0,
+      "minutes": 82.0,
+      "deflections": 14.0
+    },
+    "1642271": {
+      "games": 16.0,
+      "minutes": 169.0,
+      "deflections": 14.0
+    },
+    "1628398": {
+      "games": 22.0,
+      "minutes": 604.0,
+      "deflections": 23.0
+    },
+    "202681": {
+      "games": 18.0,
+      "minutes": 561.0,
+      "deflections": 45.0
+    },
+    "1642273": {
+      "games": 23.0,
+      "minutes": 778.0,
+      "deflections": 34.0
+    },
+    "1643018": {
+      "games": 8.0,
+      "minutes": 141.0,
+      "deflections": 1.0
+    },
+    "1630163": {
+      "games": 19.0,
+      "minutes": 539.0,
+      "deflections": 58.0
+    },
+    "1642889": {
+      "games": 11.0,
+      "minutes": 113.0,
+      "deflections": 8.0
+    },
+    "1629013": {
+      "games": 23.0,
+      "minutes": 643.0,
+      "deflections": 41.0
+    },
+    "1626204": {
+      "games": 19.0,
+      "minutes": 266.0,
+      "deflections": 29.0
+    },
+    "1628374": {
+      "games": 8.0,
+      "minutes": 247.0,
+      "deflections": 12.0
+    },
+    "1643133": {
+      "games": 6.0,
+      "minutes": 53.0,
+      "deflections": 4.0
+    },
+    "2544": {
+      "games": 18.0,
+      "minutes": 591.0,
+      "deflections": 30.0
+    },
+    "1641778": {
+      "games": 17.0,
+      "minutes": 313.0,
+      "deflections": 43.0
+    },
+    "1631159": {
+      "games": 12.0,
+      "minutes": 178.0,
+      "deflections": 10.0
+    },
+    "1642862": {
+      "games": 7.0,
+      "minutes": 75.0,
+      "deflections": 6.0
+    },
+    "1629652": {
+      "games": 22.0,
+      "minutes": 538.0,
+      "deflections": 38.0
+    },
+    "1629029": {
+      "games": 21.0,
+      "minutes": 766.0,
+      "deflections": 72.0
+    },
+    "1630568": {
+      "games": 22.0,
+      "minutes": 276.0,
+      "deflections": 25.0
+    },
+    "1628379": {
+      "games": 21.0,
+      "minutes": 362.0,
+      "deflections": 16.0
+    },
+    "1628436": {
+      "games": 24.0,
+      "minutes": 361.0,
+      "deflections": 9.0
+    },
+    "1641869": {
+      "games": 3.0,
+      "minutes": 30.0,
+      "deflections": 1.0
+    },
+    "1642502": {
+      "games": 7.0,
+      "minutes": 51.0,
+      "deflections": 7.0
+    },
+    "1643738": {
+      "games": 1.0,
+      "minutes": 5.0,
+      "deflections": 0.0
+    },
+    "1628370": {
+      "games": 14.0,
+      "minutes": 260.0,
+      "deflections": 16.0
+    },
+    "1631204": {
+      "games": 9.0,
+      "minutes": 158.0,
+      "deflections": 8.0
+    },
+    "203935": {
+      "games": 17.0,
+      "minutes": 376.0,
+      "deflections": 29.0
+    },
+    "1626209": {
+      "games": 22.0,
+      "minutes": 392.0,
+      "deflections": 24.0
+    },
+    "1628963": {
+      "games": 21.0,
+      "minutes": 258.0,
+      "deflections": 11.0
+    },
+    "203486": {
+      "games": 2.0,
+      "minutes": 9.0,
+      "deflections": 1.0
+    },
+    "1641824": {
+      "games": 22.0,
+      "minutes": 625.0,
+      "deflections": 36.0
+    },
+    "1629680": {
+      "games": 23.0,
+      "minutes": 553.0,
+      "deflections": 101.0
+    },
+    "1631108": {
+      "games": 19.0,
+      "minutes": 331.0,
+      "deflections": 19.0
+    },
+    "1629622": {
+      "games": 16.0,
+      "minutes": 393.0,
+      "deflections": 29.0
+    },
+    "1642875": {
+      "games": 2.0,
+      "minutes": 26.0,
+      "deflections": 1.0
+    },
+    "1643509": {
+      "games": 19.0,
+      "minutes": 434.0,
+      "deflections": 33.0
+    },
+    "1642877": {
+      "games": 17.0,
+      "minutes": 305.0,
+      "deflections": 29.0
+    },
+    "1630695": {
+      "games": 11.0,
+      "minutes": 106.0,
+      "deflections": 7.0
+    },
+    "1629008": {
+      "games": 21.0,
+      "minutes": 703.0,
+      "deflections": 33.0
+    },
+    "1628969": {
+      "games": 23.0,
+      "minutes": 651.0,
+      "deflections": 51.0
+    },
+    "201144": {
+      "games": 9.0,
+      "minutes": 88.0,
+      "deflections": 13.0
+    },
+    "1643414": {
+      "games": 17.0,
+      "minutes": 417.0,
+      "deflections": 24.0
+    },
+    "1628970": {
+      "games": 21.0,
+      "minutes": 616.0,
+      "deflections": 33.0
+    },
+    "1630540": {
+      "games": 19.0,
+      "minutes": 340.0,
+      "deflections": 35.0
+    },
+    "1629011": {
+      "games": 17.0,
+      "minutes": 306.0,
+      "deflections": 24.0
+    },
+    "1628964": {
+      "games": 17.0,
+      "minutes": 328.0,
+      "deflections": 11.0
+    },
+    "1642885": {
+      "games": 11.0,
+      "minutes": 143.0,
+      "deflections": 3.0
+    },
+    "1643516": {
+      "games": 21.0,
+      "minutes": 373.0,
+      "deflections": 41.0
+    },
+    "1629021": {
+      "games": 17.0,
+      "minutes": 290.0,
+      "deflections": 29.0
+    },
+    "1630619": {
+      "games": 11.0,
+      "minutes": 42.0,
+      "deflections": 2.0
+    },
+    "1631217": {
+      "games": 18.0,
+      "minutes": 550.0,
+      "deflections": 35.0
+    },
+    "1626167": {
+      "games": 19.0,
+      "minutes": 498.0,
+      "deflections": 28.0
+    },
+    "1642066": {
+      "games": 15.0,
+      "minutes": 166.0,
+      "deflections": 4.0
+    },
+    "1630230": {
+      "games": 19.0,
+      "minutes": 437.0,
+      "deflections": 42.0
+    },
+    "1643417": {
+      "games": 22.0,
+      "minutes": 397.0,
+      "deflections": 24.0
+    },
+    "1642927": {
+      "games": 1.0,
+      "minutes": 9.0,
+      "deflections": 0.0
+    },
+    "1629675": {
+      "games": 21.0,
+      "minutes": 680.0,
+      "deflections": 30.0
+    },
+    "1629674": {
+      "games": 22.0,
+      "minutes": 516.0,
+      "deflections": 24.0
+    },
+    "1629651": {
+      "games": 12.0,
+      "minutes": 243.0,
+      "deflections": 15.0
+    },
+    "1643568": {
+      "games": 5.0,
+      "minutes": 20.0,
+      "deflections": 0.0
+    },
+    "1630208": {
+      "games": 2.0,
+      "minutes": 7.0,
+      "deflections": 1.0
+    },
+    "1629638": {
+      "games": 22.0,
+      "minutes": 692.0,
+      "deflections": 47.0
+    },
+    "203999": {
+      "games": 21.0,
+      "minutes": 775.0,
+      "deflections": 81.0
+    },
+    "1631107": {
+      "games": 12.0,
+      "minutes": 168.0,
+      "deflections": 13.0
+    },
+    "1642260": {
+      "games": 3.0,
+      "minutes": 34.0,
+      "deflections": 7.0
+    },
+    "202696": {
+      "games": 18.0,
+      "minutes": 228.0,
+      "deflections": 7.0
+    },
+    "1642363": {
+      "games": 17.0,
+      "minutes": 226.0,
+      "deflections": 13.0
+    },
+    "1642855": {
+      "games": 20.0,
+      "minutes": 278.0,
+      "deflections": 38.0
+    },
+    "1641730": {
+      "games": 22.0,
+      "minutes": 488.0,
+      "deflections": 26.0
+    },
+    "1642849": {
+      "games": 13.0,
+      "minutes": 307.0,
+      "deflections": 15.0
+    },
+    "1641807": {
+      "games": 7.0,
+      "minutes": 86.0,
+      "deflections": 9.0
+    },
+    "1626181": {
+      "games": 13.0,
+      "minutes": 383.0,
+      "deflections": 29.0
+    },
+    "1628384": {
+      "games": 18.0,
+      "minutes": 614.0,
+      "deflections": 51.0
+    },
+    "1630167": {
+      "games": 19.0,
+      "minutes": 384.0,
+      "deflections": 12.0
+    },
+    "1641765": {
+      "games": 15.0,
+      "minutes": 204.0,
+      "deflections": 11.0
+    },
+    "1630168": {
+      "games": 22.0,
+      "minutes": 680.0,
+      "deflections": 46.0
+    },
+    "1631131": {
+      "games": 10.0,
+      "minutes": 82.0,
+      "deflections": 3.0
+    },
+    "1642345": {
+      "games": 20.0,
+      "minutes": 472.0,
+      "deflections": 50.0
+    },
+    "1631172": {
+      "games": 13.0,
+      "minutes": 228.0,
+      "deflections": 14.0
+    },
+    "1629023": {
+      "games": 20.0,
+      "minutes": 615.0,
+      "deflections": 52.0
+    },
+    "1641790": {
+      "games": 1.0,
+      "minutes": 10.0,
+      "deflections": 0.0
+    },
+    "1642359": {
+      "games": 6.0,
+      "minutes": 91.0,
+      "deflections": 4.0
+    },
+    "1631094": {
+      "games": 2.0,
+      "minutes": 68.0,
+      "deflections": 2.0
+    },
+    "1627783": {
+      "games": 22.0,
+      "minutes": 697.0,
+      "deflections": 40.0
+    },
+    "1630311": {
+      "games": 2.0,
+      "minutes": 13.0,
+      "deflections": 1.0
+    },
+    "1630172": {
+      "games": 15.0,
+      "minutes": 294.0,
+      "deflections": 23.0
+    },
+    "202331": {
+      "games": 19.0,
+      "minutes": 576.0,
+      "deflections": 80.0
+    },
+    "1630194": {
+      "games": 21.0,
+      "minutes": 529.0,
+      "deflections": 63.0
+    },
+    "1630202": {
+      "games": 22.0,
+      "minutes": 615.0,
+      "deflections": 30.0
+    },
+    "1641796": {
+      "games": 19.0,
+      "minutes": 533.0,
+      "deflections": 38.0
+    },
+    "1631250": {
+      "games": 7.0,
+      "minutes": 119.0,
+      "deflections": 3.0
+    },
+    "1631212": {
+      "games": 19.0,
+      "minutes": 532.0,
+      "deflections": 26.0
+    },
+    "1630173": {
+      "games": 19.0,
+      "minutes": 437.0,
+      "deflections": 42.0
+    },
+    "1629656": {
+      "games": 21.0,
+      "minutes": 591.0,
+      "deflections": 30.0
+    },
+    "1631245": {
+      "games": 21.0,
+      "minutes": 442.0,
+      "deflections": 52.0
+    },
+    "1642366": {
+      "games": 14.0,
+      "minutes": 160.0,
+      "deflections": 9.0
+    },
+    "1629628": {
+      "games": 14.0,
+      "minutes": 477.0,
+      "deflections": 16.0
+    },
+    "1642853": {
+      "games": 7.0,
+      "minutes": 43.0,
+      "deflections": 9.0
+    },
+    "1642484": {
+      "games": 4.0,
+      "minutes": 40.0,
+      "deflections": 6.0
+    },
+    "1641712": {
+      "games": 3.0,
+      "minutes": 36.0,
+      "deflections": 2.0
+    },
+    "1642263": {
+      "games": 20.0,
+      "minutes": 395.0,
+      "deflections": 70.0
+    },
+    "1642434": {
+      "games": 3.0,
+      "minutes": 49.0,
+      "deflections": 3.0
+    },
+    "1629057": {
+      "games": 17.0,
+      "minutes": 283.0,
+      "deflections": 22.0
+    },
+    "1642911": {
+      "games": 1.0,
+      "minutes": 2.0,
+      "deflections": 0.0
+    },
+    "1631199": {
+      "games": 12.0,
+      "minutes": 95.0,
+      "deflections": 10.0
+    },
+    "1641842": {
+      "games": 19.0,
+      "minutes": 306.0,
+      "deflections": 30.0
+    },
+    "1626220": {
+      "games": 17.0,
+      "minutes": 331.0,
+      "deflections": 17.0
+    },
+    "203497": {
+      "games": 22.0,
+      "minutes": 651.0,
+      "deflections": 45.0
+    },
+    "1629060": {
+      "games": 19.0,
+      "minutes": 571.0,
+      "deflections": 31.0
+    },
+    "1643553": {
+      "games": 19.0,
+      "minutes": 384.0,
+      "deflections": 29.0
+    },
+    "1642346": {
+      "games": 22.0,
+      "minutes": 331.0,
+      "deflections": 23.0
+    },
+    "1641750": {
+      "games": 20.0,
+      "minutes": 351.0,
+      "deflections": 15.0
+    },
+    "1642948": {
+      "games": 6.0,
+      "minutes": 92.0,
+      "deflections": 2.0
+    },
+    "1631157": {
+      "games": 22.0,
+      "minutes": 563.0,
+      "deflections": 74.0
+    },
+    "1630180": {
+      "games": 24.0,
+      "minutes": 725.0,
+      "deflections": 41.0
+    },
+    "1630573": {
+      "games": 22.0,
+      "minutes": 467.0,
+      "deflections": 30.0
+    },
+    "1630241": {
+      "games": 16.0,
+      "minutes": 385.0,
+      "deflections": 40.0
+    },
+    "1630572": {
+      "games": 23.0,
+      "minutes": 495.0,
+      "deflections": 22.0
+    },
+    "1630583": {
+      "games": 11.0,
+      "minutes": 174.0,
+      "deflections": 9.0
+    },
+    "1630703": {
+      "games": 23.0,
+      "minutes": 577.0,
+      "deflections": 47.0
+    },
+    "1630567": {
+      "games": 16.0,
+      "minutes": 563.0,
+      "deflections": 59.0
+    },
+    "1630590": {
+      "games": 5.0,
+      "minutes": 80.0,
+      "deflections": 10.0
+    },
+    "1643547": {
+      "games": 2.0,
+      "minutes": 40.0,
+      "deflections": 3.0
+    },
+    "1628983": {
+      "games": 22.0,
+      "minutes": 755.0,
+      "deflections": 36.0
+    },
+    "1631321": {
+      "games": 23.0,
+      "minutes": 587.0,
+      "deflections": 47.0
+    },
+    "1631323": {
+      "games": 9.0,
+      "minutes": 104.0,
+      "deflections": 4.0
+    },
+    "1642883": {
+      "games": 21.0,
+      "minutes": 529.0,
+      "deflections": 30.0
+    },
+    "1642461": {
+      "games": 11.0,
+      "minutes": 195.0,
+      "deflections": 14.0
+    },
+    "201939": {
+      "games": 11.0,
+      "minutes": 294.0,
+      "deflections": 18.0
+    },
+    "1642264": {
+      "games": 23.0,
+      "minutes": 712.0,
+      "deflections": 51.0
+    },
+    "203500": {
+      "games": 8.0,
+      "minutes": 105.0,
+      "deflections": 8.0
+    },
+    "1629004": {
+      "games": 19.0,
+      "minutes": 388.0,
+      "deflections": 21.0
+    },
+    "204456": {
+      "games": 10.0,
+      "minutes": 145.0,
+      "deflections": 19.0
+    },
+    "1629605": {
+      "games": 5.0,
+      "minutes": 47.0,
+      "deflections": 0.0
+    },
+    "1631106": {
+      "games": 23.0,
+      "minutes": 542.0,
+      "deflections": 38.0
+    },
+    "1643542": {
+      "games": 13.0,
+      "minutes": 90.0,
+      "deflections": 2.0
+    },
+    "1627752": {
+      "games": 2.0,
+      "minutes": 16.0,
+      "deflections": 4.0
+    },
+    "1641707": {
+      "games": 17.0,
+      "minutes": 303.0,
+      "deflections": 26.0
+    },
+    "1629611": {
+      "games": 11.0,
+      "minutes": 124.0,
+      "deflections": 15.0
+    },
+    "1630545": {
+      "games": 20.0,
+      "minutes": 502.0,
+      "deflections": 15.0
+    },
+    "1628418": {
+      "games": 17.0,
+      "minutes": 248.0,
+      "deflections": 10.0
+    },
+    "1642275": {
+      "games": 18.0,
+      "minutes": 238.0,
+      "deflections": 18.0
+    },
+    "203501": {
+      "games": 10.0,
+      "minutes": 160.0,
+      "deflections": 12.0
+    },
+    "1643591": {
+      "games": 4.0,
+      "minutes": 41.0,
+      "deflections": 3.0
+    },
+    "1643588": {
+      "games": 5.0,
+      "minutes": 31.0,
+      "deflections": 4.0
+    },
+    "1642449": {
+      "games": 10.0,
+      "minutes": 59.0,
+      "deflections": 2.0
+    },
+    "1628396": {
+      "games": 7.0,
+      "minutes": 82.0,
+      "deflections": 1.0
+    },
+    "1641739": {
+      "games": 23.0,
+      "minutes": 712.0,
+      "deflections": 75.0
+    },
+    "1629027": {
+      "games": 23.0,
+      "minutes": 786.0,
+      "deflections": 41.0
+    },
+    "1631218": {
+      "games": 14.0,
+      "minutes": 131.0,
+      "deflections": 15.0
+    },
+    "1642848": {
+      "games": 19.0,
+      "minutes": 395.0,
+      "deflections": 18.0
+    },
+    "1630200": {
+      "games": 22.0,
+      "minutes": 449.0,
+      "deflections": 33.0
+    },
+    "1630544": {
+      "games": 7.0,
+      "minutes": 37.0,
+      "deflections": 11.0
+    },
+    "1630570": {
+      "games": 11.0,
+      "minutes": 207.0,
+      "deflections": 13.0
+    },
+    "1642350": {
+      "games": 20.0,
+      "minutes": 338.0,
+      "deflections": 19.0
+    },
+    "1626168": {
+      "games": 24.0,
+      "minutes": 487.0,
+      "deflections": 19.0
+    },
+    "1630530": {
+      "games": 15.0,
+      "minutes": 492.0,
+      "deflections": 38.0
+    },
+    "1642400": {
+      "games": 3.0,
+      "minutes": 30.0,
+      "deflections": 2.0
+    },
+    "1641783": {
+      "games": 19.0,
+      "minutes": 564.0,
+      "deflections": 31.0
+    },
+    "1629660": {
+      "games": 19.0,
+      "minutes": 554.0,
+      "deflections": 37.0
+    },
+    "1643548": {
+      "games": 1.0,
+      "minutes": 5.0,
+      "deflections": 1.0
+    },
+    "1629639": {
+      "games": 21.0,
+      "minutes": 665.0,
+      "deflections": 25.0
+    },
+    "1642278": {
+      "games": 16.0,
+      "minutes": 206.0,
+      "deflections": 15.0
+    },
+    "1643589": {
+      "games": 2.0,
+      "minutes": 14.0,
+      "deflections": 0.0
+    },
+    "1630169": {
+      "games": 6.0,
+      "minutes": 169.0,
+      "deflections": 16.0
+    },
+    "1630178": {
+      "games": 23.0,
+      "minutes": 814.0,
+      "deflections": 55.0
+    },
+    "1642878": {
+      "games": 20.0,
+      "minutes": 431.0,
+      "deflections": 29.0
+    },
+    "1626145": {
+      "games": 12.0,
+      "minutes": 133.0,
+      "deflections": 9.0
+    },
+    "1642845": {
+      "games": 23.0,
+      "minutes": 785.0,
+      "deflections": 63.0
+    },
+    "1641705": {
+      "games": 22.0,
+      "minutes": 687.0,
+      "deflections": 68.0
+    },
+    "1630249": {
+      "games": 5.0,
+      "minutes": 66.0,
+      "deflections": 4.0
+    },
+    "1631117": {
+      "games": 22.0,
+      "minutes": 696.0,
+      "deflections": 43.0
+    },
+    "1642383": {
+      "games": 20.0,
+      "minutes": 361.0,
+      "deflections": 30.0
+    },
+    "1628976": {
+      "games": 21.0,
+      "minutes": 678.0,
+      "deflections": 38.0
+    },
+    "1642954": {
+      "games": 20.0,
+      "minutes": 381.0,
+      "deflections": 45.0
+    },
+    "1642860": {
+      "games": 14.0,
+      "minutes": 170.0,
+      "deflections": 10.0
+    },
+    "1642905": {
+      "games": 10.0,
+      "minutes": 89.0,
+      "deflections": 5.0
+    },
+    "1642949": {
+      "games": 5.0,
+      "minutes": 62.0,
+      "deflections": 5.0
+    },
+    "1642865": {
+      "games": 22.0,
+      "minutes": 700.0,
+      "deflections": 37.0
+    },
+    "1642274": {
+      "games": 12.0,
+      "minutes": 254.0,
+      "deflections": 9.0
+    },
+    "1642258": {
+      "games": 22.0,
+      "minutes": 529.0,
+      "deflections": 64.0
+    },
+    "1628380": {
+      "games": 14.0,
+      "minutes": 161.0,
+      "deflections": 6.0
+    },
+    "1641744": {
+      "games": 18.0,
+      "minutes": 360.0,
+      "deflections": 10.0
+    },
+    "203897": {
+      "games": 16.0,
+      "minutes": 528.0,
+      "deflections": 28.0
+    },
+    "1643113": {
+      "games": 1.0,
+      "minutes": 3.0,
+      "deflections": 0.0
+    },
+    "1630192": {
+      "games": 4.0,
+      "minutes": 14.0,
+      "deflections": 3.0
+    },
+    "1630533": {
+      "games": 20.0,
+      "minutes": 454.0,
+      "deflections": 43.0
+    },
+    "1629627": {
+      "games": 21.0,
+      "minutes": 693.0,
+      "deflections": 58.0
+    },
+    "1643544": {
+      "games": 16.0,
+      "minutes": 220.0,
+      "deflections": 18.0
+    },
+    "1642389": {
+      "games": 6.0,
+      "minutes": 64.0,
+      "deflections": 1.0
+    }
+  }
+}
