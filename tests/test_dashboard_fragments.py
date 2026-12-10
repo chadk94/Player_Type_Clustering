@@ -27,6 +27,7 @@ class DashboardFragmentTests(unittest.TestCase):
         for element in self.app.get('bidi_component'):
             if 'sportsbook_edge_table' in element.proto.component_name:
                 data = json.loads(element.proto.json)
+                self.assertEqual(data['headers'][data['columns'].index('Edge %')], 'Projection gap')
                 tables.append(pd.DataFrame([r['values'] for r in data['rows']], columns=data['columns']))
                 self.assertTrue(all('Average per 36 minutes' in r['detail'] for r in data['rows']))
                 card = None
@@ -404,6 +405,8 @@ render_live_dashboard(st, pd.read_csv(ROOT / 'preseason_archetypes.csv'))
         self.assertFalse(any('Awaiting a verified team report · CHA' in c.value for c in self.app.caption))
         self.assertTrue(any('Awaiting a verified team report · HOU' in c.value for c in self.app.caption))
         frame = next(d.value for d in self.app.dataframe if 'Stat' in d.value and 'Projected' in d.value and 'Baseline' in d.value)
+        player_table = next(d for d in self.app.dataframe if 'Book line (Over)' in d.value and 'Baseline' in d.value)
+        self.assertEqual(json.loads(player_table.proto.columns)['Edge %']['label'], 'Projection gap')
         point = frame.loc[frame.Stat.eq('PTS')].iloc[0]
         self.assertTrue(pd.notna(point['Exp. P(over)']))
         self.assertAlmostEqual(point['Exp. P(over)']+point['Exp. P(under)']+point['Exp. P(push)'],1.)

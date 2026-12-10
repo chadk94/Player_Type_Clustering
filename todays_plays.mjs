@@ -1,5 +1,5 @@
 export function googleDocsTable(day, picks, tiers) {
-    const headings = ['Player / Game', 'Prop / Sportsbook', 'Projected', 'Edge', 'Status', 'Confidence', 'Partner feedback'];
+    const headings = ['Player / Game', 'Prop / Sportsbook', 'Projected', 'Projection gap', 'Status', 'Confidence', 'Partner feedback'];
     const rows = [headings];
     const colors = [null];
     for (const status of ['Review', 'Confirmed']) {
@@ -267,7 +267,7 @@ export default function({data, parentElement, setStateValue}) {
             const scroll=make('div'); scroll.className='play-table';
             const table=make('table'); table.setAttribute('aria-label','Saved player props');
             const header=table.createTHead().insertRow();
-            for (const title of ['For Jae','Confidence','Player','Game','Prop','Saved odds','Alts & Related Plays','Sportsbook','Projection','Saved edge','Actions']) {
+            for (const title of ['For Jae','Confidence','Player','Game','Prop','Saved odds','Alts & Related Plays','Sportsbook','Projection','Saved projection gap','Actions']) {
                 const th=make('th',title); th.scope='col'; header.append(th);
             }
             const body=table.createTBody();
@@ -357,7 +357,7 @@ export default function({data, parentElement, setStateValue}) {
                 const selectionCell=tr.insertCell();selectionCell.append(selection);
                 if(p.alt_edited) {const pending=make('small','Unsent change — send confirmed plays to update Jae');pending.className='alt-pending';selectionCell.append(pending);}
                 for(const text of [p.book,p.projected.toFixed(2),p.edge.toFixed(2)+'%']) tr.insertCell().textContent=text;
-                if(p.model_override) tr.cells[9].title='Model edge for your chosen side at selection; negative means the model favors the other side.';
+                if(p.model_override) tr.cells[9].title='Model projection gap for your chosen side at selection; negative means the model favors the other side.';
                 const actions=tr.insertCell();
                 const remove=button('Remove',()=>{
                     try {

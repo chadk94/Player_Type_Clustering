@@ -11,10 +11,11 @@ from edge_calculation_cache import GameCalculationCache
 from matchup_projections import RECENT_OPPONENT_GAMES
 from matchup_evidence import peer_panels
 from points_probability import PROBABILITY_COLUMNS
+from projection_presentation import PROJECTION_GAP_LABEL, PROJECTION_GAP_HELP, negative_ev_badge
 from sportsbook_lines import comparison_style, PLAY_THRESHOLD_PCT, OVER_ONLY_QUOTE_BASES, MILESTONE_UNITS
 from todays_plays import edge_pick
 
-EDGE_TABLE_UI_VERSION = 'alternate_milestones_v1'
+EDGE_TABLE_UI_VERSION = 'projection_gap_negative_ev_v1'
 
 PLAYER_PREVIEW_STATS = {'PTS': 'PTS', 'REB': 'REB', 'AST': 'AST', '3PM': 'FG3M',
                         'STL': 'STL', 'BLK': 'BLK', 'TOV': 'TOV', 'PF': 'PF', 'PRA': 'PRA'}
@@ -31,17 +32,18 @@ FORMATS = {'Projected minutes': '.1f', 'Reference minutes': '.1f', 'Good-to minu
            'Recent change %': '+.1f', 'Book implied total': '.2f', 'Edge %': '+.2f',
            'Over odds': '+.0f', 'Under odds': '+.0f', **{key: '.1%' for key in PROBABILITY_COLUMNS}}
 HEADER_LABELS = {'Rank':'Player #', 'Projected minutes':'Min', 'Reference minutes':'Ref. min',
+                 'Edge %': PROJECTION_GAP_LABEL,
                  'Good-to minutes':'Good-to min', 'Minutes cushion':'Cushion',
                  'Matchup rating':'Matchup', 'Review flags':'Flags', 'Projected':'Projection',
                  'Book line (Over)':'Line / Over odds', 'Book implied total':'Implied total',
                  'Exp. P(over)':'Over %', 'Exp. P(under)':'Under %', 'Exp. P(push)':'Push %'}
 HEADER_HELP = {
     'Projected minutes':'Hover or click to compare your projected minutes with TabsNBA and the minutes used by the model.',
-    'Rank':'Player rank in this list, based on their highest qualifying Edge %. All their displayed props stay together.',
-    'Edge %':'Players are ordered by their highest qualifying edge; props within each player are highest first. This projection gap is not win probability or expected return.',
-    'Good-to minutes':'Minutes at which this side still clears 5% edge: lower limit for an Over, upper limit for an Under. Tested in half-minute steps through 48.',
+    'Rank':'Player rank in this list, based on their highest qualifying projection gap. All their displayed props stay together.',
+    'Edge %': PROJECTION_GAP_HELP,
+    'Good-to minutes':'Minutes at which this side still clears 5% projection gap: lower limit for an Over, upper limit for an Under. Tested in half-minute steps through 48.',
     'Matchup rating':'1 = poor, 3 = average, 5 = excellent. Hover for 3 recent similar-player performances; click for up to 10.',
-    'Review flags':'Minutes unverified = no completed minutes check; Minutes risk = playing time could weaken the bet; ROLE = recent-role risk; Q = availability risk; Tabs agrees = more than 5% price-adjusted edge on our side; Tabs disagrees = more than 5% against; Tabs neutral = within ±5%; green History + supports this pick, red History − opposes it (informational); ? = unchecked. Click a badge for details.',
+    'Review flags':'Negative EV = modeled probabilities and this side’s price imply a negative expected return (informational); Minutes unverified = no completed minutes check; Minutes risk = playing time could weaken the bet; ROLE = recent-role risk; Q = availability risk; Tabs agrees = more than 5% price-adjusted projection gap on our side; Tabs disagrees = more than 5% against; Tabs neutral = within ±5%; green History + supports this pick, red History − opposes it (informational); ? = unchecked. Click a badge for details.',
     'Book line (Over)':'Sportsbook line followed by the Over price. Under prices appear in the next column.',
     'Exp. P(over)':'Experimental probability of going Over, conditional on playing. Whole-number lines can push.',
     'Exp. P(under)':'Experimental probability of going Under, conditional on playing. Whole-number lines can push.',
@@ -67,10 +69,10 @@ def minutes_popup(row):
             if all(finite(value) for value in values):
                 minutes, projection, edge = values
                 edge_label = f'{edge:+.2f}' if round(edge,1)==PLAY_THRESHOLD_PCT and edge!=PLAY_THRESHOLD_PCT else f'{edge:+.1f}'
-                parts.append(f'{label}: {minutes:.1f} min → {projection:.2f} {units}, {edge_label}% {side} edge.')
+                parts.append(f'{label}: {minutes:.1f} min → {projection:.2f} {units}, {edge_label}% {side} projection gap.')
         if len(parts) == 2 and row.get('Minutes flag') != 'Unchecked':
-            summary = ('This bet does not clear 5% edge or has zero projected minutes under at least one source. '
-                       if row.get('Minutes flag') == 'MIN' else 'This bet clears 5% edge with either minutes source. ')
+            summary = ('This bet does not clear 5% projection gap or has zero projected minutes under at least one source. '
+                       if row.get('Minutes flag') == 'MIN' else 'This bet clears 5% projection gap with either minutes source. ')
             summary += '\n' + '\n'.join(parts)
             summary += f'\nBlended model: {row["Projected minutes"]:.1f} min → {row["Projected"]:.2f} {units}.'
         else:
@@ -95,7 +97,7 @@ def minutes_popup(row):
         if edge_label == '-0':
             edge_label = '0'
         summary += (f' If he plays {minutes:g} minutes, we still project {value:.2f} {units}, '
-                    f'leaving a {edge_label}% {side} edge.')
+                    f'leaving a {edge_label}% {side} projection gap.')
         if edge <= PLAY_THRESHOLD_PCT:
             summary += f' That no longer clears your {PLAY_THRESHOLD_PCT:g}% cutoff.'
         if not has_reference:
@@ -132,11 +134,11 @@ def role_popup(row):
             direction = f' ({"down" if trend < 0 else "up"} {abs(trend):.1f}% per minute)' if pd.notna(trend) else ''
             summary = (f'{player}’s recent rebounding trend works against this {side}{direction}. '
                        f'The recent-rate projection is {value:.1f} rebounds at your projected minutes. '
-                       f'The remaining {edge_label}% {side} edge {outcome} your {PLAY_THRESHOLD_PCT:g}% cutoff.')
+                       f'The remaining {edge_label}% {side} projection gap {outcome} your {PLAY_THRESHOLD_PCT:g}% cutoff.')
         else:
             summary = (f'{player}’s recent {role} role weakens this {side}. '
                        f'The recent-role projection is {value:.1f} {units}. '
-                       f'The {edge_label}% {side} edge {outcome} your {PLAY_THRESHOLD_PCT:g}% cutoff.')
+                       f'The {edge_label}% {side} projection gap {outcome} your {PLAY_THRESHOLD_PCT:g}% cutoff.')
     elif stat in ('STL', 'BLK'):
         summary = (f'Recent-role checks for {units} aren’t available yet. '
                    'This bet has not passed the role check.')
@@ -278,6 +280,9 @@ def table_payload(edges, columns, roster, effects, team, game, book, day, projec
                 labels[-1] += f' · {row["Book line"] + .5:g}+ {MILESTONE_UNITS[row.Stat]}'
         player = players.loc[row.PLAYER_ID] if row.PLAYER_ID in players.index else {}
         badges=[]
+        value_warning = negative_ev_badge(row)
+        if value_warning:
+            badges.append(value_warning)
         for flag,title,color in [('Minutes','MIN','minutes'),('Role','ROLE','role'),('Injury','Q','injury')]:
             status=row.get(flag+' flag')
             if status in ('MIN','ROLE','Q','Unchecked'):

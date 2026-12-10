@@ -167,6 +167,23 @@ test('a second team table cannot replace a pinned matchup on passive hover', () 
     } finally { first.cleanup(); second.cleanup(); }
 });
 
+test('negative EV warning opens its explanation without saving a play', () => {
+    const f = fixture(false, true, {reviewBadges:[{label:'Negative EV', color:'negative-ev',
+        detail:'Model win chance: 40.4%. Break-even: 42.0%. Expected return: -3.85% per unit risked.',
+        technical:'Pushes return the stake. Projections and rankings unchanged.'}]});
+    try {
+        const button = f.root.find(el => el.tag === 'button' && el.textContent === 'Negative EV');
+        assert.match(button.className, /review-negative-ev/);
+        f.hover(button);
+        assert.match(f.tip.textContent, /40.4%/);
+        assert.match(f.tip.textContent, /-3.85%/);
+        button.onclick();
+        assert.equal(document.activeElement.textContent, 'Technical details');
+        assert.match(f.tip.textContent, /Pushes return the stake/);
+        assert.equal(f.root.find(el => el.className === 'reverse-pick'), undefined);
+    } finally { f.cleanup(); }
+});
+
 test('both history colors use compact popups and reset style for other details', () => {
     const f = fixture(false, true);
     try {

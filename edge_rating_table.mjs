@@ -272,7 +272,7 @@ export default function({data, parentElement}) {
                     const description = pick.player+' '+pick.side+' '+pick.line+' '+pick.stat;
                     choiceLabel.textContent = pick.side+' '+(pick.odds>0?'+':'')+pick.odds+(pick.model_override?' · Your override':'');
                     choiceLabel.title = pick.model_override
-                        ? 'Model favors '+pick.model_side+'. Model edge for this '+pick.side+': '+pick.edge.toFixed(2)+'%. Table ratings and flags describe the model’s side.'
+                        ? 'Model favors '+pick.model_side+'. Model projection gap for this '+pick.side+': '+pick.edge.toFixed(2)+'%. Table ratings and flags describe the model’s side.'
                         : 'Side and price to save. Table ratings and flags describe the model’s side.';
                     group.setAttribute('aria-label','Save '+description);
                     reverse.setAttribute('aria-label','Reverse side for '+pick.player+' '+pick.stat);

@@ -437,7 +437,7 @@ warnings are a screening rule, not a numerical in/out forecast.
                     'Minutes test edge %':record[worst+' minutes edge %']})
                 record['Minutes detail']=('Recalculate the full team separately with your rotation and TabsNBA’s rotation, '
                     'using the same player rates, opponent effects and market lines. Team targets and normalized archetype allocation are recalculated normally. '
-                    'Both sources must leave more than 5% directional edge and have the player active. No extra ±3-minute stress is added.')
+                    'Both sources must leave more than 5% directional projection gap and have the player active. No extra ±3-minute stress is added.')
                 if inferred_zero:
                     record['Minutes detail']+=' Tabs does not list this player in its complete 240-minute rotation; zero is an allocation assumption, not an OUT designation.'
             else:
@@ -453,7 +453,7 @@ warnings are a screening rule, not a numerical in/out forecast.
                 record.update({'Minutes test minutes':target,'Minutes test projection':value,'Minutes test edge %':edge})
                 adverse_diff=(row['Projected minutes']-float(reference.minutes))*(1 if side=='Over' else -1) if reference is not None else 0.
                 record['Minutes flag']='MIN' if edge<=PLAY_THRESHOLD_PCT or adverse_diff>=CONFIG['minutes_disagreement'] else ('Clear' if reference is not None else 'Unchecked')
-                record['Minutes detail']+=f'\nTest at {target:g} min: {value:.2f} {row.Stat}, {edge:+.1f}% {side} edge. Other active minutes redistribute proportionally to total 240, capped at 48; excluded players stay out.'
+                record['Minutes detail']+=f'\nTest at {target:g} min: {value:.2f} {row.Stat}, {edge:+.1f}% {side} projection gap. Other active minutes redistribute proportionally to total 240, capped at 48; excluded players stay out.'
                 if reference is None:record['Minutes detail']+=' Independent comparison still unchecked.'
             except (ValueError,KeyError,IndexError):record['Minutes detail']+=' Complete rotation test unavailable.'
         needed=required_roles(row.Stat)
@@ -475,7 +475,7 @@ warnings are a screening rule, not a numerical in/out forecast.
                                'Rebound trend %':100*rebound['change'], 'Role flag':'ROLE' if flag else 'Clear'})
                 record['Role detail']+=(f'\nRecent-rate projection: {rebound["rate"]:.4f} REB/min × '
                     f'{row["Projected minutes"]:g} projected minutes = {value:.2f} REB. '
-                    f'Remaining {side} edge: {edge:+.1f}% versus the book-implied total. '
+                    f'Remaining {side} projection gap: {edge:+.1f}% versus the book-implied total. '
                     'This comparison does not apply another matchup adjustment or rebalance team totals; the main model is unchanged.')
                 if minute_case:
                     value=rebound['rate']*minute_case[pid]
@@ -494,7 +494,7 @@ warnings are a screening rule, not a numerical in/out forecast.
                 hurts=edge<side_edge(row.Projected,row['Book implied total'],side)-1e-9
                 record.update({'Recent test projection':value,'Recent test edge %':edge,
                     'Role flag':'ROLE' if hurts and (trend or edge<=PLAY_THRESHOLD_PCT) else 'Clear'})
-                record['Role detail']+=f'\nAt unchanged minutes: {value:.2f} {row.Stat}, {edge:+.1f}% {side} edge. Stress factor = recent opportunity rate / current-season opportunity rate, applied to this player’s weight; teammate weights and team targets remain fixed before normalization.'
+                record['Role detail']+=f'\nAt unchanged minutes: {value:.2f} {row.Stat}, {edge:+.1f}% {side} projection gap. Stress factor = recent opportunity rate / current-season opportunity rate, applied to this player’s weight; teammate weights and team targets remain fixed before normalization.'
                 if minute_case:
                     joint=scenario_projection(team,minute_case,role)
                     value=float(joint.loc[joint.PLAYER_ID.eq(pid),stat].iloc[0])
@@ -521,9 +521,9 @@ warnings are a screening rule, not a numerical in/out forecast.
                 and (row.Stat!='REB' or record['Role flag']=='Clear'))
         record['Robust play']=bool(robust)
         record['Review group']='More robust' if robust else 'Waiting on news' if row_pending else 'Unchecked' if reference is None or not covered or not complete or record['Minutes flag']=='Unchecked' else 'Needs review'
-        record['Review detail']='All checks covered; each scenario retains more than 5% directional edge.' if robust else 'Not cleared by all review checks.'
+        record['Review detail']='All checks covered; each scenario retains more than 5% directional projection gap.' if robust else 'Not cleared by all review checks.'
         if np.isfinite(record['Combined test edge %']):
-            record['Review detail']+=f" Combined minutes + role test: {record['Combined test projection']:.2f} {row.Stat}, {record['Combined test edge %']:+.1f}% {side} edge."
+            record['Review detail']+=f" Combined minutes + role test: {record['Combined test projection']:.2f} {row.Stat}, {record['Combined test edge %']:+.1f}% {side} projection gap."
         record['Review flags']=' · '.join(record[k] for k in FLAG_COLUMNS if record[k] in ('MIN','ROLE','Q')) or ('✓' if robust else 'Review')
         if any(record[k]=='Unchecked' for k in FLAG_COLUMNS):record['Review flags']+=' · ?'
         record['Review version']=CONFIG['version'];record['Review captured UTC']=now.isoformat()

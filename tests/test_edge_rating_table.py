@@ -9,6 +9,33 @@ from matchup_projections import matchup_effects
 
 
 class EdgeRatingDetailsTests(unittest.TestCase):
+    def test_gap_label_and_negative_ev_do_not_change_order_values_or_saved_terms(self):
+        base = dict(PLAYER_ID=1, Player='Anthony Davis', Team='DAL', Opponent='MEM',
+                    Stat='BLK', Play='Over', Projected=1.53,
+                    **{'Book line':1.5, 'Over odds':138., 'Under odds':-170.,
+                       'Signed edge %':6.93, 'Edge %':6.93, 'Robust play':True,
+                       'Exp. P(over)':.404, 'Exp. P(under)':.596, 'Exp. P(push)':0.})
+        rows = pd.DataFrame([base, dict(base, PLAYER_ID=2, Player='Higher gap',
+            **{'Edge %':12., 'Signed edge %':12., 'Exp. P(over)':.6, 'Exp. P(under)':.4})])
+        original = rows.copy(deep=True)
+        columns = ['Rank','Player','Stat','Play','Edge %','Projected','Review flags']
+        rows['Review flags'] = ''
+        event = dict(id='demo', Away='DAL', Home='MEM')
+        day = date(2026,12,10)
+        payload = table_payload(rows, columns, pd.DataFrame([dict(PLAYER_ID=1),dict(PLAYER_ID=2)]),
+                                {}, 'DAL', event, 'FanDuel', day)
+        self.assertEqual(payload['headers'][4], 'Projection gap')
+        self.assertEqual(payload['columns'][4], 'Edge %')  # Stable internal schema.
+        self.assertEqual([r['playerId'] for r in payload['rows']], [2,1])
+        self.assertEqual(payload['rows'][0]['reviewBadges'], [])
+        flagged = payload['rows'][1]
+        self.assertEqual(flagged['reviewBadges'][0]['label'], 'Negative EV')
+        self.assertIn('-3.85%', flagged['reviewBadges'][0]['detail'])
+        self.assertEqual(flagged['values'][4:6], [6.93,1.53])
+        self.assertEqual(flagged['pick'], edge_pick(rows.iloc[0], event, 'FanDuel', day))
+        self.assertEqual(flagged['reversePick'], edge_pick(rows.iloc[0], event, 'FanDuel', day, reverse=True))
+        pd.testing.assert_frame_equal(rows[original.columns], original)
+
     def test_player_groups_use_best_qualifying_edge_and_preserve_prop_terms(self):
         edges = pd.DataFrame([
             dict(PLAYER_ID=1, Player='Cameron Boozer', Stat='AST', **{'Edge %': 21.07}),

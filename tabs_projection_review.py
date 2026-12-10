@@ -9,8 +9,8 @@ from sportsbook_lines import PLAY_THRESHOLD_PCT, american_probability, signed_ed
 
 TABS_STATS = ('PTS', 'REB', 'AST', '3PM', 'STL', 'BLK', 'TOV')
 TECHNICAL = (f'Compares TabsNBA’s unedited projection with the same price-adjusted market '
-             f'projection used by Edge %. Paired Over/Under prices remove the book margin; '
-             f'Over-only quotes retain it. Edge = (Tabs / market projection − 1) × 100, '
+             f'projection used by Projection gap. Paired Over/Under prices remove the book margin; '
+             f'Over-only quotes retain it. Projection gap = (Tabs / market projection − 1) × 100, '
              f'reversed for Unders and rounded to two decimals. More than {PLAY_THRESHOLD_PCT:g}% '
              f'in our direction agrees; less than −{PLAY_THRESHOLD_PCT:g}% disagrees; the rest is neutral. '
              'This is a projection gap, not Tabs win probability or expected return. '
@@ -76,7 +76,7 @@ def tabs_projection_check(row, references, game, as_of):
     detail += f'\nTabs projects {value:.2f} {stat}; price-adjusted market: {implied:.2f}.'
     verdict = ('Agrees' if status == 'Agrees' else 'Disagrees' if status == 'OPPOSES'
                else f'Neutral — within ±{PLAY_THRESHOLD_PCT:g}%')
-    detail += f'\nTabs edge: {edge:+.2f}% for this {side}. {verdict}.'
+    detail += f'\nTabs projection gap: {edge:+.2f}% for this {side}. {verdict}.'
     stamp = pd.Timestamp(reference.source_updated_at).tz_convert('America/Denver')
     technical = (f'Tabs minutes: {reference.minutes:g}. Scenario: {reference.scenario}. '
                  f'Updated {stamp:%m/%d, %I:%M %p %Z}.\n' +
@@ -105,7 +105,7 @@ def add_tabs_projection_review(edges, references, game, as_of):
             notes = {
                 'Agrees': 'Tabs agrees with this pick; all robustness checks passed.',
                 'OPPOSES': f'Minutes, role and injury checks passed, but Tabs favors the opposite side by more than {PLAY_THRESHOLD_PCT:g}% after accounting for the prices.',
-                'Neutral': f'Minutes, role and injury checks passed, but Tabs does not clear the {PLAY_THRESHOLD_PCT:g}% price-adjusted edge cutoff.',
+                'Neutral': f'Minutes, role and injury checks passed, but Tabs does not clear the {PLAY_THRESHOLD_PCT:g}% price-adjusted projection gap cutoff.',
                 'Unavailable': 'Minutes, role and injury checks passed; a fresh Tabs stat comparison is still needed.',
             }
             out.loc[passed, 'Review detail'] = out.loc[passed, 'Tabs projection flag'].map(notes)
@@ -116,4 +116,4 @@ def tabs_projection_coverage(edges):
     available = edges.get('Tabs projection flag', pd.Series('Unavailable', index=edges.index)).isin(['OPPOSES', 'Agrees', 'Neutral'])
     if not available.any():
         return 'Tabs stat comparison pending — connect a current Tabs projection with the updated connector. No disagreements are inferred from missing data.'
-    return f'Tabs stat comparison: {int(available.sum())} of {len(edges)} plays checked. Green: more than {PLAY_THRESHOLD_PCT:g}% edge for this pick; yellow: more than {PLAY_THRESHOLD_PCT:g}% against; gray: within ±{PLAY_THRESHOLD_PCT:g}%. All use the quoted prices.'
+    return f'Tabs stat comparison: {int(available.sum())} of {len(edges)} plays checked. Green: more than {PLAY_THRESHOLD_PCT:g}% projection gap for this pick; yellow: more than {PLAY_THRESHOLD_PCT:g}% against; gray: within ±{PLAY_THRESHOLD_PCT:g}%. All use the quoted prices.'

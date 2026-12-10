@@ -304,7 +304,7 @@ def render_probability_tracking(ui, observations, logs, page):
         elif saved['status'] == 'loading':
             ui.caption('Opening this browser’s prediction history…')
         else:
-            ui.caption(f"{len(saved['records'])} snapshots saved in this browser. Loading a verified pregame prop comparison records it automatically, including lines below the 5% edge threshold. "
+            ui.caption(f"{len(saved['records'])} snapshots saved in this browser. Loading a verified pregame prop comparison records it automatically, including lines below the 5% projection gap threshold. "
                        'This covers loaded game comparisons, not every NBA game. Clearing site data removes it; download a backup.')
             if saved.get('invalid_records'):
                 ui.warning(f"{saved['invalid_records']} saved records failed validation and were excluded. Download a backup of the valid history.")

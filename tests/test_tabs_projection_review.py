@@ -178,7 +178,7 @@ class TabsProjectionTests(unittest.TestCase):
                 self.assertEqual(result.loc[idx,col],rows.loc[idx,col])
         self.assertEqual(result.loc[9,'Review flags'],'Review')
         self.assertIn('Tabs favors the opposite side',result.loc[9,'Review detail'])
-        self.assertIn('price-adjusted edge cutoff',result.loc[1,'Review detail'])
+        self.assertIn('price-adjusted projection gap cutoff',result.loc[1,'Review detail'])
         self.assertIn('still needed',result.loc[6,'Review detail'])
 
     def test_stat_refresh_rechecks_robust_eligibility_without_changing_cached_review(self):

@@ -67,12 +67,12 @@ class ReboundReviewTests(unittest.TestCase):
         popup=role_popup(row)
         self.assertIn('down 100.0% per minute',popup['detail'])
         self.assertIn('0.0 rebounds',popup['detail'])
-        self.assertIn('-100.0% Over edge no longer clears',popup['detail'])
+        self.assertIn('-100.0% Over projection gap no longer clears',popup['detail'])
         self.assertIn('5 recent vs 5 preceding',popup['technical'])
         self.assertNotIn('Passing-opportunity',popup['technical'])
         under=role_popup(self.review(recent=12.,side='Under',implied=15.))
         self.assertIn('up 20.0% per minute',under['detail'])
-        self.assertIn('20.0% Under edge still clears',under['detail'])
+        self.assertIn('20.0% Under projection gap still clears',under['detail'])
 
     def test_rebounds_can_pass_robust_filter_when_all_checks_pass(self):
         value=float(self.team.REB.iloc[0])
