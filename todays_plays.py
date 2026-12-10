@@ -319,7 +319,6 @@ def show_jae_reply():
     st.rerun(scope='todays_plays')
 
 
-@st.fragment(run_every='2s')
 def poll_jae_action():
     collect_jae_action(st.session_state)
     reply = st.session_state.get('todays_plays_list_jae_reply') or {}
@@ -373,7 +372,8 @@ def render_shortlist(ui):
         today=datetime.now(ZoneInfo('America/Denver')).date().isoformat(), price_review_cents=PRICE_REVIEW_CENTS,
         jae=st.session_state.get(key+'_jae_reply'), result=st.session_state.get(key+'_result'), workbook=st.session_state.pop(key+'_workbook', None)),
         on_action_change=on_action, on_excel_change=on_excel, on_jae_change=on_jae)
-    poll_jae_action()
+    # Poll only while a request is outstanding; idle pages need no two-second timer.
+    st.fragment(poll_jae_action, run_every='2s' if st.session_state.get('jae_action_job') else None)()
 
 
 def render_partner_review(ui, token):
