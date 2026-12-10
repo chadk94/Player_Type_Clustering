@@ -1617,11 +1617,12 @@ def render_live_dashboard(ui, roster):
     def render_robust_slate(games, book_name, api_key, day, direction, stats, search, show_recent):
         """Review every verified upcoming event; keep per-event quotes and save IDs."""
         reviews, projections_by_game, observations, coverage = [], [], [], []
+        saved_prop_games, saved_total_games = 0, 0
         progress = ui.progress(0., text='Checking the full slate…')
         for index, game in enumerate(games):
             label = f"{game['Away']} @ {game['Home']}"
             progress.progress(index / len(games), text=f'Checking {label} · {index + 1} of {len(games)} games')
-            row = {'Game': label, 'Lines': '', 'Eligible plays': 0, 'More robust': 0,
+            row = {'Game': label, 'Lines': '', 'Spread/total': '', 'Eligible plays': 0, 'More robust': 0,
                    'Minutes unchecked': 0, 'Role unchecked': 0, 'Injury unchecked': 0, 'Status': 'Checked'}
             blocked = blocked_matchup_message(approved_bundle, game['Away'], game['Home'], game['GameTimeUTC'])
             if blocked:
@@ -1632,12 +1633,14 @@ def render_live_dashboard(ui, roster):
                 base, combined = game_frames(game['Away'], game['Home'], game['GameTimeUTC'])
                 payload = sportsbook_props(game['id'], BOOKS[book_name], api_key)
                 row['Lines'] = source_notice(payload)
-                render_source(ui, payload, label + ' · ' + book_name)
+                saved_prop_games += int(uses_saved_lines(payload))
                 if not combined.empty:
                     event = {**game, 'commence_time': game['GameTimeUTC'].isoformat()}
                     combined = team_projection_preview(ProjectionNotes(), combined, event, BOOKS[book_name], api_key, team_rates)
+                if not combined.empty and 'Game lines source' in combined:
+                    row['Spread/total'] = combined['Game lines source'].iloc[0]
                 if 'Saved game lines' in combined and combined['Saved game lines'].any():
-                    ui.warning(label + ' · Game spread/total · ' + combined['Game lines source'].iloc[0])
+                    saved_total_games += 1
                 edges, captured = edge_snapshot(combined, payload, game, BOOKS[book_name], datetime.now(timezone.utc))
                 # Count all qualifying categories/directions, independent of display filters.
                 edges, _ = filter_game_edges(edges, True, 'Both', EDGE_STATS, '')
@@ -1669,7 +1672,9 @@ def render_live_dashboard(ui, roster):
         eligible = sum(row['Eligible plays'] for row in coverage)
         unavailable = [row['Game'] for row in coverage if row['Status'] != 'Checked']
         ui.success(f'{total} more robust plays across {len(games)} upcoming games · {eligible} eligible plays checked')
-        ui.caption('Full-slate count before player, stat and direction filters. Saved-price comparisons are labeled by game and are not confirmed live offers; missing inputs never count as passes.')
+        ui.caption('Full-slate count before player, stat and direction filters. Missing inputs never count as passes.')
+        if saved_prop_games or saved_total_games:
+            ui.caption(f'Saved prices in use: props in {saved_prop_games} games · spread/total in {saved_total_games} games. Current availability is unconfirmed. Per-game timestamps are in Slate coverage and review details below.')
         if unavailable:
             ui.warning('No verified qualifying results from: ' + ', '.join(unavailable) + '. See slate coverage below; these games are not assumed to have passed.')
         if not review.empty:
