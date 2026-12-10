@@ -76,6 +76,20 @@ class DashboardFragmentTests(unittest.TestCase):
         # Browser navigation is exercised separately; keep real widget state.
         self.mock('render_player_navigation')
         self.mock('send_player_navigation')
+        # Exercise every page's existing fragment contract below. The production
+        # lazy router has separate tests for tab changes/state/navigation.
+        if getattr(self, 'eager_pages', True):
+            from projection_tabs import LABELS
+            def render_all(ui, roster, pages, background_edges=None):
+                dashboard.apply_pending_navigation(dashboard.st.session_state, roster)
+                for tab, render in zip(ui.tabs(LABELS), pages):
+                    with tab:
+                        render()
+            self.mock('render_projection_pages', side_effect=render_all)
+        else:
+            navigation = patch('projection_tabs.render_player_navigation')
+            navigation.start()
+            self.addCleanup(navigation.stop)
         self.probability_tracking = self.mock('render_probability_tracking')
         self.schedule = self.mock('today_schedule', return_value=pd.DataFrame())
         self.schedule_memory = ScheduleMemory()

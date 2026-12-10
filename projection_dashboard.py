@@ -50,6 +50,7 @@ from tabs_minutes_status import render_tabs_minutes_status
 from tabs_projection_review import add_tabs_projection_review, tabs_projection_coverage
 from minutes_blend import minutes_plan
 from todays_plays import render_shortlist
+from projection_tabs import render_projection_pages
 from projection_presentation import over_line_label, player_matchup_rating
 from recent_role import recent_role_comparison, add_recent_columns, DISPLAY_COLUMNS as RECENT_COLUMNS, CAPTION as RECENT_CAPTION
 from points_probability import (game_quote_probabilities, PROBABILITY_COLUMNS)
@@ -980,19 +981,17 @@ def render_live_dashboard(ui, roster):
     ui.title(f'🏀 Player Stat Projections ({SEASON})')
     ui.caption(f'Your workbook minutes for each team’s first {OPENING_GAMES} games; season-average minutes from game {OPENING_GAMES + 1}. Counts include completed regular-season team games, not player appearances. Imported approved minutes take priority for matching games.')
     details_panel = ui.container()
-    labels = ['Player vs Opponent', "🔥 Today's Best Matchups", '💰 Top Sportsbook Edges',
-              "Today's Plays", '🏀 Team Projections', 'Archetypes']
-    initial_tab = {'plays': "Today's Plays", 'edges': '💰 Top Sportsbook Edges'}.get(st.query_params.get('view'))
-    projection_tab, best_tab, edges_tab, plays_tab, team_tab, archetype_tab = ui.tabs(labels, default=initial_tab)
-    with plays_tab:
-        render_shortlist(ui)
-    with archetype_tab:
-        render_archetypes_page(ui, roster)
+    pages_panel = ui.container()
     with details_panel:
         approved_bundle = render_import(ui, roster, SEASON)
         linked = st.session_state.get('nba_minutes_link', {})
         if linked.get('pending') and not linked.get('bundle'):
-            ui.info('Loading your approved minutes. Projections will appear when the first sync is verified.')
+            def waiting_for_minutes():
+                ui.info('Loading your approved minutes. Projections will appear when the first sync is verified.')
+            with pages_panel:
+                render_projection_pages(ui, roster, [waiting_for_minutes, waiting_for_minutes,
+                    waiting_for_minutes, lambda: render_shortlist(ui), waiting_for_minutes,
+                    lambda: render_archetypes_page(ui, roster)])
             return
         roster = roster_for_approved_games(source_roster, SEASON, today, approved_bundle).copy()
         roster['PROJECTED_MIN'] = roster.PROJECTED_MIN.map(round_projected_minutes)
@@ -1045,7 +1044,11 @@ def render_live_dashboard(ui, roster):
                 players = pd.DataFrame()
                 with ui.expander('Data refresh details'):
                     ui.write(f'{type(exc).__name__}: {exc}')
-        history, archetype_priors = historical_baselines(roster, history_version())
+        # Historical rates and opponent profiles depend on identities/roles, not
+        # today's minute edits or roster-source status strings.
+        role_roster = roster[[c for c in ('PLAYER_ID', 'PLAYER_NAME', 'WorkbookPlayerName',
+            'OffCluster', 'DefCluster', 'OffArchetype', 'DefArchetype') if c in roster]].copy()
+        history, archetype_priors = historical_baselines(role_roster, history_version())
         fallback = None
         stored_fallback = ROOT / 'data' / 'rotowire_fallback.csv'
         if stored_fallback.exists():
@@ -1067,7 +1070,7 @@ def render_live_dashboard(ui, roster):
             elif fallback is None:
                 ui.caption('No RotoWire export has been loaded yet. Players without individual profiles can use a flagged archetype-average estimate when both assigned roles have enough historical coverage.')
         role_policy_version = hashlib.sha256(b''.join((ROOT / p).read_bytes() for p in ['archetype_reviews.csv','archetype_reference_reviews.csv','archetype_rotation_reviews.csv','archetype_league_reviews.csv','archetype_overrides.json','archetype_model.py','matchup_projections.py','matchup_data.py'])).hexdigest()
-        prior_effects = prior_matchup_effects(roster, role_policy_version)
+        prior_effects = prior_matchup_effects(role_roster, role_policy_version)
         current_effects = {}
         logs = pd.DataFrame()
         if not teams.empty and teams.GAMES_PLAYED.gt(0).any():
@@ -1075,13 +1078,13 @@ def render_live_dashboard(ui, roster):
                 try:
                     logs, details = current_matchup_logs(int(SEASON[:4])+1, tuple(sorted(zip(teams.ESPN_TEAM_ID.astype(str), teams.GAMES_PLAYED))))
                     if not logs.empty:
-                        current_effects = current_matchup_effects(logs, roster, role_policy_version)
+                        current_effects = current_matchup_effects(logs, role_roster, role_policy_version)
                     if details['errors']:
                         ui.warning('Some current-season matchup games could not be loaded. Sample counts may be incomplete.')
                 except (requests.RequestException, ValueError, KeyError, TypeError) as exc:
                     ui.warning(f'Current-season matchup data unavailable: {exc}')
         try:
-            block_samples = block_baselines(roster, (ROOT / 'data/block_history_2025_26.csv').stat().st_mtime_ns, role_policy_version, SEASON)
+            block_samples = block_baselines(role_roster, (ROOT / 'data/block_history_2025_26.csv').stat().st_mtime_ns, role_policy_version, SEASON)
         except (ValueError, KeyError, TypeError, OSError) as exc:
             block_samples = {}
             ui.warning(f'Blocks history could not be verified; retaining existing block baselines. {exc}')
@@ -1098,13 +1101,16 @@ def render_live_dashboard(ui, roster):
             with ui.expander('Players needing projection data'):
                 ui.dataframe(gaps, hide_index=True, width='stretch')
         game_projection_cache = {}
+        @lru_cache(maxsize=16)
+        def game_roster_on(day):
+            return roster_for_approved_games(source_roster, SEASON, day, approved_bundle)
         @lru_cache(maxsize=64)
         def own_projections_for_game(team, opponent, start):
             blocked = blocked_matchup_message(approved_bundle, team, opponent, start)
             if blocked:
                 raise ValueError(blocked)
             day = pd.Timestamp(start).tz_convert('America/New_York').date()
-            game_roster = roster_for_approved_games(source_roster, SEASON, day, approved_bundle)
+            game_roster = game_roster_on(day)
             minutes = for_matchup(approved_bundle, game_roster, team, opponent, start)
             current_teams = roster.set_index('PLAYER_ID').TEAM_ID
             moved = game_roster.loc[game_roster.TEAM_ID.ne(game_roster.PLAYER_ID.map(current_teams)), ['PLAYER_ID', 'TEAM_ID']]
@@ -1139,7 +1145,7 @@ def render_live_dashboard(ui, roster):
                 frame = own
                 if minutes:
                     day = pd.Timestamp(start).tz_convert('America/New_York').date()
-                    game_roster = roster_for_approved_games(source_roster, SEASON, day, approved_bundle)
+                    game_roster = game_roster_on(day)
                     changed = build_projections(game_roster[game_roster.PLAYER_ID.isin(minutes)], history, teams, players,
                         opening_games=OPENING_GAMES, fallback=fallback, approved_minutes=minutes,
                         archetype_priors=archetype_priors, assist_samples=assist_samples, steal_samples=steal_samples, block_samples=block_samples)
@@ -1156,8 +1162,7 @@ def render_live_dashboard(ui, roster):
             key = (away, home, str(start), mode, hashlib.sha256(pd.util.hash_pandas_object(base).to_numpy().tobytes()).digest())
             if key not in matchup_frame_cache:
                 opponents = base.Team.map({away: home, home: away})
-                game_roster = roster_for_approved_games(source_roster, SEASON,
-                    pd.Timestamp(start).tz_convert('America/New_York').date(), approved_bundle)
+                game_roster = game_roster_on(pd.Timestamp(start).tz_convert('America/New_York').date())
                 before = apply_matchup(base.assign(Opponent=opponents), game_roster, teams, prior_effects, current_effects)
                 if len(matchup_frame_cache) >= 96:
                     del matchup_frame_cache[next(iter(matchup_frame_cache))]
@@ -1214,11 +1219,10 @@ def render_live_dashboard(ui, roster):
             ui.caption('Allowed rates means assisted baskets, three-point attempt share and offensive-rebound share allowed. Each team uses its own completed regular-season game count. Incomplete current box scores retain last-season team rates, even after game 20; no missing games are invented. All projection pages share this snapshot; Refresh live data updates it.')
     # Each tab owns its reruns. Player/slider changes reuse this shared snapshot
     # and cannot trigger league-wide ESPN refreshes or hidden-tab calculations.
-    # Imports and Refresh live data rerun the parent and rebuild every tab.
+    # Imports refresh the shared snapshot; only the selected page renders.
     ui.caption('Most player baselines reach 100% this season after 20 appearances. Blocks retain at least 500 minutes of history, smoothed toward defensive role, including a role prior for rookies. Career three-point accuracy keeps at least 50% career weight.')
     @st.fragment(run_every='1h')
     def render_player_page():
-        render_player_navigation()
         apply_pending_navigation(st.session_state, roster)
         team_col, player_col, opponent_col = ui.columns(3)
         with team_col:
@@ -1474,8 +1478,6 @@ def render_live_dashboard(ui, roster):
                 team, opponent, scheduled_start, book_key, ui=ui)
             render_minutes_preview()
 
-    with projection_tab:
-        render_player_page()
 
     @st.fragment(run_every='1h')
     def render_best_matchups_page():
@@ -1535,8 +1537,6 @@ def render_live_dashboard(ui, roster):
                 matchups['Team rate status'] = matchups['Team rate status'].fillna('No verified game total')
             matchups = matchups[matchups['Projected minutes'].gt(0)]
             render_matchup_rankings(ui, matchups)
-    with best_tab:
-        render_best_matchups_page()
 
     # One session-local set per league snapshot. Check quote freshness at every
     # interaction before reusing calculated probabilities, minute cushions or EV.
@@ -1546,6 +1546,15 @@ def render_live_dashboard(ui, roster):
     # across game switches; new minutes, quotes, passing or injury inputs miss.
     log_deadlines = tuple(pd.to_datetime(logs.GAME_DATE, utc=True, errors='coerce').dropna().astype('int64').unique()) if not logs.empty else ()
     head_to_head = None
+    def edge_alerts(game=None, games=None):
+        if games is not None:
+            st.session_state['edges_alert_context'] = (game, games)
+        else:
+            fallback = [{**g, 'id': f"{g['Away']}@{g['Home']}:{g['GameTimeUTC']}"}
+                        for g in tabs_games] if tabs_day == today else []
+            game, games = st.session_state.get('edges_alert_context', (None, fallback))
+        render_edge_injuries(ui, game, games, roster, projections, approved_bundle)
+
     def reviewed_game(edges, combined, game, base, book, api_key):
         refs, info, stamp, passing = edge_review_inputs(game, roster, base, approved_bundle, logs, matched_players)
         cases = source_minutes_cases(game, book, api_key)
@@ -1753,7 +1762,7 @@ def render_live_dashboard(ui, roster):
             if not games:
                 ui.info('No upcoming regular-season games with a verified sportsbook event were found for this date. Choose another date. Lines are never substituted from a different game.')
             elif review_view == 'More robust plays':
-                render_edge_injuries(ui, None, games, roster, projections, approved_bundle)
+                edge_alerts(None, games)
                 probability_observations = render_robust_slate(games, edge_book_name, edge_key, edge_date,
                     edge_direction, selected_stats, player_search, show_recent)
             else:
@@ -1762,7 +1771,7 @@ def render_live_dashboard(ui, roster):
                 if st.session_state.get('edges_game') not in by_id:
                     st.session_state['edges_game'] = games[0]['id']
                 game_id = ui.pills('Choose a game',list(by_id),format_func=lambda value:labels[value],selection_mode='single',key='edges_game')
-                render_edge_injuries(ui, by_id.get(game_id), games, roster, projections, approved_bundle)
+                edge_alerts(by_id.get(game_id), games)
                 if game_id is None:
                     ui.info('Select a game to see its top edges.')
                 else:
@@ -1844,12 +1853,15 @@ def render_live_dashboard(ui, roster):
         except (requests.RequestException,ValueError,KeyError,TypeError):
             ui.warning('Game edge rankings are temporarily unavailable. Refresh live data to retry.')
         render_probability_tracking(ui, probability_observations, logs, 'edges')
-    with edges_tab:
-        render_edges_page()
 
     @st.fragment(run_every='1h')
     def render_team_page():
         render_team_projections(ui, team_rates, game_frames, approved_bundle,
                                 {'rates': defensive_trial_rates, 'logs': logs})
-    with team_tab:
-        render_team_page()
+
+    with pages_panel:
+        render_projection_pages(ui, roster, [
+            render_player_page, render_best_matchups_page, render_edges_page,
+            lambda: render_shortlist(ui), render_team_page,
+            lambda: render_archetypes_page(ui, roster),
+        ], background_edges=edge_alerts)

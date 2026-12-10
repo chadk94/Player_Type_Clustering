@@ -35,12 +35,17 @@ def recent_peer_games(logs):
         prior_count = available.astype(int).groupby(groups).cumsum() - available.astype(int)
         frame['usual_' + stat] = (totals / prior_minutes * frame.MIN).where(prior_count.ge(3))
     rows = []
-    for _, row in frame.iterrows():
-        raw_date = str(row.GAME_DATE)
-        day = row._date if len(raw_date) == 10 else row._date.tz_convert('America/New_York')
-        rows.append(dict(player=str(row.PLAYER_NAME), key=name_key(row.PLAYER_NAME),
-                         date=day.strftime('%b %d'), timestamp=row._date.isoformat(),
-                         game=str(row.GAME_ID), minutes=float(row.MIN),
+    names = {name: name_key(name) for name in frame.PLAYER_NAME.unique()}
+    dates = {}
+    for row in frame.to_dict('records'):
+        raw_date = str(row['GAME_DATE'])
+        if raw_date not in dates:
+            day = row['_date'] if len(raw_date) == 10 else row['_date'].tz_convert('America/New_York')
+            dates[raw_date] = day.strftime('%b %d'), row['_date'].isoformat()
+        label, timestamp = dates[raw_date]
+        rows.append(dict(player=str(row['PLAYER_NAME']), key=names[row['PLAYER_NAME']],
+                         date=label, timestamp=timestamp,
+                         game=str(row['GAME_ID']), minutes=float(row['MIN']),
                          stats={s: float(row[s]) if pd.notna(row[s]) else None for s in EVIDENCE_STATS},
                          usual={s: float(row['usual_' + s]) if pd.notna(row['usual_' + s]) else None
                                 for s in EVIDENCE_STATS}))

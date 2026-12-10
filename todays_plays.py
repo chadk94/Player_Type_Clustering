@@ -1,5 +1,7 @@
 """Personal prop shortlists and opt-in, comment-only partner reviews."""
 from contextlib import closing
+from concurrent.futures import ThreadPoolExecutor
+from copy import deepcopy
 from base64 import b64encode
 from datetime import date, datetime, timezone
 from functools import lru_cache
@@ -240,8 +242,94 @@ def shortlist_component(runtime, js, css):
                                       js=js, css=css)
 
 
-@st.fragment
+# Only submitted user actions use this bounded pool. Jobs and replies remain in
+# the originating session; no connection, picks or results enter a global cache.
+_JAE_EXECUTOR = ThreadPoolExecutor(max_workers=4, thread_name_prefix='jae-card')
+
+
+def process_jae_action(action):
+    reply = {'nonce': action.get('nonce'), 'day': action.get('day')}
+    try:
+        day = valid_day(action['day'])
+        connection = action.get('connection', '')
+        if action.get('type') == 'connect':
+            sheet_request(connection, 'check', day)
+            reply['connected'] = True
+            reply['message'] = 'Google Sheet connected.'
+        elif action.get('type') == 'send':
+            picks = clean_picks(day, action['picks'])
+            reply['message'], reply['skipped'], reply['synced'], reply['alt_synced'] = send_card(day, picks, connection)
+        elif action.get('type') == 'alternates':
+            picks = clean_picks(day, action['picks'])
+            reply['alt_options'], reply['skipped'] = preview_alternates(picks)
+            reply['message'] = 'Alternate prices loaded. Prices are checked again when you send.'
+        else:
+            raise ValueError('Unknown Jae card action.')
+    except QuoteReviewRequired as exc:
+        reply['error'] = str(exc)
+        reply['quote_changes'] = exc.changes
+        reply['skipped'] = exc.skipped
+    except (KeyError, TypeError, ValueError) as exc:
+        reply['error'] = str(exc) if isinstance(exc, ValueError) else 'Unable to confirm delivery. Retry to check the sheet.'
+    except Exception:
+        # Always release the browser's busy state without exposing secrets or URLs.
+        reply['error'] = 'Delivery could not be confirmed. Retry to check the sheet for existing plays. Your selections remain saved.'
+    return reply
+
+
+def start_jae_action(state, action, executor=None):
+    if not isinstance(action, dict) or not action.get('nonce'):
+        return False
+    collect_jae_action(state)
+    pending = state.get('jae_action_job')
+    if pending:
+        if pending[0] != action['nonce']:
+            state['todays_plays_list_jae_reply'] = dict(nonce=action['nonce'], day=action.get('day'),
+                error='Your previous request is still finishing. Wait a moment, then retry; existing plays will not be duplicated.')
+        return False
+    if (state.get('todays_plays_list_jae_reply') or {}).get('nonce') == action['nonce']:
+        return False
+    future = (executor or _JAE_EXECUTOR).submit(process_jae_action, deepcopy(action))
+    state['jae_action_job'] = (action['nonce'], future)
+    return True
+
+
+def collect_jae_action(state):
+    pending = state.get('jae_action_job')
+    if not pending or not pending[1].done():
+        return False
+    state['todays_plays_list_jae_reply'] = pending[1].result()
+    del state['jae_action_job']
+    return True
+
+
+@st.cache_resource(show_spinner=False)
+def jae_ready_component():
+    return st.components.v2.component('jae_delivery_ready_v1', js='''
+export default function({data, parentElement, setStateValue}) {
+    if (data.nonce && parentElement.delivered !== data.nonce) {
+        parentElement.delivered = data.nonce;
+        setStateValue('ready', data.nonce);
+    }
+}''')
+
+
+def show_jae_reply():
+    # Named fragment reruns are allowed from callbacks, not timer bodies.
+    st.rerun(scope='todays_plays')
+
+
+@st.fragment(run_every='2s')
+def poll_jae_action():
+    collect_jae_action(st.session_state)
+    reply = st.session_state.get('todays_plays_list_jae_reply') or {}
+    jae_ready_component()(data={'nonce': reply.get('nonce')}, key='jae_delivery_ready',
+                          height=0, on_ready_change=show_jae_reply)
+
+
+@st.fragment(key='todays_plays')
 def render_shortlist(ui):
+    collect_jae_action(st.session_state)
     ui.subheader("Today's Plays")
     key = 'todays_plays_list'
     def on_excel():
@@ -258,33 +346,7 @@ def render_shortlist(ui):
 
     def on_jae():
         action = st.session_state.get(key, {}).get('jae') or {}
-        reply = {'nonce': action.get('nonce'), 'day': action.get('day')}
-        try:
-            day = valid_day(action['day'])
-            connection = action.get('connection', '')
-            if action.get('type') == 'connect':
-                sheet_request(connection, 'check', day)
-                reply['connected'] = True
-                reply['message'] = 'Google Sheet connected.'
-            elif action.get('type') == 'send':
-                picks = clean_picks(day, action['picks'])
-                reply['message'], reply['skipped'], reply['synced'], reply['alt_synced'] = send_card(day, picks, connection)
-            elif action.get('type') == 'alternates':
-                picks = clean_picks(day, action['picks'])
-                reply['alt_options'], reply['skipped'] = preview_alternates(picks)
-                reply['message'] = 'Alternate prices loaded. Prices are checked again when you send.'
-            else:
-                raise ValueError('Unknown Jae card action.')
-        except QuoteReviewRequired as exc:
-            reply['error'] = str(exc)
-            reply['quote_changes'] = exc.changes
-            reply['skipped'] = exc.skipped
-        except (KeyError, TypeError, ValueError) as exc:
-            reply['error'] = str(exc) if isinstance(exc, ValueError) else 'Unable to confirm delivery. Retry to check the sheet.'
-        except Exception:
-            # Always release the browser's busy state without exposing secrets or URLs.
-            reply['error'] = 'Delivery could not be confirmed. Retry to check the sheet for existing plays. Your selections remain saved.'
-        st.session_state[key+'_jae_reply'] = reply
+        start_jae_action(st.session_state, action)
 
     def on_action():
         action = st.session_state.get(key, {}).get('action') or {}
@@ -311,6 +373,7 @@ def render_shortlist(ui):
         today=datetime.now(ZoneInfo('America/Denver')).date().isoformat(), price_review_cents=PRICE_REVIEW_CENTS,
         jae=st.session_state.get(key+'_jae_reply'), result=st.session_state.get(key+'_result'), workbook=st.session_state.pop(key+'_workbook', None)),
         on_action_change=on_action, on_excel_change=on_excel, on_jae_change=on_jae)
+    poll_jae_action()
 
 
 def render_partner_review(ui, token):

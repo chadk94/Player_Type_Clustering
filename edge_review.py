@@ -343,8 +343,11 @@ warnings are a screening rule, not a numerical in/out forecast.
     deadline=min(now,pd.Timestamp(game['GameTimeUTC']))
     team_frames={team:rows.reset_index(drop=True) for team,rows in final.groupby('Team')}
     evidence={}
+    ids = {str(matches[int(pid)].ESPN_PLAYER_ID) for pid in out.PLAYER_ID
+           if int(pid) in matches}
+    role_logs = logs.loc[logs.ESPN_PLAYER_ID.astype(str).isin(ids)] if not logs.empty else logs
     for _,p in final.loc[final['Projected minutes'].gt(0) & final.PLAYER_ID.isin(out.PLAYER_ID)].iterrows():
-        evidence[int(p.PLAYER_ID)]=role_evidence(p,matches.get(int(p.PLAYER_ID)),logs,deadline,passing)
+        evidence[int(p.PLAYER_ID)]=role_evidence(p,matches.get(int(p.PLAYER_ID)),role_logs,deadline,passing)
     stale=True
     if injury_stamp is not None:
         stamp=pd.Timestamp(injury_stamp)
