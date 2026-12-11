@@ -276,17 +276,18 @@ def signed_edge_pct(projected, implied):
     return np.round((projected / implied - 1) * 100, 2)
 
 
-def compare_with_book(preview, quotes):
+def compare_with_book(preview, quotes, *, apply_play_rules=True):
     comparison=preview.merge(quotes,on='Stat',how='left',validate='one_to_one')
     implied=comparison['Book implied total']
     valid=implied.gt(0) & np.isfinite(implied) & np.isfinite(comparison.Projected)
-    if 'Quote basis' in comparison:
+    if apply_play_rules and 'Quote basis' in comparison:
         over_only = comparison['Quote basis'].isin(OVER_ONLY_QUOTE_BASES)
         valid &= ~over_only | comparison.Projected.ge(implied)
     # An Under uses the selected book's Under price, even when the table
     # displays the Over price beside the line. Keep the projection and quote.
     stocks_under = comparison.Stat.isin(['STL', 'BLK']) & comparison.Projected.lt(implied)
-    valid &= ~stocks_under | (comparison.get('Under odds', np.nan) >= MIN_STEALS_BLOCKS_UNDER_ODDS)
+    if apply_play_rules:
+        valid &= ~stocks_under | (comparison.get('Under odds', np.nan) >= MIN_STEALS_BLOCKS_UNDER_ODDS)
     comparison['Signed edge %']=np.nan
     comparison.loc[valid,'Signed edge %']=signed_edge_pct(comparison.loc[valid,'Projected'], implied[valid])
     comparison['Edge %']=comparison['Signed edge %'].abs()
@@ -296,11 +297,13 @@ def compare_with_book(preview, quotes):
 
 
 def comparison_style(row):
-    edge=row['Edge %']
-    if pd.isna(edge) or abs(edge)<=5:
+    ev_based = 'EV %' in row
+    edge=row['EV %'] if ev_based else row['Edge %']
+    cutoff = 0 if ev_based else 5
+    if pd.isna(edge) or (edge if ev_based else abs(edge))<=cutoff:
         return ['' for _ in row.index]
-    # Continuous scale: pale at the 5% cutoff, saturated at 25% and beyond.
-    strength=float(np.clip((abs(edge)-5)/20,0,1))
+    # Continuous scale: pale at the cutoff, saturated 20 percentage points above it.
+    strength=float(np.clip((abs(edge)-cutoff)/20,0,1))
     is_over=row['Play']=='Over'
     pale=np.array([224,244,230] if is_over else [253,230,231])
     deep=np.array([25,135,65] if is_over else [194,40,56])
@@ -308,4 +311,4 @@ def comparison_style(row):
     background='#'+''.join(f'{value:02x}' for value in rgb)
     foreground='#ffffff' if strength>=0.65 else '#143c24' if is_over else '#701823'
     style=f'background-color: {background}; color: {foreground}'
-    return [style if column in ['Edge %','Play'] else '' for column in row.index]
+    return [style if column in [('EV %' if ev_based else 'Edge %'),'Play'] else '' for column in row.index]

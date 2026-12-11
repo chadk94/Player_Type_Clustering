@@ -374,7 +374,7 @@ warnings are a screening rule, not a numerical in/out forecast.
 
     entries=[]
     for _,row in out.iterrows():
-        side=row.Play if row.Play in ('Over','Under') else ('Over' if row.get('Signed edge %',0)>0 else 'Under')
+        side=row.get('EV side') or (row.Play if row.Play in ('Over','Under') else ('Over' if row.get('Signed edge %',0)>0 else 'Under'))
         pid=int(row.PLAYER_ID); team=team_frames[row.Team]
         stat=SCENARIO_STATS[row.Stat]
         record={key:'Unchecked' for key in FLAG_COLUMNS}

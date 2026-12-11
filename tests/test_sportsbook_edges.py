@@ -2,13 +2,13 @@ from datetime import datetime, timezone, timedelta
 import unittest
 import numpy as np
 import pandas as pd
-from sportsbook_edges import add_play_ev, game_edges, scheduled_book_games
+from sportsbook_edges import add_play_ev, game_edges, scheduled_book_games, filter_game_edges
 from sportsbook_lines import OddsFeedError, implied_total, game_quotes
 from import_minutes import TEAM_IDS
 
 
 class GameEdgeTests(unittest.TestCase):
-    def test_ev_uses_directional_price_unconditional_tails_and_returns_push_stakes(self):
+    def test_ev_selects_best_price_unconditional_tails_and_returns_push_stakes(self):
         quotes = pd.DataFrame([
             # Directional gap, Over price, Under price, P(over), P(under), P(push)
             (12, +150, -190, .40, .50, .10),
@@ -22,10 +22,66 @@ class GameEdgeTests(unittest.TestCase):
             (10, +150, -190, .90, .40, 0.),
         ], columns=['Signed edge %','Over odds','Under odds','Exp. P(over)','Exp. P(under)','Exp. P(push)'])
         ev = add_play_ev(quotes)
-        self.assertEqual(ev['EV side'].iloc[:4].tolist(), ['Over','Under','Under','Over'])
-        self.assertEqual(ev['EV odds'].iloc[:4].tolist(), [150,-125,125,-150])
-        np.testing.assert_allclose(ev['EV %'].iloc[:5], [10,13,0,-25,0], atol=1e-12)
-        self.assertTrue(ev['EV %'].iloc[5:].isna().all())
+        self.assertEqual(ev['EV side'].iloc[:4].tolist(), ['Over','Under','Under','Under'])
+        self.assertEqual(ev['EV odds'].iloc[:4].tolist(), [150,-125,125,110])
+        np.testing.assert_allclose(ev['EV %'].iloc[:5], [10,13,0,15.5,0], atol=1e-12)
+        self.assertAlmostEqual(ev['EV %'].iloc[5], 5.)  # Zero projection gap can still offer value.
+        self.assertTrue(ev['EV %'].iloc[[6,8]].isna().all())
+        self.assertAlmostEqual(ev['EV %'].iloc[7], -8.)  # Missing Under never invents a price.
+        self.assertEqual(ev.Play.tolist(), ['Over','Under','','Under','','Over','','',''])
+
+    def test_ev_qualification_ignores_gap_cutoff_and_sorts_by_return(self):
+        rows = pd.DataFrame([
+            dict(Player='Low gap', Stat='PTS', Play='', **{'Signed edge %':2., 'Edge %':2.,
+                'Over odds':120., 'Under odds':-140., 'Exp. P(over)':.5, 'Exp. P(under)':.5, 'Exp. P(push)':0.}),
+            dict(Player='Davis', Stat='BLK', Play='Over', **{'Signed edge %':6.93, 'Edge %':6.93,
+                'Over odds':138., 'Under odds':-170., 'Exp. P(over)':.404, 'Exp. P(under)':.596, 'Exp. P(push)':0.}),
+            dict(Player='Opposite side', Stat='PTS', Play='Over', **{'Signed edge %':12., 'Edge %':12.,
+                'Over odds':-150., 'Under odds':110., 'Exp. P(over)':.45, 'Exp. P(under)':.55, 'Exp. P(push)':0.}),
+        ])
+        original = rows.copy(deep=True)
+        scored = add_play_ev(rows)
+        shown, count = filter_game_edges(scored, True, 'Both', None, '')
+        self.assertEqual(count, 2)
+        self.assertEqual(shown.Player.tolist(), ['Opposite side','Low gap'])
+        self.assertEqual(shown.Play.tolist(), ['Under','Over'])
+        only_under, _ = filter_game_edges(scored, True, 'Under', None, '')
+        self.assertEqual(only_under.Player.tolist(), ['Opposite side'])
+        self.assertAlmostEqual(scored.loc[1, 'EV %'], -3.848)
+        pd.testing.assert_frame_equal(rows, original)
+        pd.testing.assert_frame_equal(scored[original.columns.drop('Play')], original.drop(columns='Play'))
+
+    def test_ev_respects_stock_under_price_limit_and_missing_probabilities(self):
+        rows = pd.DataFrame([dict(Stat='STL', **{'Signed edge %':-20., 'Over odds':150., 'Under odds':odds,
+            'Exp. P(over)':.25, 'Exp. P(under)':.75, 'Exp. P(push)':0.}) for odds in [-160., -161., float('nan')]])
+        scored = add_play_ev(rows)
+        self.assertEqual(scored.Play.tolist(), ['Under','',''])
+        missing = add_play_ev(rows.drop(columns='Exp. P(under)'))
+        self.assertTrue(missing['EV %'].isna().all())
+        self.assertTrue(missing.Play.eq('').all())
+
+    def test_ev_candidates_include_small_gaps_before_probability_qualification(self):
+        rows, _ = game_edges(self.players, self.payload, self.event, 'fanduel', now=self.now,
+                             plays_only=False, ev_candidates=True)
+        self.assertEqual(len(rows), 25)
+        self.assertTrue(rows['Edge %'].le(5).any())
+
+    def test_ev_candidates_do_not_drop_available_over_for_negative_mean_gap(self):
+        players = self.players.iloc[:1].assign(FG3M=1.)
+        quote = pd.DataFrame([{'Stat': '3PM', 'Book line': 1.5, 'Book implied total': 2.,
+            'Over odds': 200., 'Under odds': np.nan, 'Market status': 'Current',
+            'Quote basis': 'FanDuel alternate milestone — Over only', 'Updated UTC': self.now, 'Saved UTC': pd.NaT}])
+        from unittest.mock import patch
+        with patch('sportsbook_edges.player_quotes', return_value=quote):
+            rows, _ = game_edges(players, self.payload, self.event, 'fanduel', now=self.now,
+                                 plays_only=False, ev_candidates=True)
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows.iloc[0]['Signed edge %'], -50.)
+        rows = rows.assign(**{'Exp. P(over)': .4, 'Exp. P(under)': .6, 'Exp. P(push)': 0.})
+        selected = add_play_ev(rows).iloc[0]
+        self.assertEqual(selected.Play, 'Over')
+        self.assertAlmostEqual(selected['EV %'], 20.)
+        self.assertTrue(pd.isna(selected['Under odds']))
 
     def test_estimated_stat_profiles_stay_out_of_top_edges(self):
         self.players['Status'] = 'Temporary archetype-average profile'

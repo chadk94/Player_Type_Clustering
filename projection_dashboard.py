@@ -585,10 +585,10 @@ def reset_manual_minutes(flag_key, slider_key):
 @st.fragment
 def render_ranked_edges(ui, ranked, columns, roster, effects, game, book, day, projections, games=None):
     extra = ui.toggle('Show extra columns', value=False, key='edges_extra_columns',
-                      help='Show reference minutes, minutes cushion, implied totals, both odds and push probability. Players stay grouped by their best projection gap.')
-    secondary = {'Reference minutes', 'Minutes cushion', 'Book implied total', 'Over odds', 'Exp. P(push)'}
-    columns = [column for column in columns if column != 'EV %' and (extra or column not in secondary)]
-    ordered = ranked.sort_values('Edge %', ascending=False, na_position='last', kind='stable')
+                      help='Show projection gap, reference minutes, minutes cushion, implied totals, both odds and push probability. Players stay grouped by their best EV.')
+    secondary = {'Edge %', 'Reference minutes', 'Minutes cushion', 'Book implied total', 'Over odds', 'Exp. P(push)'}
+    columns = [column for column in columns if extra or column not in secondary]
+    ordered = ranked.sort_values('EV %', ascending=False, na_position='last', kind='stable')
     groups = ([('All games', ordered)] if games is not None else
               [(team, ordered.loc[ordered.Team.eq(team)]) for team in (game['Away'], game['Home'])])
 
@@ -606,7 +606,7 @@ def render_ranked_edges(ui, ranked, columns, roster, effects, game, book, day, p
         exports.append(rows.drop(columns='PLAYER_ID'))
         render_edge_table(rows, columns, roster, effects, group, game, book, day, projections, games)
     ui.caption('Experimental probabilities use each player’s final projection and the saved line, conditional on playing. '
-               'Players are ranked by their best projection gap, with their props grouped together. Extra columns include push probability.')
+               'Players are ranked by their best EV, with their props grouped together, highest EV first. Extra columns include push probability.')
     ui.caption('Hover over minutes to compare your projection with TabsNBA. Hover over a player’s name or photo for their full game projection. Hover over a matchup rating for 3 recent same-archetype performances; click to expand to 10. Ratings range from 1 (poor) to 5 (excellent).')
     ui.caption('To take the opposite side, click ⇄ beside the save controls, then choose Lo, Med or Hi. Your override uses that side’s quoted odds. Table rankings and flags continue to describe the model’s pick.')
     label = 'Download full-slate robust plays' if games is not None else 'Download all edges for this game'
@@ -1597,12 +1597,12 @@ def render_live_dashboard(ui, roster):
             signature.update(pd.util.hash_pandas_object(frame).to_numpy().tobytes())
         key = (game['id'], game['GameTimeUTC'], book, signature.digest())
         if key not in edge_cache:
-            ranked, _ = game_edges(combined, payload, game, book, now=now, plays_only=False, quotes_by_player=quotes)
+            ranked, _ = game_edges(combined, payload, game, book, now=now, plays_only=False, quotes_by_player=quotes, ev_candidates=True)
             probabilities = game_quote_probabilities(combined, payload, book, probability_context,
                 prop_quote, ('PTS', *COUNT_STATS), now=now, quotes_by_player=quotes)
             ranked = ranked.merge(probabilities[['PLAYER_ID', 'Team', 'Stat', *PROBABILITY_COLUMNS]],
                                   on=['PLAYER_ID', 'Team', 'Stat'], how='left', validate='many_to_one', sort=False)
-            ranked = add_play_ev(add_minutes_cushion(ranked, combined)) if not ranked.empty else ranked
+            ranked = add_minutes_cushion(add_play_ev(ranked), combined) if not ranked.empty else ranked
             observations = []
             event = {**game, 'commence_time':game['GameTimeUTC'].isoformat()}
             for row in probabilities.to_dict('records'):
@@ -1688,9 +1688,9 @@ def render_live_dashboard(ui, roster):
                 ui.info('No more robust plays match your filters.' if total else
                         'No plays currently pass every robustness check across the slate.')
             else:
-                ui.caption(f'Showing {len(shown)} of {total} more robust plays. Players are grouped by their best projection gap across all games.')
+                ui.caption(f'Showing {len(shown)} of {total} more robust plays. Players are grouped by their best EV across all games.')
                 shown['Book line (Over)'] = [over_line_label(line, price) for line, price in zip(shown['Book line'], shown['Over odds'])]
-                columns = ['Rank', 'Player', 'Team', 'Game', 'Stat', 'Play', 'Edge %', 'Projected',
+                columns = ['Rank', 'Player', 'Team', 'Game', 'Stat', 'Play', 'EV %', 'Edge %', 'Projected',
                            'Book line (Over)', 'Under odds', 'Market status', 'Projected minutes', 'Good-to minutes',
                            'Matchup rating', 'Review flags', 'Reference minutes', 'Minutes cushion',
                            'Book implied total', 'Over odds', *PROBABILITY_COLUMNS]
@@ -1713,7 +1713,7 @@ def render_live_dashboard(ui, roster):
         probability_observations = []
         ui.subheader('💰 Sportsbook Edges')
         ui.caption('Hourly sportsbook updates while the app is open. Saved lines show their timestamp and age between updates. Refresh sportsbook lines checks this game early.')
-        ui.caption('Players are ranked by their strongest projection gap from the book-implied average. Paired prices remove the margin; FanDuel alternate / X+ fallbacks retain it and quote only the Over. More robust plays combines all games. Steals and blocks Unders require an Under price of −160 or better.')
+        ui.caption('Positive EV qualifies a play. We compare both quoted sides and rank players by their highest expected return per $100 risked. Pushes return the stake. Projection gap is under Show extra columns. More robust plays retains the minutes, role, injury and Tabs checks across all games. Steals and blocks Unders still require −160 or better.')
         # All plays stays game-scoped; only the opt-in robust view loads the slate.
         try:
             edge_key = get_odds_api_key()
@@ -1750,10 +1750,10 @@ def render_live_dashboard(ui, roster):
                 with stat_col:
                     if ui.checkbox(stat,value=True,key=f'edges_stat_{stat}'):
                         selected_stats.append(stat)
-            plays_only = ui.checkbox('Only show plays above 5% projection gap',value=True,key='edges_plays_only')
+            plays_only = ui.checkbox('Only show positive-EV plays',value=True,key='edges_plays_only')
             review_view = ui.pills('Play review',REVIEW_VIEWS,default='All plays',selection_mode='single',key='edges_review_view') or 'All plays'
             with ui.expander('Display options & flag guide', expanded=False):
-                ui.caption('🔴 Negative EV: the modeled win/loss probabilities and quoted price imply a negative expected return. Informational only; rankings and filters are unchanged.')
+                ui.caption('🔴 Negative EV: the modeled win/loss probabilities and quoted price imply a negative expected return. Excluded by the positive-EV filter; visible when showing all plays.')
                 ui.caption('🟠 Minutes risk: the play fails with your minutes or TabsNBA’s · Gray Minutes unverified: a full source rotation is missing · 🟣 ROLE: recent role works against the bet · 🔵 Q: availability could hurt this bet. Click a badge for details. More robust requires more than 5% projection gap under both sources and the role checks.')
                 ui.caption('🟢 History +: recent results support the pick · 🔴 History −: recent results oppose it. Informational only; projections and filters are unchanged.')
                 ui.caption('🟢 Tabs agrees: more than 5% projection gap on our side · 🟡 Tabs disagrees: more than 5% against · Gray Tabs neutral: within ±5%. Tabs checks use the price-adjusted market projection. More robust requires green plus the existing checks. Missing data shows no Tabs flag; our projections and rankings stay unchanged.')
@@ -1761,7 +1761,7 @@ def render_live_dashboard(ui, roster):
                     review_cache.clear()
                     rotation_plan_cache.clear()
                 show_recent = ui.toggle('Show recent-role comparison', value=False, key='edges_recent_role',
-                                        help='Compare recent shot volume and assists beside the current model. Rankings and the 5% rule stay unchanged.')
+                                        help='Compare recent shot volume and assists beside the current model. Current projections and EV rankings stay unchanged.')
                 edge_schedule = schedule_for_view(ui, edge_date, 'edges_schedule_reload')
                 ui.caption('Minutes use your rotation + TabsNBA when a fresh full rotation is available. Manage the connection in TabsNBA minutes comparison at the top of the app.')
             if edge_schedule is None:
@@ -1825,14 +1825,14 @@ def render_live_dashboard(ui, roster):
                         if not reviewed.empty:
                             ui.info('No plays pass this review filter. Choose All plays to inspect the flags and unchecked inputs.')
                         elif player_search.strip():
-                            ui.info('No eligible edges match this player search in the selected game. Check the name, clear the search, or turn off the 5% filter.')
+                            ui.info('No eligible edges match this player search in the selected game. Check the name, clear the search, or turn off the positive-EV filter.')
                         else:
-                            ui.info('No eligible edges meet these filters. Props may not be posted yet, quotes may be stale, or projections may lack matchup history. Try another game/book or turn off the 5% filter.')
+                            ui.info('No eligible edges meet these filters. Props may not be posted yet, quotes may be stale, or projections may lack matchup history. Try another game/book or turn off the positive-EV filter.')
                     else:
                         ui.success(f'Showing {len(ranked)} of {total_edges} eligible player-stat edges · {int(reviewed["Robust play"].sum())} pass all robustness checks')
                         ranked['Book line (Over)'] = [over_line_label(line,price) for line,price in zip(ranked['Book line'],ranked['Over odds'])]
-                        display_columns = ['Rank','Player','Stat','Play','Edge %','Projected','Book line (Over)','Under odds','Market status','Projected minutes','Good-to minutes','Matchup rating','Review flags','Reference minutes','Minutes cushion','Book implied total','Over odds', *PROBABILITY_COLUMNS]
-                        ui.caption('Players ordered by their best projection gap within each team. Each player’s plays stay together, highest projection gap first. Click a flag or matchup rating for details.')
+                        display_columns = ['Rank','Player','Stat','Play','EV %','Edge %','Projected','Book line (Over)','Under odds','Market status','Projected minutes','Good-to minutes','Matchup rating','Review flags','Reference minutes','Minutes cushion','Book implied total','Over odds', *PROBABILITY_COLUMNS]
+                        ui.caption('Players ordered by their best EV within each team. Each player’s plays stay together, highest EV first. Click a flag or matchup rating for details.')
                         if show_recent:
                             recent = recent_role_comparison(combined, roster, players, logs, SEASON, matched_players=matched_players)
                             ranked = add_recent_columns(ranked, recent)
@@ -1845,7 +1845,7 @@ def render_live_dashboard(ui, roster):
                         ui.write('Minutes: projections use a 50/50 average of your complete rotation and fresh TabsNBA minutes. Healthy-player zeroes are averaged; explicit Tabs OUT statuses stay at zero. An omitted player counts as zero only in a fresh, fully matched 240-minute browser rotation. Active allocations are adjusted to keep 240 minutes. The flag checks the full model separately under each source and warns if either leaves 5% projection gap or less, or gives the player zero minutes. No extra three-minute stress is added. Both source rotations must be complete; missing/stale Tabs data retains your minutes and stays unchecked. Your saved rotation is never overwritten.')
                         ui.write('Role: compare up to 5 recent appearances with up to 10 preceding appearances, holding shooting conversion and minutes fixed. Points use shot/free-throw volume; threes use attempts; assists use verified potential assists and passes made. At least 3 recent and 5 preceding games are required. Rebounds compare the last 5 appearances with the preceding 5–10, using rebounds per minute; a 20% decline flags Overs and a 20% increase flags Unders. The rebound comparison uses the recent rate at your projected minutes, without changing the main model. Steal and block role checks remain unchecked. Other role scenarios retain team targets and normalized archetype effects.')
                         ui.write('Q flags: a key questionable or doubtful teammate flags Unders. For Overs, it flags when that teammate is excluded (0 minutes) or their rotation minutes are unknown; positive projected minutes count as already included. The player’s own questionable/doubtful status, opponent uncertainty and Out players still assigned minutes flag both directions. The game banner keeps all key unresolved players visible, including those that do not flag a particular bet. This is a screening rule, not an estimated injury boost.')
-                        ui.write('More robust: the blended projection, each source rotation, recent-role projection and both source-plus-role scenarios must each retain more than 5% directional projection gap. Both teams need complete injury reports no older than 30 minutes and no adverse availability warning. A fresh Tabs stat projection must also clear more than 5% projection gap on our side against the price-adjusted market projection; neutral, opposing and missing comparisons do not qualify. Missing branches are not guessed. These are sensitivity checks, not a backtested selection rule.')
+                        ui.write('More robust: the main pick must have positive EV. The blended projection, each source rotation, recent-role projection and both source-plus-role scenarios must each retain more than 5% directional projection gap. Both teams need complete injury reports no older than 30 minutes and no adverse availability warning. A fresh Tabs stat projection must also clear more than 5% projection gap on our side against the price-adjusted market projection; neutral, opposing and missing comparisons do not qualify. Missing branches are not guessed. These are sensitivity checks, not a backtested selection rule.')
                         ui.write('History: up to 5 recent meetings from this season and last season, playing for the player’s current team with at least 10 minutes. Both colors require at least 3 meetings. Green means 75% or more support today’s recommended side and the average also supports it; red uses the same rule in the opposite direction. Pushes count in the sample but support neither side. Sparse or missing history creates no flag. Compact popups show MM/DD/YY, abbreviated stats and minutes; O/U/P mean over/under/push against today’s line. This informational check does not change projections, ratings, rankings or the More robust filter.')
                         if not reviewed.empty:
                             detail_cols=['Player','Team','Stat','Play','Review group','Projected','Projected minutes','Reference minutes','Minutes difference','Reference source','Minutes test projection','Minutes test edge %','Recent test projection','Recent test edge %','Rebound trend %','Combined test projection','Combined test edge %','Minutes detail','Role detail','Injury detail','Review detail']

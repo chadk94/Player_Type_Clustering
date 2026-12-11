@@ -202,7 +202,7 @@ history; the downloadable CSV is the backup. Different browsers have separate
 histories. This is **not** a background, league-wide collection service.
 
 The edges page records available sportsbook comparisons for the loaded game before
-the stat, direction, search and 5% filters. The player page records its
+the stat, direction, search and positive-EV filters. The player page records its
 loaded comparison. Manual-minute and opponent-adjustment-off previews have
 separate labels and are excluded from standard evaluation. On a new visit or
 **Refresh live data**, validated completed ESPN box scores match by player ESPN
@@ -606,14 +606,15 @@ The **💰 Top Sportsbook Edges** tab provides one-click game buttons plus date,
 sportsbook (FanDuel), and Over/Under filters. It defaults to the
 next date offered by the sportsbook feed and shows all qualifying distinct
 player/stat comparisons in separate away-team and home-team tables, with no row
-cap. Each team is ranked by the magnitude of the percent gap between the
-opponent-adjusted projection and the no-vig, Poisson-implied book total. This is
-not a probability edge or expected return. Both sides' American prices and the
-posted line remain visible. Multiple props for one player can be correlated.
+cap. Positive **EV %** qualifies a play, using the existing modeled win/loss
+probabilities and quoted American odds: `100 × (P(win) × profit per unit − P(loss))`.
+Pushes return the stake. Both quoted sides are evaluated and the higher-EV allowed
+side is selected. Missing probabilities or odds cannot qualify. Projections and
+probability distributions are unchanged. Multiple props for one player can be correlated.
 
-The table hides **EV %** and groups each player's qualifying props together within
-their team. **Player #** ranks players by their highest displayed **Edge %**;
-their props then run highest edge first. Names and player ranks appear once beside
+The table shows **EV %** and keeps **Projection gap** under **Show extra columns**.
+It groups each player's qualifying props together within their team. **Player #**
+ranks players by their highest displayed EV; their props then run highest EV first. Names and player ranks appear once beside
 the group, with Lo / Med / Hi controls on every prop. Filters recalculate groups
 from the remaining props, and the game CSV uses the same grouping and player ranks.
 Small NBA headshots load once per player group, directly in the browser, after
@@ -630,39 +631,42 @@ minutes, PTS, REB, AST, 3PM, STL, BLK, TOV, PF and PRA. The card reads the same
 already-adjusted game frame used for the edges, before prop filters; it includes
 stats without qualifying lines and leaves unavailable values as dashes. Opening
 or dismissing it is browser-only and makes no network request or model rerun.
-Old EV sort preferences and column clicks cannot change that order. EV continues
-to be calculated for exports and tracking, using the unrounded win/loss probabilities
-and the selected side's quoted payout. It does not affect the visible rankings.
+Old sort preferences and column clicks cannot override EV order. EV uses unrounded
+win/loss probabilities and the selected side's quoted payout. Saving and direction-aware
+review flags follow the EV-selected side, even when the mean projection points the other way.
 
 **Game projection details** starts collapsed and contains the minutes sources,
 season weights and all team-adjustment explanations. The default table uses shorter
 headings, keeps player names visible during horizontal scrolling, and scrolls with
 the page instead of trapping vertical scrolling inside each team's table. Grid lines
 and alternating player-group shading keep every prop aligned with its player;
-the name, rank and all neutral cells share one background per group. Edge/Play
+the name, rank and all neutral cells share one background per group. EV/Play
 colors and selected confidence controls retain their meaning. Saved props keep
 their left-edge marker without changing the group's background. **Show extra columns**
-reveals reference minutes, minutes cushion, implied totals, the separate Over price
+reveals projection gap, reference minutes, minutes cushion, implied totals, the separate Over price
 and push probability without refetching odds or recalculating projections. The Over
 price remains beside the line and Under odds remain visible in the compact view.
 
 **Filter by player** accepts a full or partial name (case and accents are ignored).
 Press Enter to apply it; clear it to restore all players in the selected game.
-Stat, direction and 5% filters still apply, and the CSV contains every filtered
+Stat, direction and positive-EV filters apply, and the CSV contains every filtered
 result in the selected ranking, including EV, side and odds used. Team adjustments
 always use the full roster before search;
 filtering does not change anyone's projections.
 
-Edge % is positive for both Overs and Unders; the Play label gives the direction.
-The >5% play filter is on by default; exactly 5% does not qualify. Disable it to
-view all remaining comparisons without marking them as plays. Existing
-continuous edge colors apply. Only real eligible rows appear.
+**Only show positive-EV plays** is on by default; break-even and negative EV do not
+qualify. Disable it to inspect the remaining comparisons, including negative-EV flags.
+Projection gap is secondary and does not qualify or rank these plays. The existing
+minutes, role, injury and Tabs checks are retained: More robust plays requires a
+positive-EV main pick plus the existing 5% projection-gap stress tests and Tabs agreement.
+Good-to minutes retains its existing 5% projection-gap sensitivity calculation;
+it can be blank for a positive-EV play that does not pass that separate check.
 CSV downloads include quote timestamps and matchup sample coverage.
 
 Steals and blocks Unders require American odds of **−160 or better** at the
 selected sportsbook. A price of −160, −150 or +110 qualifies under this rule.
-An Under at −161 or −200 is excluded from the rankings and game CSV even when
-the 5% filter is off. Player vs Opponent retains the underlying stat projection
+An Under at −161 or −200 is never selected, even when the positive-EV filter is off.
+An available Over for the same prop can still be evaluated. Player vs Opponent retains the underlying stat projection
 and quote and leaves the edge and play blank for these excluded Unders.
 
 **Good-to minutes** shows the lowest minutes an Over can fall to, or the highest

@@ -36,6 +36,25 @@ class EdgeRatingDetailsTests(unittest.TestCase):
         self.assertEqual(flagged['reversePick'], edge_pick(rows.iloc[0], event, 'FanDuel', day, reverse=True))
         pd.testing.assert_frame_equal(rows[original.columns], original)
 
+    def test_ev_groups_and_saved_side_follow_value_instead_of_mean_gap(self):
+        base = dict(Player='Player A', Team='MEM', Opponent='CLE', Play='Under',
+                    Projected=8., **{'Book line':7.5, 'Over odds':-150., 'Under odds':110.,
+                    'Signed edge %':10., 'Edge %':10., 'EV side':'Under', 'EV %':12.})
+        rows = pd.DataFrame([dict(base, PLAYER_ID=1, Stat='PTS'),
+                             dict(base, PLAYER_ID=2, Player='Player B', Stat='PTS', **{'EV %':20., 'Edge %':2.}),
+                             dict(base, PLAYER_ID=1, Stat='AST', **{'EV %':3., 'Edge %':30.})])
+        ordered = group_player_edges(rows)
+        self.assertEqual(ordered.PLAYER_ID.tolist(), [2,1,1])
+        self.assertEqual(ordered['EV %'].tolist(), [20.,12.,3.])
+        row = rows.iloc[0]
+        event = dict(id='demo', Away='MEM', Home='CLE')
+        pick = edge_pick(row, event, 'FanDuel', date(2026,12,11))
+        self.assertEqual((pick['side'], pick['odds'], pick['edge']), ('Under',110,-10.))
+        reverse = edge_pick(row, event, 'FanDuel', date(2026,12,11), reverse=True)
+        self.assertEqual((reverse['side'],reverse['odds'],reverse['model_side']), ('Over',-150,'Under'))
+        row = row.copy(); row['Signed edge %']=0.
+        self.assertEqual(edge_pick(row,event,'FanDuel',date(2026,12,11))['side'], 'Under')
+
     def test_player_groups_use_best_qualifying_edge_and_preserve_prop_terms(self):
         edges = pd.DataFrame([
             dict(PLAYER_ID=1, Player='Cameron Boozer', Stat='AST', **{'Edge %': 21.07}),

@@ -34,9 +34,11 @@ MAX_PLAYS = 400
 
 def edge_pick(row, event, book, day, *, reverse=False):
     gap = row['Signed edge %']
-    if not pd.notna(gap) or gap == 0:
-        return None
-    side = 'Over' if gap > 0 else 'Under'
+    side = row.get('EV side')
+    if side not in ('Over', 'Under'):
+        if not pd.notna(gap) or gap == 0:
+            return None
+        side = 'Over' if gap > 0 else 'Under'
     model_side = side
     if reverse:
         side = 'Under' if side == 'Over' else 'Over'

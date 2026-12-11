@@ -97,6 +97,18 @@ class ReviewTests(unittest.TestCase):
         self.assertAlmostEqual(side_edge(12,10,'Under'),-20)
         self.assertAlmostEqual(side_edge(8,10,'Under'),20)
 
+    def test_ev_side_drives_review_even_when_mean_gap_favors_over(self):
+        row = edge(15, 10, 'Under').assign(**{'EV side': 'Under', 'Signed edge %': 50.})
+        signal = dict(ratios={'PTS': 1.}, trends={'PTS': 0.}, detail='Stable')
+        with patch('edge_review.role_evidence', return_value=signal):
+            reviewed = assess_edges(row, finalized(raw_team()), GAME, pd.DataFrame(), {},
+                                    reference(), healthy(), NOW, NOW).iloc[0]
+        self.assertGreater(reviewed['Minutes test projection'], 15.)
+        self.assertLess(reviewed['Minutes test edge %'], 0.)
+        self.assertFalse(reviewed['Robust play'])
+        self.assertEqual(reviewed.Play, 'Under')
+        self.assertEqual(reviewed['EV %'], 12.)
+
     def test_missing_stale_wrong_game_and_dependent_sources_are_not_clear(self):
         row=edge().iloc[0]
         for changes in [dict(independent=False),dict(updated_at=(NOW-pd.Timedelta(hours=7)).isoformat()),

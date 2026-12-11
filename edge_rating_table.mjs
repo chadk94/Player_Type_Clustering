@@ -168,7 +168,7 @@ export default function({data, parentElement}) {
     tip.onpointerenter = () => clearTimeout(closeTimer);
     tip.onpointerleave = leaveInteractive;
     tip.onfocusout = e => { if (!pinned && !tip.contains(e.relatedTarget) && e.relatedTarget !== active) hide(); };
-    const sort = data.columns.indexOf('Edge %');
+    const sort = data.columns.indexOf('EV %');
     const note = make('div');
     note.setAttribute('role', 'status');
     root.append(note);
@@ -252,7 +252,7 @@ export default function({data, parentElement}) {
             th.setAttribute('aria-sort', i === sort ? 'other' : 'none');
         }
         let body;
-        // The payload groups players by their best edge, then their props by edge.
+        // The payload groups players by their best EV, then their props by EV.
         for (const row of data.rows) {
             if (row.playerRowSpan) body = table.createTBody();
             const tr = body.insertRow();

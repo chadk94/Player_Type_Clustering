@@ -15,7 +15,7 @@ from projection_presentation import PROJECTION_GAP_LABEL, PROJECTION_GAP_HELP, n
 from sportsbook_lines import comparison_style, PLAY_THRESHOLD_PCT, OVER_ONLY_QUOTE_BASES, MILESTONE_UNITS
 from todays_plays import edge_pick
 
-EDGE_TABLE_UI_VERSION = 'projection_gap_negative_ev_v1'
+EDGE_TABLE_UI_VERSION = 'ev_qualification_ranking_v1'
 
 PLAYER_PREVIEW_STATS = {'PTS': 'PTS', 'REB': 'REB', 'AST': 'AST', '3PM': 'FG3M',
                         'STL': 'STL', 'BLK': 'BLK', 'TOV': 'TOV', 'PF': 'PF', 'PRA': 'PRA'}
@@ -39,11 +39,12 @@ HEADER_LABELS = {'Rank':'Player #', 'Projected minutes':'Min', 'Reference minute
                  'Exp. P(over)':'Over %', 'Exp. P(under)':'Under %', 'Exp. P(push)':'Push %'}
 HEADER_HELP = {
     'Projected minutes':'Hover or click to compare your projected minutes with TabsNBA and the minutes used by the model.',
-    'Rank':'Player rank in this list, based on their highest qualifying projection gap. All their displayed props stay together.',
+    'Rank':'Player rank in this list, based on their highest qualifying EV. All their displayed props stay together.',
     'Edge %': PROJECTION_GAP_HELP,
+    'EV %':'Expected net profit per $100 risked at the quoted odds, using the current modeled win/loss probabilities. Pushes return the stake. Positive EV qualifies; highest EV first within each player group.',
     'Good-to minutes':'Minutes at which this side still clears 5% projection gap: lower limit for an Over, upper limit for an Under. Tested in half-minute steps through 48.',
     'Matchup rating':'1 = poor, 3 = average, 5 = excellent. Hover for 3 recent similar-player performances; click for up to 10.',
-    'Review flags':'Negative EV = modeled probabilities and this side’s price imply a negative expected return (informational); Minutes unverified = no completed minutes check; Minutes risk = playing time could weaken the bet; ROLE = recent-role risk; Q = availability risk; Tabs agrees = more than 5% price-adjusted projection gap on our side; Tabs disagrees = more than 5% against; Tabs neutral = within ±5%; green History + supports this pick, red History − opposes it (informational); ? = unchecked. Click a badge for details.',
+    'Review flags':'Negative EV = modeled probabilities and this side’s price imply a negative expected return, excluded by the positive-EV filter; Minutes unverified = no completed minutes check; Minutes risk = playing time could weaken the bet; ROLE = recent-role risk; Q = availability risk; Tabs agrees = more than 5% price-adjusted projection gap on our side; Tabs disagrees = more than 5% against; Tabs neutral = within ±5%; green History + supports this pick, red History − opposes it (informational); ? = unchecked. Click a badge for details.',
     'Book line (Over)':'Sportsbook line followed by the Over price. Under prices appear in the next column.',
     'Exp. P(over)':'Experimental probability of going Over, conditional on playing. Whole-number lines can push.',
     'Exp. P(under)':'Experimental probability of going Under, conditional on playing. Whole-number lines can push.',
@@ -184,10 +185,11 @@ def rating_detail(stat, player, opponent, effects):
 
 
 def group_player_edges(edges):
-    """Group displayed props by identity, ranking players by their best remaining edge."""
+    """Group displayed props by identity, ranking players by their best remaining EV."""
     if edges.empty:
         return edges.copy()
-    ordered = edges.sort_values(['Edge %', 'Player', 'Stat'],
+    metric = 'EV %' if 'EV %' in edges else 'Edge %'
+    ordered = edges.sort_values([metric, 'Player', 'Stat'],
                                 ascending=[False, True, True], na_position='last', kind='stable')
     identity = (['Event ID'] if 'Event ID' in ordered else []) + ['Team', 'PLAYER_ID']
     return pd.concat([rows.assign(Rank=rank) for rank, (_, rows) in enumerate(
