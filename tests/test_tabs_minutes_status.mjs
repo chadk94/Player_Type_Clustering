@@ -53,6 +53,9 @@ test('refresh marker invokes the existing bridge; failure preserves timestamp an
         assert.equal(parts.button.disabled,false);
         assert.match(parts['[data-feedback]'].textContent,/saved minutes are preserved/);
         assert.equal(parts['[data-summary]'].textContent,stamp);
+        window.dispatchEvent(new CustomEvent('nba-tabs-minutes-status',{detail:{state:'unavailable',message:'Check sign-in',rows:[{...row,day:'2026-11-17'}]}}));
+        assert.equal(parts['[data-feedback]'].textContent,'Check sign-in');
+        assert.match(parts['[data-summary]'].textContent,/no saved minutes/);
         window.dispatchEvent(new CustomEvent('nba-tabs-minutes-status',{detail:{rows:[{...row,published:'2026-11-18T22:15:00Z'}]}}));
         assert.match(parts['[data-summary]'].textContent,/3:15 PM MST/);
         cleanupMarker();cleanupBridge();

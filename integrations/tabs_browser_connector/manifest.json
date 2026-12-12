@@ -1,14 +1,15 @@
 {
   "manifest_version": 3,
   "name": "Tabs minutes comparison",
-  "version": "0.3.0",
-  "description": "Compare TabsNBA minutes and stat projections with your prop model while browsing Projections or Props.",
-  "permissions": ["storage"],
+  "version": "0.4.0",
+  "minimum_chrome_version": "116",
+  "description": "Sync TabsNBA projections in the background while the props dashboard is open. Select a scenario tab only when needed.",
+  "permissions": ["storage", "offscreen"],
   "host_permissions": ["https://app.tabsnba.com/*", "https://cktest2.streamlit.app/*"],
   "background": {"service_worker": "background.js"},
-  "action": {"default_title": "Use this TabsNBA tab for minutes comparison"},
+  "action": {"default_title": "TabsNBA auto-sync. Click on Projections to use that tab’s scenario, or on the prop model to return to automatic sync."},
   "content_scripts": [
-    {"matches": ["https://app.tabsnba.com/projections*"], "js": ["reader.js"], "run_at": "document_idle"},
+    {"matches": ["https://app.tabsnba.com/projections*"], "js": ["reader.js"], "run_at": "document_idle", "all_frames": true},
     {"matches": ["https://cktest2.streamlit.app/*"], "js": ["relay.js"], "run_at": "document_idle", "all_frames": true}
   ]
 }

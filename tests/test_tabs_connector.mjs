@@ -123,7 +123,7 @@ test('only changed snapshots update Python; disconnect clears; cleanup stops pol
         const cleanup=render({data:{previous:{ok:true,snapshot}},parentElement:{querySelector:k=>k==='button'?button:status},setStateValue:(_key,value)=>saved.push(value)});
         reply({ok:true,snapshot:{...snapshot,observed_at:'2026-11-18T01:05:30Z'}});
         assert.equal(saved.length,0);assert.match(status.textContent,/Connected/);
-        assert.match(status.textContent,/Connector 0\.3\.0/);
+        assert.match(status.textContent,/Connector 0\.4\.0/);
         button.onclick();reply({ok:true,snapshot:{...snapshot,connector_version:undefined}});
         assert.match(status.textContent,/Connector version not reported/);
         // Restore the initial state before checking unchanged refreshes.
@@ -153,7 +153,7 @@ test('validated minutes persist through disconnect, timeout and reload; raw repl
         let cleanup=mount({previous:{ok:true,snapshot},saved_snapshot:snapshot});
         reply({ok:false,error:'Source tab closed'});
         assert.deepEqual(saved.at(-1).saved_snapshot,snapshot);assert.equal(saved.at(-1).ok,false);
-        assert.match(status.textContent,/Using saved Tabs minutes/);
+        assert.equal(status.textContent,'Source tab closed'); // A backup may be for a different game.
         assert.deepEqual(readSavedTabs(localStorage),snapshot);
         cleanup();saved.length=0;
         cleanup=mount({}); // A completely new Streamlit/browser page restores its private backup.
@@ -181,26 +181,26 @@ test('validated minutes persist through disconnect, timeout and reload; raw repl
     } finally {Object.assign(globalThis,real);}
 });
 
-test('extension permissions are limited to the two sites and session storage',()=>{
+test('extension permissions are limited to the two sites, session storage and offscreen reading',()=>{
     const manifest=JSON.parse(readFileSync(new URL('../integrations/tabs_browser_connector/manifest.json',import.meta.url)));
-    assert.deepEqual(manifest.permissions,['storage']);
+    assert.deepEqual(manifest.permissions,['storage','offscreen']);
     assert.deepEqual(manifest.host_permissions,['https://app.tabsnba.com/*','https://cktest2.streamlit.app/*']);
-    assert.ok(!manifest.content_scripts[0].all_frames);
+    assert.equal(manifest.content_scripts[0].all_frames,true);
     assert.equal(manifest.content_scripts[1].all_frames,true);
-    for (const name of ['reader.js','relay.js','background.js']) {
+    for (const name of ['reader.js','relay.js','background.js','offscreen.js']) {
         const code=readFileSync(new URL('../integrations/tabs_browser_connector/'+name,import.meta.url),'utf8');
         assert.doesNotMatch(code,/fetch\(|XMLHttpRequest|document\.cookie|localStorage|webRequest/);
     }
 });
 
-test('relay only reads the explicitly selected Tabs tab for the prop app',async()=>{
+test('explicitly selected Tabs tab takes precedence over background sync for the prop app',async()=>{
     let selected,click,removed,message;const calls=[];
     const chrome={storage:{session:{get:async()=>({sourceTab:selected}),set:async v=>{selected=v.sourceTab;},remove:async()=>{selected=undefined;}}},
         action:{onClicked:{addListener:cb=>click=cb},setBadgeText:async()=>{},setBadgeBackgroundColor:async()=>{},setTitle:async()=>{}},
         tabs:{onRemoved:{addListener:cb=>removed=cb},get:async id=>({id,url:'https://app.tabsnba.com/projections'}),
               sendMessage:async id=>{calls.push(id);return {ok:true,snapshot:{scenario:'Selected tab only'}};}},
         runtime:{onMessage:{addListener:cb=>message=cb}}};
-    const sandbox=vm.createContext({chrome,URL,JSON,Error});
+    const sandbox=vm.createContext({chrome,URL,JSON,Error,setTimeout,clearTimeout});
     vm.runInContext(readFileSync(new URL('../integrations/tabs_browser_connector/background.js',import.meta.url),'utf8'),sandbox);
     await click({id:10,url:'https://app.tabsnba.com/projections'});
     const ask=sender=>new Promise(resolve=>{const keep=message({type:'tabs-minutes-read-v1'},sender,resolve);if(!keep)resolve(null);});
@@ -213,4 +213,119 @@ test('relay only reads the explicitly selected Tabs tab for the prop app',async(
     await removed(20);
     assert.equal((await ask({frameId:0,url:'https://cktest2.streamlit.app/'})).ok,false);
     assert.deepEqual(calls,[10,20]);
+});
+
+test('old same-day release is marked saved only and retains the original publication time',()=>{
+    const read=options=>context.tabsCapture(doc(options),new Date('2026-11-18T01:05:00Z'),true);
+    const old=read({published:'1:00 PM MST'});
+    assert.equal(old.saved_only,true);
+    assert.equal(old.source_updated_at,'2026-11-17T20:00:00.000Z');
+    assert.equal(read({published:'6:00 PM MST'}).saved_only,undefined);
+    assert.throws(()=>read({published:'1:00 PM MST',edited:true}));
+    assert.throws(()=>read({published:'5:00 AM MST'}));
+    assert.throws(()=>read({published:'1:00 PM MST',slate:'MON, 11/16'}));
+});
+
+const connectorFile=name=>readFileSync(new URL('../integrations/tabs_browser_connector/'+name,import.meta.url),'utf8');
+const modelUrl='https://cktest2.streamlit.app/';
+const sourceUrl='https://app.tabsnba.com/projections';
+function worker({embedded=true,tabs=[]}={}){
+    let click,removed,message,contexts=[];
+    const calls=[],state={};
+    const chrome={
+        runtime:{id:'test',getURL:path=>'chrome-extension://test/'+path,
+            getContexts:async()=>contexts,onMessage:{addListener:cb=>message=cb},
+            sendMessage:async request=>{
+                calls.push(request.type);
+                return embedded?{ok:true,snapshot:capture(doc({scenario:''}))}:{ok:false,frameUnavailable:true};
+            }},
+        offscreen:{createDocument:async opts=>{calls.push(opts.url);contexts=[{}];}},
+        storage:{session:{get:async()=>({...state}),set:async obj=>Object.assign(state,obj),
+            remove:async keys=>{for (const key of [keys].flat()) delete state[key];}}},
+        action:{onClicked:{addListener:cb=>click=cb},setBadgeText:async()=>{},setBadgeBackgroundColor:async()=>{},setTitle:async()=>{}},
+        tabs:{onRemoved:{addListener:cb=>removed=cb},query:async()=>tabs,
+            get:async id=>({id,url:sourceUrl}),sendMessage:async id=>{calls.push(id);return {ok:true,snapshot:capture(doc())};}}
+    };
+    vm.runInNewContext(connectorFile('background.js'),{chrome,URL,setTimeout,clearTimeout});
+    const ask=(sender={})=>new Promise(resolve=>{
+        if (!message({type:'tabs-minutes-read-v1'},{id:'test',url:modelUrl+'~/+/',tab:{url:modelUrl},...sender},resolve)) resolve(null);
+    });
+    return {click,removed,calls,ask};
+}
+
+test('one offscreen read serves simultaneous dashboard requests without a source tab',async()=>{
+    const w=worker();
+    assert.equal(await w.ask({id:'wrong'}),null);
+    assert.equal(await w.ask({tab:{url:'https://other.example/'}}),null);
+    assert.equal(await w.ask({url:'https://cktest2.streamlit.app.example/'}),null);
+    assert.deepEqual(w.calls,[]);
+    const replies=await Promise.all([w.ask(),w.ask()]);
+    assert.equal(replies[0].connection,'background');
+    assert.equal(replies[1].snapshot.scenario,'Default');
+    assert.deepEqual(w.calls,['offscreen.html','tabs-offscreen-read-v1']);
+    assert.equal((await w.ask()).ok,true);
+    assert.equal(w.calls.filter(c=>c==='offscreen.html').length,1);
+    await w.click({id:16,url:sourceUrl});
+    assert.equal((await w.ask()).connection,'selected');
+    assert.equal(w.calls.at(-1),16);
+    await w.removed(16);
+    assert.match((await w.ask()).error,/scenario tab closed/);
+    await w.click({id:42,url:modelUrl});
+    assert.equal((await w.ask()).connection,'background');
+});
+
+test('blocked embedding uses a single matching page, never guesses among multiple pages',async()=>{
+    const tab={id:3,url:sourceUrl};
+    const w=worker({embedded:false,tabs:[tab,{id:4,url:sourceUrl+'Other'}]});
+    assert.equal((await w.ask()).connection,'open');
+    assert.equal((await w.ask()).ok,true);
+    assert.deepEqual(w.calls,['offscreen.html','tabs-offscreen-read-v1',3,3]);
+    assert.match((await worker({embedded:false,tabs:[tab,tab]}).ask()).error,/chosen scenario/);
+    assert.match((await worker({embedded:false}).ask()).error,/sign-in/);
+});
+
+test('relay replies to every overlapping refresh ID even before the first read finishes',async()=>{
+    let receive,reads=0;
+    const responses=[];
+    const window={addEventListener:(_,cb)=>receive=cb,postMessage:data=>responses.push(data)};
+    const chrome={runtime:{sendMessage:async()=>{reads++;return {ok:true};}}};
+    const location={origin:new URL(modelUrl).origin};
+    vm.runInNewContext(connectorFile('relay.js'),{chrome,window,location});
+    const ask=(id,origin=location.origin)=>receive({source:window,origin,data:{channel:'nba-tabs-minutes-v1',type:'request',id}});
+    await Promise.all([ask('a'),ask('b'),ask('x','https://other.example')]);
+    await ask('c');
+    assert.equal(reads,1);
+    assert.deepEqual(responses.map(x=>x.id).sort(),['a','b','c']);
+});
+
+test('offscreen page reads only its own signed-in iframe, rejects spoofed events and releases it when idle',async()=>{
+    const origin='chrome-extension://test',site=new URL(sourceUrl).origin;
+    let receive,handle,expire,removed=0,loads=0,reader;
+    const parent={postMessage:(data,target)=>{
+        assert.equal(target,origin);
+        receive({origin:site,source:child,data});
+    }};
+    const child={top:parent,parent,addEventListener:(_,cb)=>reader=cb,postMessage:(data,target)=>{
+        assert.equal(target,site);
+        receive({origin:'https://other.example',source:child,data:{type:'tabs-frame-result-v1',id:data.id,result:{ok:false}}});
+        reader({source:parent,origin,data});
+    }};
+    const chrome={runtime:{id:'test',getURL:path=>origin+'/'+path,onMessage:{addListener:fn=>handle=fn}}};
+    const document=doc({published:'6:04 PM MST'});
+    class Clock extends Date {constructor(...args){super(...(args.length?args:['2026-11-18T01:05:00Z']));}}
+    vm.runInNewContext(source,{chrome,window:child,document,Date:Clock,location:{pathname:'/projections',ancestorOrigins:[origin]}});
+    vm.runInNewContext(connectorFile('offscreen.js'),{chrome,crypto,document:{
+        createElement:()=>({contentWindow:child,remove:()=>removed++}),
+        body:{appendChild:frame=>{loads++;assert.equal(frame.src,sourceUrl);}}},
+        window:{addEventListener:(_,cb)=>receive=cb,removeEventListener:()=>{}},
+        setInterval,clearInterval,clearTimeout,setTimeout:(cb,ms)=>{if(ms===120000){expire=cb;return;}return setTimeout(cb,ms);}});
+    const read=sender=>new Promise(resolve=>{if(!handle({type:'tabs-offscreen-read-v1'},sender,resolve))resolve(null);});
+    assert.equal(await read({id:'test',tab:{url:modelUrl}}),null);
+    const sender={id:'test',url:origin+'/background.js'};
+    const result=await read(sender);
+    assert.equal(result.ok,true);
+    assert.equal(result.snapshot.rows[0].minutes,28);
+    assert.equal((await read(sender)).ok,true);
+    assert.equal(loads,1);
+    expire();assert.equal(removed,1);
 });

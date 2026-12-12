@@ -216,6 +216,33 @@ class TabsTests(unittest.TestCase):
                         dict(observed_at=(NOW+pd.Timedelta(days=3)).isoformat())]:
             self.assertIsNone(tabs_minutes.resolve_browser_result(None,browser()|changes,ROSTER,[GAME],NOW)[0])
 
+    def test_older_first_read_requires_explicit_acceptance_complete_team_and_exact_date(self):
+        rows=[dict(Player=f'Player {i}',Team='POR',Opp='MIN',minutes=40,status='Projected',PTS=12) for i in range(6)]
+        roster=pd.DataFrame([dict(PLAYER_ID=i,PLAYER_NAME=r['Player'],TEAM_ABBREVIATION='POR') for i,r in enumerate(rows)])
+        old=browser()|dict(saved_only=True,source_updated_at=(NOW-pd.Timedelta(hours=5)).isoformat(),rows=rows)
+        def resolve(snapshot,backup=None,accept=False,now=NOW):
+            return tabs_minutes.resolve_browser_result({'ok':True,'snapshot':snapshot},backup,roster,[GAME],now,accept_older=accept)
+        self.assertIsNone(resolve(old)[0])
+        self.assertIsNone(resolve(old|dict(rows=rows[:-1]),accept=True)[0])
+        self.assertIsNone(resolve(old|dict(manual_edits=True),accept=True)[0])
+        self.assertIsNone(resolve(old|dict(source_updated_at=(NOW-pd.Timedelta(hours=13)).isoformat()),accept=True)[0])
+        self.assertIsNone(resolve(old|dict(slate_date='2026-11-16'),accept=True)[0])
+        self.assertIsNone(resolve(old,accept=True,now=NOW+pd.Timedelta(hours=6))[0])
+        refs,_,saved,error=resolve(old,accept=True)
+        self.assertFalse(error)
+        self.assertTrue(refs.source_saved.all())
+        player=pd.Series(dict(PLAYER_ID=1,Team='POR',Opponent='MIN'))
+        self.assertIsNone(minute_reference(refs,player,GAME,NOW))
+        self.assertEqual(minute_reference(refs,player,GAME,NOW,allow_saved=True).minutes,40)
+        restored=resolve(old,saved)[0]
+        self.assertTrue(restored.source_saved.all())
+        self.assertEqual(restored.source_updated_at.tolist(),refs.source_updated_at.tolist())
+        fresh=browser()|dict(rows=rows)
+        refs,_,saved,error=resolve(fresh,saved)
+        self.assertFalse(refs.source_saved.any())
+        self.assertEqual(minute_reference(refs,player,GAME,NOW).minutes,40)
+        self.assertEqual(resolve(old,saved,accept=True)[2],saved)
+
     def test_real_minutes_out_scenario_disconnect_and_stale_changes_refresh_projections(self):
         original=browser()
         refs,_=parse_tabs_browser_snapshot(original,ROSTER,[GAME],NOW)

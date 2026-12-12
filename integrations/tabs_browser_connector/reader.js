@@ -1,5 +1,5 @@
 /* Read projection controls only. No network calls, cookies or hidden application state. */
-function tabsSnapshot(doc, now = new Date()) {
+function tabsSnapshot(doc, now = new Date(), allowSaved = false) {
     const text = doc.body.innerText;
     if (text.includes('No projections yet'))
         throw Error('Tabs has not published this slate yet. Its projections page lists the release time; minutes comparisons remain unchecked.');
@@ -27,8 +27,10 @@ function tabsSnapshot(doc, now = new Date()) {
     let updated = localDay + (hour(published[1],published[3])+offset)*3600000 + Number(published[2])*60000;
     // A previous day's last update can remain visible after local midnight.
     if (hour(published[1],published[3])*60+Number(published[2]) > hour(clock[4],clock[6])*60+Number(clock[5])) updated -= 86400000;
-    if (now.getTime()-updated < 0 || now.getTime()-updated > 7200000)
-        throw Error('Tabs update is over two hours old or its timestamp cannot be verified.');
+    const age=now.getTime()-updated;
+    const savedOnly=age>7200000;
+    if (age<0 || age>12*3600000 || (savedOnly && (!allowSaved || candidates[0]!==localDay)))
+        throw Error('Tabs has no recent update for this slate. Live checks are pending.');
     const table = [...doc.querySelectorAll('table')].find(t=>{
         const head=[...t.querySelectorAll('tr')[0]?.querySelectorAll('th')||[]].map(c=>c.innerText.trim());
         return head.includes('PLAYER') && head.includes('TEAM') && head.includes('OPP') && head.some(h=>/^MIN\b/.test(h));
@@ -70,23 +72,26 @@ function tabsSnapshot(doc, now = new Date()) {
     }
     if (!rows.length || rows.length>600) throw Error('No usable players are displayed in Tabs. Clear its player/team filters.');
     const scope=doc.querySelector('#game');
-    return {schema:1,source:'TabsNBA',source_url:'https://app.tabsnba.com/projections',connector_version:'0.3.0',
+    return {schema:1,source:'TabsNBA',source_url:'https://app.tabsnba.com/projections',connector_version:'0.4.0',
+        ...(savedOnly?{saved_only:true}:{}),
         slate_date:slateDate,scenario,source_updated_at:new Date(updated).toISOString(),
         observed_at:now.toISOString(),manual_edits:false,
         scope:scope?.options[scope.selectedIndex]?.textContent?.trim()||'Displayed players',rows};
 }
 
-function tabsCapture(doc, now = new Date()) {
-    const props = doc.querySelector('[aria-label="View"] button[data-v="props"]');
-    if (props?.getAttribute('aria-pressed') !== 'true') return tabsSnapshot(doc, now);
+function tabsCapture(doc, now = new Date(), allowSaved = false) {
     const projections = doc.querySelector('[aria-label="View"] button[data-v="proj"]');
+    const active = doc.querySelector('[aria-label="View"] button[aria-pressed="true"]') ||
+        doc.querySelector('[aria-label="View"] button[data-v="props"]');
+    if (active===projections || active?.getAttribute('aria-pressed') !== 'true')
+        return tabsSnapshot(doc, now, allowSaved);
     if (!projections) throw Error('Tabs view controls have changed; minutes could not be verified.');
     const win = doc.defaultView;
     const x = win?.scrollX, y = win?.scrollY, focus = doc.activeElement;
     const scrollers = [...doc.querySelectorAll('.scroll')].map(element=>({element,
         left:element.scrollLeft,top:element.scrollTop}));
     // Props omits players without lines and OUT players. Read the complete projection
-    // table through Tabs' own view controls, then restore Props in this same task,
+    // table through Tabs' own view controls, then restore the view in this same task,
     // before the browser paints. Never change filters, scenario or minute inputs.
     // Do not await here or substitute an older snapshot on failure: new publication
     // times and availability changes must come from the fresh full table.
@@ -94,9 +99,9 @@ function tabsCapture(doc, now = new Date()) {
         projections.click();
         if (projections.getAttribute('aria-pressed') !== 'true')
             throw Error('Tabs could not open its full minutes table. Comparison remains unchecked.');
-        return tabsSnapshot(doc, now);
+        return tabsSnapshot(doc, now, allowSaved);
     } finally {
-        props.click();
+        active.click();
         for (const {element,left,top} of scrollers) {
             if (element.isConnected) {element.scrollLeft=left;element.scrollTop=top;}
         }
@@ -105,8 +110,26 @@ function tabsCapture(doc, now = new Date()) {
     }
 }
 
-if (typeof chrome !== 'undefined' && chrome.runtime) chrome.runtime.onMessage.addListener((message,_sender,reply)=>{
-    if (message?.type!=='tabs-minutes-capture-v1') return;
-    try {reply({ok:true,snapshot:tabsCapture(document)});}
-    catch(error) {reply({ok:false,error:String(error.message).slice(0,250)});}
-});
+function readTable() {
+    try {return {ok:true,snapshot:tabsCapture(document,new Date(),true)};}
+    catch(error) {return {ok:false,error:String(error.message).slice(0,250)};}
+}
+
+if (typeof chrome !== 'undefined' && chrome.runtime && /^\/projections\/?$/.test(location.pathname)) {
+    const extensionOrigin=chrome.runtime.getURL('').slice(0,-1);
+    if (window.top===window) {
+        chrome.runtime.onMessage.addListener((message,sender,reply)=>{
+            if (message?.type==='tabs-minutes-capture-v1' && sender.id===chrome.runtime.id) reply(readTable());
+        });
+    } else if (location.ancestorOrigins[0]===extensionOrigin) {
+        window.addEventListener('message',event=>{
+            const msg=event.data;
+            if (event.source!==window.parent || event.origin!==extensionOrigin ||
+                msg?.type!=='tabs-frame-capture-v1' || typeof msg.id!=='string') return;
+            const result=readTable();
+            if (!result.ok && !document.body.innerText.includes('No projections yet') &&
+                !document.querySelector('input[aria-label^="Minutes for "]')) result.loading=true;
+            window.parent.postMessage({type:'tabs-frame-result-v1',id:msg.id,result},extensionOrigin);
+        });
+    }
+}

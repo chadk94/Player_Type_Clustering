@@ -20,6 +20,7 @@ from tabs_projection_review import TABS_STATS, tabs_stat_values
 ALIASES = {('POR','robert williams'):'robert williams iii',
            ('PHI','labaron philon jr'):'labaron philon'}
 SOURCE_MAX_AGE_HOURS = 2
+SAVED_CAPTURE_LIMIT_HOURS = 12
 
 
 def parse_tabs_browser_snapshot(snapshot, roster, games, as_of=None, *, saved=False):
@@ -35,9 +36,14 @@ def parse_tabs_browser_snapshot(snapshot, roster, games, as_of=None, *, saved=Fa
         if (pd.isna(stamp) or stamp.tzinfo is None or (now-stamp).total_seconds()<0 or
                 (not saved and (now-stamp).total_seconds()>SOURCE_MAX_AGE_HOURS*3600)):
             raise ValueError('Tabs comparison is stale or its timestamp cannot be verified.')
-    # A retained snapshot must have been current when captured. Preserve its real
-    # timestamps; allowing older saved minutes never manufactures a fresh check.
-    if not 0<=(observed-published).total_seconds()<=SOURCE_MAX_AGE_HOURS*3600:
+    # A first read of an older publication needs explicit opt-in. It can never
+    # become a live reference, even if restored via the browser cache.
+    older=snapshot.get('saved_only') is True
+    limit=SAVED_CAPTURE_LIMIT_HOURS if older else SOURCE_MAX_AGE_HOURS
+    if older and (not saved or any(stamp.tz_convert('America/New_York').date().isoformat()!=snapshot.get('slate_date')
+                                   for stamp in (observed,published))):
+        raise ValueError('Only same-day Tabs updates can be used as saved minutes.')
+    if not 0<=(observed-published).total_seconds()<=limit*3600:
         raise ValueError('Tabs minutes were not current when captured.')
     rows=snapshot.get('rows')
     if not isinstance(rows,list) or not 1<=len(rows)<=600:raise ValueError('No usable players in the Tabs view.')
@@ -50,6 +56,7 @@ def parse_tabs_browser_snapshot(snapshot, roster, games, as_of=None, *, saved=Fa
         roster,games,observed,snapshot.get('scenario'),published, unedited_projection_stats=True)
     refs['source_mode']='Browser comparison'
     refs['source_saved']=saved
+    if older:refs['source_max_age_hours']=limit
     details['scope']=str(snapshot.get('scope','Displayed players'))[:120]
     return refs,details
 
@@ -108,19 +115,21 @@ def _complete_rotation(refs):
             refs.minutes.gt(0).sum()>=5 and abs(refs.minutes.sum()-240)<=2)
 
 
-def resolve_browser_result(value, saved_snapshot, roster, games, as_of=None):
+def resolve_browser_result(value, saved_snapshot, roster, games, as_of=None, *, accept_older=False):
     """Merge exact-game team snapshots, preserving complete backups under filters."""
     entries={};error='Tabs is reconnecting.'
     # Include the browser backup even with a successful fresh reply: the first
     # reply can beat the restore callback after a page reload.
     candidates=[value.get('saved_snapshot') if isinstance(value,dict) else None,saved_snapshot]
+    if candidates[0]==candidates[1]:candidates.pop()
     for candidate in candidates:
         for snapshot in _saved_parts(candidate):
             try:
-                parse_tabs_browser_snapshot(snapshot,roster,games,as_of,saved=True)
-                for key,part in _team_parts(snapshot):
-                    refs,details=parse_tabs_browser_snapshot(part,roster,games,as_of,saved=True)
-                    if refs.empty:continue
+                validated=parse_tabs_browser_snapshot(snapshot,roster,games,as_of,saved=True)
+                parts=_team_parts(snapshot)
+                for key,part in parts:
+                    refs,details=validated if len(parts)==1 else parse_tabs_browser_snapshot(part,roster,games,as_of,saved=True)
+                    if refs.empty or (part.get('saved_only') and not _complete_rotation(refs)):continue
                     previous=entries.get(key)
                     if previous and _complete_rotation(previous[1]) and not _complete_rotation(refs):continue
                     if previous and pd.Timestamp(previous[0]['source_updated_at'])>pd.Timestamp(part['source_updated_at']):continue
@@ -130,13 +139,23 @@ def resolve_browser_result(value, saved_snapshot, roster, games, as_of=None):
     if isinstance(value,dict) and value.get('ok'):
         try:
             snapshot=value['snapshot']
-            parsed,_=parse_tabs_browser_snapshot(snapshot,roster,games,as_of)
+            older=isinstance(snapshot,dict) and snapshot.get('saved_only') is True
+            if older and not accept_older:
+                raise ValueError('Tabs is connected. Its latest publication is over two hours old. Live checks are pending.')
+            parsed,_=parse_tabs_browser_snapshot(snapshot,roster,games,as_of,saved=older)
+            if older:
+                now=pd.Timestamp(as_of if as_of is not None else pd.Timestamp.now(tz='UTC'))
+                if ((now-pd.Timestamp(snapshot['source_updated_at'])).total_seconds()>SAVED_CAPTURE_LIMIT_HOURS*3600
+                        or now.tz_convert('America/New_York').date().isoformat()!=snapshot['slate_date']):
+                    raise ValueError('This Tabs update is too old to add as saved minutes.')
             if parsed.empty:raise ValueError('Tabs has no matching players for the loaded schedule.')
             error=''
             for key,part in _team_parts(snapshot):
-                refs,details=parse_tabs_browser_snapshot(part,roster,games,as_of)
-                if refs.empty:continue
+                refs,details=parse_tabs_browser_snapshot(part,roster,games,as_of,saved=older)
+                if refs.empty or (older and not _complete_rotation(refs)):continue
                 previous=entries.get(key)
+                if older and previous and pd.Timestamp(previous[0]['source_updated_at'])==pd.Timestamp(part['source_updated_at']) and _complete_rotation(previous[1]):
+                    continue
                 if previous and ((_complete_rotation(previous[1]) and not _complete_rotation(refs)) or
                         pd.Timestamp(previous[0]['source_updated_at'])>pd.Timestamp(part['source_updated_at'])):
                     # A search/position filter or delayed response is not a new rotation.
@@ -146,7 +165,7 @@ def resolve_browser_result(value, saved_snapshot, roster, games, as_of=None):
             error=str(exc)
     elif isinstance(value,dict):
         error=str(value.get('error') or error)[:250]
-    if not entries:return None,None,saved_snapshot,error
+    if not entries:return None,None,saved_snapshot,error or 'No complete Tabs rotation was available for this game.'
     ordered=[entries[key] for key in sorted(entries)]
     refs=pd.concat([item[1] for item in ordered],ignore_index=True)
     refs.attrs['incomplete_teams']=sorted({team for _,r,_ in ordered for team in r.attrs.get('incomplete_teams',[])})
@@ -158,11 +177,18 @@ def resolve_browser_result(value, saved_snapshot, roster, games, as_of=None):
     return refs,details,stored,error
 
 
-def _apply_browser_result(value,roster,games):
-    refs,details,saved,error=resolve_browser_result(value,st.session_state.get('tabs_browser_saved_snapshot'),roster,games)
+def _apply_browser_result(value,roster,games,*,accept_older=False):
+    refs,details,saved,error=resolve_browser_result(value,st.session_state.get('tabs_browser_saved_snapshot'),roster,games,
+                                                   accept_older=accept_older)
     st.session_state['tabs_browser_last_result']=value
     st.session_state['tabs_browser_saved_snapshot']=saved
     return refs,details,error
+
+
+def _save_older_update(value,roster,games):
+    refs,_,_=_apply_browser_result(value,roster,games,accept_older=True)
+    st.session_state['tabs_minutes_reference']=refs
+    _refresh_dashboard()
 
 
 def _remember_browser_result(roster, games):
@@ -190,16 +216,34 @@ def render_tabs_comparison(ui,roster,games):
             key='tabs_minutes_browser',on_result_change=lambda:_remember_browser_result(roster,games))
         value=result.result
         refs,details,error=_apply_browser_result(value,roster,games)
-        ui.caption('Keep TabsNBA and this app open in Chrome. Connector 0.3.0 compares minutes and stat projections in either Projections or Props view and checks every 30 seconds. Timestamp-only updates stay in this panel. Select All games and clear Tabs filters for full coverage.')
-        ui.caption('Each team’s last valid Tabs rotation is saved privately in this browser. Filtering to one team or player cannot erase the other saved rotations. Saved minutes stay in projections until that team has a valid fresh update; the live minutes check remains pending.')
+        ui.caption('Connector 0.4.0 checks every 30 seconds in the background while this dashboard is open. Stay signed in to TabsNBA in the same Chrome profile. For a specific If/Then scenario, click the connector on that TabsNBA tab. Click it on this dashboard to resume automatic sync.')
+        snapshot=value.get('snapshot') if isinstance(value,dict) and value.get('ok') else None
+        if isinstance(snapshot,dict) and snapshot.get('saved_only') is True:
+            preview,_,_,reason=resolve_browser_result({'ok':True,'snapshot':snapshot},None,roster,games,accept_older=True)
+            if preview is not None:
+                current={(r['team'],r['opponent'],r['day']):r for r in minutes_metadata(refs)}
+                available=[]
+                for row in minutes_metadata(preview):
+                    old=current.get((row['team'],row['opponent'],row['day']))
+                    if old is None or row['published']>old['published'] or (
+                            not old['complete'] and row['published']==old['published']):
+                        available.append(row['team'])
+                if available:
+                    stamp=pd.Timestamp(snapshot['source_updated_at']).tz_convert('America/Denver').strftime('%b %d, %I:%M %p %Z')
+                    ui.button(f"Use {stamp} as saved minutes for {', '.join(available)}",
+                              on_click=_save_older_update,args=(value,roster,games),
+                              help='Blend these complete rotations with your minutes. Live minutes and stat checks will stay pending until Tabs publishes a fresh update.')
+            elif reason:
+                ui.caption(reason)
+        ui.caption('This browser saves the last valid rotation for each game. Saved minutes stay in the blend while live checks are pending. Older first reads require your approval.')
         if refs is None:
-            ui.info('Waiting for a current Tabs comparison. Missing data remains unchecked.')
+            ui.info('No matching minutes saved for the loaded games. Checks are pending.')
             if error:ui.caption(error)
             return None
         if refs.source_saved.any():
             saved_refs=refs.loc[refs.source_saved]
             names=', '.join(sorted(saved_refs.Team.unique()))
-            ui.warning(f'Using saved Tabs minutes for {names}. Blended projections are preserved; their live minutes check is pending. Select all teams in Tabs to refresh the whole slate.')
+            ui.warning(f'Using saved Tabs minutes for {names}. Live checks are pending.')
             if error:ui.caption(error)
         coverage=refs.groupby(['Team','Opponent','source_saved','source_updated_at','scenario'],dropna=False).agg(Players=('PLAYER_ID','size'),Minutes=('minutes','sum')).reset_index()
         coverage['Status']=coverage.source_saved.map({True:'Saved Tabs minutes',False:'Live Tabs minutes'})

@@ -39,13 +39,15 @@ export default function({data,parentElement}) {
         const value=event.detail||{};
         if(value.rows) {rows=value.rows;draw();}
         button.disabled=value.state==='checking';
-        feedback.textContent=value.message||'';
+        const kept=value.state==='unavailable' && summarize(data.scopes||[],rows).teams.some(
+            row=>!row.missing && row.status!=='partial');
+        feedback.textContent=(value.message||'')+(kept?' Your saved minutes are preserved.':'');
     }
     button.hidden=!data.browser;
     if(!data.browser)feedback.textContent='CSV snapshot — upload a new export in TabsNBA minutes comparison to update.';
     button.onclick=()=>{
         if(typeof window.nbaTabsMinutesRefresh==='function')window.nbaTabsMinutesRefresh();
-        else feedback.textContent='Connection unavailable. Open TabsNBA with the connector ON; your saved minutes are preserved.';
+        else feedback.textContent='Connection unavailable. Check Tabs minutes comparison in Chrome and refresh this dashboard.';
     };
     window.addEventListener(EVENT,receive);
     draw();

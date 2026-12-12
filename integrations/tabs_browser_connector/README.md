@@ -1,73 +1,51 @@
-# Tabs minutes comparison
+# Tabs minutes comparison 0.4.0
 
-This Chrome extension reads the TabsNBA projection table and chosen If/Then scenario,
-whether you are browsing **Projections or Props**. The prop app compares those minutes with
-your own approved minutes. Version 0.3.0 also reads displayed PTS, REB, AST, 3PM,
-STL, BLK and TOV totals. Sportsbook Edges shows **Tabs disagrees** when their stat
-projection is on the opposite side of the exact betting line from our pick. PRA
-uses their points + rebounds + assists. This extra flag does not change model
-projections, rankings or the More robust filter. It never edits either site's
-minutes or saved plays.
+The connector reads the signed-in TabsNBA projections page in the background while
+the props dashboard is open in Chrome. It reads the displayed rotation, OUT labels,
+stat totals, slate date, publication time and scenario. It never changes saved plays
+or minutes.
 
-To update an existing installation, reload **Tabs minutes comparison** on Chrome's
-Extensions page, then refresh TabsNBA and click the extension so it shows **ON**.
-Missing, stale, OUT and zero-minute stat comparisons do not produce disagreement
-flags. An old connector continues supplying minutes until it is updated.
+## Set up
 
-## Connection
+1. Use Chrome 116 or later. For an existing install, open Manage Extensions and
+   click **Reload** on **Tabs minutes comparison**. For a first installation, use
+   Developer mode and **Load unpacked** on this folder.
+2. Stay signed in to TabsNBA in that Chrome profile. Refresh the props dashboard
+   and select **TabsNBA minutes comparison → Browser connection**.
+3. Look for **Connected · Background sync** and the source publication time.
+   No separate TabsNBA tab or toolbar click is required for background sync.
 
-1. After approving installation, open Chrome's Extensions page, enable Developer mode, and
-   choose **Load unpacked** for this folder.
-2. Reload the TabsNBA projections page and the prop app so Chrome can attach the connector.
-3. On the Tabs projections tab you want to use, click **Tabs minutes comparison** in Chrome's
-   Extensions menu. Its badge changes to **ON**. This explicitly selects one tab, so another
-   Tabs window cannot overwrite your scenario. Reconnect after restarting Chrome.
-4. Keep TabsNBA and `https://cktest2.streamlit.app/` open in the same Chrome profile. In
-   Sportsbook Edges, choose **TabsNBA → Browser connection**. Choose **All games**, clear
-   player/team/position filters and turn off Showdown CPT in Tabs for full-slate coverage.
+The dashboard checks every 30 seconds. The hidden page is reused for up to five
+minutes and released after two minutes without requests. A manual refresh checks
+the current table. Only TabsNBA can publish newer numbers.
 
-The model checks the source every 30 seconds. In Props view, the connector briefly renders
-the full Projections table and restores Props synchronously, before the browser paints.
-This includes players with no prop lines and explicit OUT rows, which Props omits. Filters,
-the If/Then scenario, personal edits and scroll position are preserved. Every check reads the
-current full table; it does not keep stale minutes connected by relabeling an old snapshot.
-Tabs itself determines when its projections update; this does not force a network refresh
-or bypass membership.
-Only changed comparisons refresh the app's flags. Missing players remain unchecked. Only an
-explicitly displayed OUT row becomes a zero-minute comparison. Its source/scenario remains
-visible; it does not become an injury override in your model.
+## Scenarios and fallback
 
-Personal minute/boost edits on Tabs suspend the independent browser comparison. You can
-instead export a CSV and use **CSV upload**, which reads the separate **Tabs Min** column.
-CSV imports require the selected scenario and visible publication time and do not auto-refresh.
-CSV stat comparisons additionally require matching Tabs Min and My Min and a zero
-Boost % on that row; edited totals are never treated as independent Tabs projections.
-Publication timestamps over two hours old cannot clear the minutes check. Closing the connected
-Tabs tab, leaving the projections page entirely, or losing access retains the last validated
-snapshot for each team and its matching game. Filtering Tabs to one team cannot erase the
-other teams; a partial player/search view cannot replace a complete team backup.
-The prop app labels it **Saved Tabs minutes**, preserves the
-original timestamp and blend, and leaves the current minutes check pending. Fresh valid data
-replaces it automatically on reconnection. Switching between Projections and Props stays connected.
+For a specific If/Then scenario, open TabsNBA Projections, choose the scenario and
+click the extension there. **ON** marks the selected tab. Keep that tab open while
+using the scenario. The reader restores the original view after reading the full
+projection table. Use All games, no filters, no personal edits and Showdown CPT off
+for full coverage. Click the extension on the props dashboard to return to automatic
+sync. Closing a selected custom scenario retains its saved comparison for the slate
+until you reconnect or resume automatic sync.
 
-## Access and privacy
+If Chrome or TabsNBA blocks embedded access, the connector can use one existing
+Projections tab automatically. With multiple tabs, explicitly select one. If the
+session expired, sign in to TabsNBA again. CSV upload is also available.
 
-- Access is limited to `app.tabsnba.com` and `cktest2.streamlit.app`; actual readers run on
-  `/projections` and the prop app, respectively. No all-sites, cookies, browsing history,
-  downloads or web-request permissions.
-- Reads visible names, team/opponent, minutes, stat totals, OUT labels, scenario, slate date and update time.
-  No login details, hidden application state or authentication tokens are read.
-- No external fetches. Chrome relays the data to your own open prop-app tab; Streamlit receives
-  it in that tab's private session. Nothing is published to GitHub or shared with other visitors.
-- The extension stores only the selected source tab ID, in Chrome session storage. No paid
-  projection dataset is saved by the extension. Disable/remove the extension to disconnect.
-- The prop app stores its last Python-validated snapshot in this browser's local storage so it
-  survives page refreshes and app restarts. It is never bundled, globally cached or shared with
-  other visitors. Restores revalidate the slate, players and original capture/publication times;
-  a snapshot cannot carry into a different game. Clearing site data removes this backup.
+## Freshness and privacy
 
-After installation, check the connection status in Sportsbook Edges. Before Tabs publishes a slate,
-the comparison stays unchecked. Automated tests cover parsing,
-timestamps, identity matching, stale/edited data, missing rows, message routing and avoiding
-dashboard reruns on unchanged polls. The prop app's embedded frame is supported within the same
-approved `cktest2.streamlit.app` origin; frames on other sites cannot request the comparison.
+- Only a verified update within two hours can pass the minutes and stat checks.
+  Each team's last validated rotation remains saved in the dashboard browser
+  for that date and opponent. An older or partial reply cannot overwrite a newer
+  complete rotation.
+- If your first read comes late, you can explicitly use a complete same-day
+  publication up to 12 hours old as saved minutes. The original timestamp stays
+  visible. Live checks remain pending until a fresh publication arrives.
+- Access is limited to the projections page on app.tabsnba.com and the dashboard
+  at cktest2.streamlit.app. Chrome's offscreen document loads the normal site.
+  No cookies, credentials, hidden data, downloads or browsing history are read.
+- The extension keeps the chosen tab ID and custom scenario slate date in
+  Chrome session storage. The dashboard stores validated backups in local storage
+  and uses them in the private Streamlit session. No data is committed to the repo.
+  Disable the extension to stop the connection.

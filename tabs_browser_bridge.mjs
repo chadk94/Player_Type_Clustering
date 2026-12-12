@@ -36,16 +36,16 @@ export default function({data,parentElement,setStateValue}) {
         if (hash!==last) {last=hash;setStateValue('result',value);}
     }
     function unavailable(message) {
-        status.textContent=saved ? `Using saved Tabs minutes · ${message}` : message;
+        status.textContent=message;
         publish({ok:false,error:message,...(saved?{saved_snapshot:saved}:{})});
-        announce('unavailable',saved?'Could not pull newer minutes. Your saved minutes are preserved.':message);
+        announce('unavailable',message);
     }
     function request() {
         if (disposed || waiting) return;
         waiting=crypto.randomUUID();
-        announce('checking','Checking the latest minutes displayed on your connected Tabs page…');
+        announce('checking','Checking TabsNBA…');
         window.postMessage({channel:'nba-tabs-minutes-v1',type:'request',id:waiting},location.origin);
-        timeout=setTimeout(()=>{waiting=null;unavailable('Browser connector unavailable. Open both sites in Chrome with the connector enabled.');},8000);
+        timeout=setTimeout(()=>{waiting=null;unavailable('Chrome connector did not reply. Enable Tabs minutes comparison in Chrome and refresh this dashboard.');},20000);
     }
     function receive(event) {
         const msg=event.data;
@@ -56,9 +56,12 @@ export default function({data,parentElement,setStateValue}) {
         const s=value.snapshot;
         if (JSON.stringify(s).length>300000) {unavailable('Tabs comparison too large.');return;}
         const version=/^\d+\.\d+\.\d+$/.test(s.connector_version||'') ? ` · Connector ${s.connector_version}` : ' · Connector version not reported';
-        status.textContent=`Connected${version} · ${s.scope} · ${s.scenario} · Tabs updated ${new Date(s.source_updated_at).toLocaleTimeString([], {hour:'numeric',minute:'2-digit'})}`;
+        const mode={background:'Background sync',selected:'Selected tab',open:'Open tab'}[value.connection];
+        const at=new Date(s.source_updated_at).toLocaleTimeString('en-US',{hour:'numeric',minute:'2-digit',timeZone:'America/Denver',timeZoneName:'short'});
+        const stale=s.saved_only===true ? ' · Over two hours old. Live checks pending.' : '';
+        status.textContent=['Connected',mode].filter(Boolean).join(' · ')+version+' · '+s.scope+' · '+s.scenario+' · Tabs updated '+at+stale;
         publish({...value,...(saved?{saved_snapshot:saved}:{})});
-        announce('checked','Tabs checked. The update time above is Tabs’ publication time, not the time of this check.');
+        announce('checked',stale ? 'Connected. Tabs last published at '+at+'. Live checks pending.' : 'Tabs checked. Times show when Tabs published the projections.');
     }
     window.addEventListener('message',receive);
     button.onclick=request;

@@ -172,6 +172,40 @@ dashboard()
                 self.assertEqual(self.app.session_state['dashboard_runs'], 1)
                 self.assertEqual(self.app.session_state['edges_runs'], 1)
 
+    def test_older_tabs_first_read_blends_only_after_approval_and_keeps_pending_status(self):
+        import tabs_minutes
+        import pandas as pd
+        from tests.test_tabs_minutes import browser, NOW
+        rows=[dict(Player=f'Player {i}',Team='POR',Opp='MIN',minutes=40,status='Projected') for i in range(6)]
+        value={'ok':True,'snapshot':browser()|dict(saved_only=True,rows=rows,
+            source_updated_at=(NOW-pd.Timedelta(hours=5)).isoformat())}
+        resolve=tabs_minutes.resolve_browser_result
+        self.storage=None
+        self.queue=[]
+        with patch.object(tabs_minutes,'_browser_component',return_value=lambda **kw: SimpleNamespace(result=value)), \
+             patch.object(tabs_minutes,'resolve_browser_result',side_effect=lambda *a,**kw:resolve(*a,as_of=NOW,**kw)):
+            self.app=AppTest.from_string('''
+import pandas as pd
+import streamlit as st
+from tabs_minutes import render_tabs_comparison
+from tests.test_tabs_minutes import GAME
+roster=pd.DataFrame([dict(PLAYER_ID=i,PLAYER_NAME=f'Player {i}',TEAM_ABBREVIATION='POR') for i in range(6)])
+@st.fragment(key='projection_dashboard')
+def dashboard():
+    st.session_state['tabs_minutes_reference']=render_tabs_comparison(st,roster,[GAME])
+dashboard()
+''').run()
+            self.assertFalse(self.app.exception,[e.message for e in self.app.exception])
+            self.assertIsNone(self.app.session_state['tabs_minutes_reference'])
+            button=next(b for b in self.app.button if 'as saved minutes for POR' in b.label)
+            self.queue=[self.fragment(button)]
+            button.click().run()
+            self.assertFalse(self.app.exception,[e.message for e in self.app.exception])
+            refs=self.app.session_state['tabs_minutes_reference']
+            self.assertTrue(refs.source_saved.all())
+            self.assertEqual(refs.minutes.sum(),240)
+            self.assertFalse(any('as saved minutes for POR' in b.label for b in self.app.button))
+
     def test_tabs_timestamp_callback_is_local_but_real_changes_refresh_parent(self):
         import streamlit as st
         import tabs_minutes

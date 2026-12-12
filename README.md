@@ -1747,14 +1747,18 @@ Own-player, opponent, teammate-absence, and possible-return risks remain separat
 does not blur their different effects on an Over or Under.
 
 - **Minutes:** TabsNBA is the default independent comparison, via the prepared Chrome connector
-  or a private CSV upload. Connector 0.2.0 reads the full unedited projection table in either
-  Projections or Props view. In Props it renders Projections briefly and restores Props before
-  the browser paints, preserving filters, scroll position and the selected If/Then scenario.
+  or a private CSV upload. [Connector 0.4.0](integrations/tabs_browser_connector/README.md)
+  reads the signed-in page in the background in Chrome. Select a specific tab with the
+  toolbar action to use a custom If/Then scenario. Click the action on the dashboard
+  to return to automatic sync. If embedded access fails, one open Projections tab can
+  supply the comparison. Multiple tabs require explicit selection.
   It refreshes the shared projection snapshot only
   when its contents change. The connection appears above the tabs so every page uses it.
   The CSV reads **Tabs Min**, never **My Min** or fantasy-platform player IDs. Match player,
   team, opponent and Eastern slate date; explicit browser OUT rows can supply zero, while
-  absent CSV rows never imply zero. Tabs publication time must be verified and within two hours.
+  absent CSV rows never imply zero. Live checks require a verified publication within two hours.
+  A first read of a complete same-day rotation up to 12 hours old may be used as saved
+  minutes only with explicit approval. Live checks remain pending.
   The last validated browser snapshot is backed up in the user's browser local storage and
   restored into their private Streamlit session; it is never bundled or globally cached.
   Backups are retained separately for each team and exact game date/opponent. Viewing one team
@@ -1859,8 +1863,8 @@ only to that individual preview. PRA and probabilities follow the new final proj
 **Tabs minutes last updated** appears above the plays in both game and full-slate views.
 It reports the source publication time in Denver time for the exact dated matchup, identifies
 saved/stale/partial/missing rotations, and offers per-team details for the full slate.
-**Refresh Tabs minutes** immediately asks the existing Chrome connector to read its connected
-Tabs page; it does not relabel an old publication as new or discard the saved backup on failure.
+**Refresh Tabs minutes** asks the connector for the latest displayed data while preserving
+the original publication time and previous backups.
 **Open TabsNBA** opens the source site. CSV mode requires a new upload. Timestamp display updates
 stay in the browser; changed allocations still use the existing shared projection refresh.
 The downloadable review snapshot includes all scenario details for later comparison with results.
