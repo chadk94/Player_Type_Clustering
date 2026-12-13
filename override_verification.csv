@@ -92,6 +92,8 @@ off,Cooper Flagg,2,True,2.0
 off,Andrew Wiggins,4,True,4.0
 off,Karlo Matković,9,True,9.0
 off,Scoot Henderson,6,True,6.0
+off,Tristan da Silva,0,True,0.0
+off,Kobe Sanders,0,True,0.0
 def,Scottie Barnes,8,True,8.0
 def,Anthony Davis,1,True,1.0
 def,Rudy Gobert,1,True,1.0
@@ -250,3 +252,7 @@ def,Peyton Watson,11,True,11.0
 def,Jordan Goodwin,11,True,11.0
 def,VJ Edgecombe,11,True,11.0
 def,Reed Sheppard,4,True,4.0
+def,Ayo Dosunmu,11,True,11.0
+def,Daniss Jenkins,11,True,11.0
+def,Bilal Coulibaly,11,True,11.0
+def,Kris Murray,11,True,11.0

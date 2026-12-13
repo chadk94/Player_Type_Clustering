@@ -148,7 +148,7 @@ PLAYER_ID,PLAYER_NAME,WorkbookPlayerName,TEAM_ABBREVIATION,TEAM_ID,SEASON_ID,PRO
 1629130,Duncan Robinson,Duncan Robinson,DET,1610612765,22026,26.905303030303035,22025.0,True,True,preseason_historical_prior,0.0,Catch & Shoot Wing,analyst_review,12.0,Non-POA Wing,analyst_review
 1630198,Isaiah Joe,Isaiah Joe,DET,1610612765,22026,19.905303030303035,22025.0,True,True,preseason_historical_prior,0.0,Catch & Shoot Wing,analyst_review,0.0,Non POA Guard,analyst_review
 1641842,Ronald Holland II,Ronald Holland II,DET,1610612765,22026,19.405303030303035,22025.0,True,True,preseason_historical_prior,4.0,Spot-Up Role Player,analyst_review,6.0,Long Wing/Secondary POA,analyst_review
-1642450,Daniss Jenkins,Daniss Jenkins,DET,1610612765,22026,17.405303030303035,22025.0,True,True,preseason_historical_prior,6.0,Secondary Playmaker,analyst_review,4.0,Pesky Guard,analyst_review
+1642450,Daniss Jenkins,Daniss Jenkins,DET,1610612765,22026,17.405303030303035,22025.0,True,True,preseason_historical_prior,6.0,Secondary Playmaker,analyst_review,11.0,POA Defender,manual_override
 1630194,Paul Reed,Paul Reed,DET,1610612765,22026,16.81439393939394,22025.0,True,True,preseason_historical_prior,1.0,Athletic Roll Man,analyst_review,7.0,Turtles,analyst_review
 1629750,Javonte Green,Javonte Green,DET,1610612765,22026,5.81439393939394,22025.0,True,False,preseason_historical_prior,4.0,Spot-Up Role Player,analyst_review,8.0,High Stock + D,analyst_review
 1628989,Kevin Huerter,Kevin Huerter,DET,1610612765,22026,5.81439393939394,22025.0,True,False,preseason_historical_prior,0.0,Catch & Shoot Wing,analyst_review,12.0,Non-POA Wing,analyst_review
@@ -220,7 +220,7 @@ PLAYER_ID,PLAYER_NAME,WorkbookPlayerName,TEAM_ABBREVIATION,TEAM_ID,SEASON_ID,PRO
 201572,Brook Lopez,Brook Lopez,LAC,1610612746,22026,19.94557802515804,22025.0,True,True,preseason_historical_prior,9.0,Stretch Big,historical_named_role,7.0,Turtles,historical_named_role
 1630543,Isaiah Jackson,Isaiah Jackson,LAC,1610612746,22026,19.94557802515804,22025.0,True,True,preseason_historical_prior,1.0,Athletic Roll Man,analyst_review,1.0,Rim Protector,analyst_review
 203078,Bradley Beal,Bradley Beal,LAC,1610612746,22026,17.945578025158042,22025.0,True,True,preseason_historical_prior,6.0,Secondary Playmaker,analyst_review,0.0,Non POA Guard,analyst_review
-1642920,Kobe Sanders,Kobe Sanders,LAC,1610612746,22026,9.945578025158044,22025.0,True,False,preseason_historical_prior,6.0,Secondary Playmaker,analyst_review,6.0,Long Wing/Secondary POA,analyst_review
+1642920,Kobe Sanders,Kobe Sanders,LAC,1610612746,22026,9.945578025158044,22025.0,True,False,preseason_historical_prior,0.0,Catch & Shoot Wing,manual_override,6.0,Long Wing/Secondary POA,analyst_review
 1642949,Yanic Konan Niederhäuser,Yanic Konan Niederhäuser,LAC,1610612746,22026,7.945578025158043,,False,False,missing_historical_profile,1.0,Athletic Roll Man,analyst_review,1.0,Rim Protector,analyst_review
 1642394,Baba Miller,Baba Miller,LAC,1610612746,22026,0.0,,False,False,missing_historical_profile,1.0,Athletic Roll Man,manual_override,12.0,Non-POA Wing,manual_override
 1642353,Cam Christie,Cam Christie,LAC,1610612746,22026,0.0,,False,False,missing_historical_profile,4.0,Spot-Up Role Player,analyst_review,0.0,Non POA Guard,analyst_review
@@ -259,7 +259,7 @@ PLAYER_ID,PLAYER_NAME,WorkbookPlayerName,TEAM_ABBREVIATION,TEAM_ID,SEASON_ID,PRO
 1630191,Isaiah Stewart,Isaiah Stewart,MEM,1610612763,22026,16.0,22025.0,True,True,preseason_historical_prior,9.0,Stretch Big,analyst_review,1.0,Rim Protector,analyst_review
 1630590,Scotty Pippen Jr.,Scotty Pippen Jr.,MEM,1610612763,22026,14.0,22025.0,True,True,preseason_historical_prior,2.0,Primary Ball Handler,historical_named_role,4.0,Pesky Guard,manual_override
 1642285,Cam Spencer,Cam Spencer,MEM,1610612763,22026,12.0,22025.0,True,True,preseason_historical_prior,2.0,Primary Ball Handler,manual_override,4.0,Pesky Guard,historical_named_role
-1631200,Kris Murray,Kris Murray,MEM,1610612763,22026,12.0,22025.0,True,True,preseason_historical_prior,4.0,Spot-Up Role Player,analyst_review,12.0,Non-POA Wing,analyst_review
+1631200,Kris Murray,Kris Murray,MEM,1610612763,22026,12.0,22025.0,True,True,preseason_historical_prior,4.0,Spot-Up Role Player,analyst_review,11.0,POA Defender,manual_override
 1642366,Quinten Post,Quinten Post,MEM,1610612763,22026,6.0,22025.0,True,False,preseason_historical_prior,9.0,Stretch Big,analyst_review,7.0,Turtles,analyst_review
 1642942,Jahmai Mashack,Jahmai Mashack,MEM,1610612763,22026,0.0,22025.0,True,False,preseason_historical_prior,4.0,Spot-Up Role Player,analyst_review,4.0,Pesky Guard,manual_override
 1642914,Javon Small,Javon Small,MEM,1610612763,22026,0.0,22025.0,True,False,preseason_historical_prior,2.0,Primary Ball Handler,manual_override,0.0,Non POA Guard,analyst_review
@@ -311,7 +311,7 @@ PLAYER_ID,PLAYER_NAME,WorkbookPlayerName,TEAM_ABBREVIATION,TEAM_ID,SEASON_ID,PRO
 1630183,Jaden McDaniels,Jaden McDaniels,MIN,1610612750,22026,33.99084961873412,22025.0,True,True,preseason_historical_prior,0.0,Catch & Shoot Wing,analyst_review,11.0,POA Defender,manual_override
 1630163,LaMelo Ball,LaMelo Ball,MIN,1610612750,22026,31.990849618734114,22025.0,True,True,preseason_historical_prior,2.0,Primary Ball Handler,analyst_review,0.0,Non POA Guard,analyst_review
 203497,Rudy Gobert,Rudy Gobert,MIN,1610612750,22026,31.990849618734114,22025.0,True,True,preseason_historical_prior,8.0,Traditional Center,historical_named_role,1.0,Rim Protector,manual_override
-1630245,Ayo Dosunmu,Ayo Dosunmu,MIN,1610612750,22026,27.990849618734114,22025.0,True,True,preseason_historical_prior,6.0,Secondary Playmaker,analyst_review,4.0,Pesky Guard,analyst_review
+1630245,Ayo Dosunmu,Ayo Dosunmu,MIN,1610612750,22026,27.990849618734114,22025.0,True,True,preseason_historical_prior,6.0,Secondary Playmaker,analyst_review,11.0,POA Defender,manual_override
 1630228,Jonathan Kuminga,Jonathan Kuminga,MIN,1610612750,22026,27.990849618734114,22025.0,True,True,preseason_historical_prior,5.0,High Usage Wing,analyst_review,5.0,Big Wing Defender,manual_override
 1642866,Joan Beringer,Joan Beringer,MIN,1610612750,22026,15.990849618734114,,False,True,missing_historical_profile,1.0,Athletic Roll Man,manual_override,1.0,Rim Protector,manual_override
 1630545,Terrence Shannon Jr.,Terrence Shannon Jr,MIN,1610612750,22026,15.990849618734114,22025.0,True,True,preseason_historical_prior,4.0,Spot-Up Role Player,analyst_review,12.0,Non-POA Wing,analyst_review
@@ -383,7 +383,7 @@ PLAYER_ID,PLAYER_NAME,WorkbookPlayerName,TEAM_ABBREVIATION,TEAM_ID,SEASON_ID,PRO
 1628976,Wendell Carter Jr.,Wendell Carter Jr.,ORL,1610612753,22026,29.9932063285006,22025.0,True,True,preseason_historical_prior,9.0,Stretch Big,historical_named_role,7.0,Turtles,manual_override
 1630591,Jalen Suggs,Jalen Suggs,ORL,1610612753,22026,27.984902952223557,22025.0,True,True,preseason_historical_prior,6.0,Secondary Playmaker,analyst_review,11.0,POA Defender,analyst_review
 1641710,Anthony Black,Anthony Black,ORL,1610612753,22026,25.9932063285006,22025.0,True,True,preseason_historical_prior,6.0,Secondary Playmaker,analyst_review,6.0,Long Wing/Secondary POA,analyst_review
-1641783,Tristan da Silva,Tristan da Silva,ORL,1610612753,22026,17.9932063285006,22025.0,True,True,preseason_historical_prior,4.0,Spot-Up Role Player,analyst_review,6.0,Long Wing/Secondary POA,manual_override
+1641783,Tristan da Silva,Tristan da Silva,ORL,1610612753,22026,17.9932063285006,22025.0,True,True,preseason_historical_prior,0.0,Catch & Shoot Wing,manual_override,6.0,Long Wing/Secondary POA,manual_override
 1629048,Goga Bitadze,Goga Bitadze,ORL,1610612753,22026,13.993206328500603,22025.0,True,True,preseason_historical_prior,8.0,Traditional Center,analyst_review,1.0,Rim Protector,analyst_review
 1642859,Jase Richardson,Jase Richardson,ORL,1610612753,22026,11.993206328500603,22025.0,True,True,preseason_historical_prior,6.0,Secondary Playmaker,analyst_review,0.0,Non POA Guard,analyst_review
 1642869,Noah Penda,Noah Penda,ORL,1610612753,22026,7.993206328500603,22025.0,True,False,preseason_historical_prior,6.0,Secondary Playmaker,analyst_review,8.0,High Stock + D,analyst_review
@@ -530,7 +530,7 @@ PLAYER_ID,PLAYER_NAME,WorkbookPlayerName,TEAM_ABBREVIATION,TEAM_ID,SEASON_ID,PRO
 1642273,Kyshawn George,Kyshawn George,WAS,1610612764,22026,28.0,22025.0,True,True,preseason_historical_prior,6.0,Secondary Playmaker,analyst_review,6.0,Long Wing/Secondary POA,analyst_review
 1629028,Deandre Ayton,Deandre Ayton,WAS,1610612764,22026,18.0,22025.0,True,True,preseason_historical_prior,8.0,Traditional Center,analyst_review,1.0,Rim Protector,analyst_review
 1642848,Tre Johnson,Tre Johnson,WAS,1610612764,22026,18.0,22025.0,True,True,preseason_historical_prior,0.0,Catch & Shoot Wing,analyst_review,0.0,Non POA Guard,analyst_review
-1641731,Bilal Coulibaly,Bilal Coulibaly,WAS,1610612764,22026,16.0,22025.0,True,True,preseason_historical_prior,4.0,Spot-Up Role Player,analyst_review,6.0,Long Wing/Secondary POA,analyst_review
+1641731,Bilal Coulibaly,Bilal Coulibaly,WAS,1610612764,22026,16.0,22025.0,True,True,preseason_historical_prior,4.0,Spot-Up Role Player,analyst_review,11.0,POA Defender,manual_override
 203114,Khris Middleton,Khris Middleton,WAS,1610612764,22026,16.0,22025.0,True,True,preseason_historical_prior,5.0,High Usage Wing,historical_named_role,12.0,Non-POA Wing,manual_override
 1642860,Will Riley,Will Riley,WAS,1610612764,22026,12.0,22025.0,True,True,preseason_historical_prior,5.0,High Usage Wing,analyst_review,12.0,Non-POA Wing,manual_override
 1630551,Justin Champagnie,Justin Champagnie,WAS,1610612764,22026,8.0,22025.0,True,False,preseason_historical_prior,4.0,Spot-Up Role Player,analyst_review,6.0,Long Wing/Secondary POA,analyst_review

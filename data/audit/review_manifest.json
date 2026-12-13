@@ -2,10 +2,10 @@
   "reviewed_players": 100,
   "missing_named_roles": 0,
   "manual_override_counts": {
-    "OFF": 93,
-    "DEF": 158
+    "OFF": 95,
+    "DEF": 162
   },
-  "manual_override_file_sha256": "c97cbe3e1c362a3ab2cf4c9bd046f67b287a4b6337310db289eb8562e4a6dbb0",
+  "manual_override_file_sha256": "c28745d5cf6a01d3e6dbc810f821a409eb6981ae20eebba796b827d19f55c2f0",
   "additional_reference_reviews": 90,
   "low_minute_reviews": 33,
   "league_coverage_reviews": 176,
@@ -18,5 +18,5 @@
   "additional_players_with_changed_roles": 342,
   "unchanged_workbook_minutes": true,
   "named_eligible_players": 285,
-  "role_policy_version": "58d0c1630abd5eb874b6d908954d9a92bd138651fe14f59c871dfde0a1a40a21"
+  "role_policy_version": "723176f0f6ef2adb1f79acd6c5da7b40b3ada983e87cac2ae26a3b9d7ff1a1d0"
 }

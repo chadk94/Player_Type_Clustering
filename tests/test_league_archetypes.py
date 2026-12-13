@@ -89,13 +89,14 @@ class LeagueArchetypeTests(unittest.TestCase):
         self.assertEqual(hashlib.sha256(payload).hexdigest(),
                          '0be22566154b6d54b79613aa8f41ee8ee9906cb485bf6c62f675a65c65c0e93a')
         approved = pd.read_csv(ROOT/'data/audit/roles_approved_2026-12-13.csv')
-        # The second checklist kept its original numbering. No. 17 was declined.
-        self.assertEqual(approved.Number.tolist(), list(range(1, 17)) + list(range(18, 23)))
+        # Preserve the checklist numbers across all three batches, including the gaps.
+        self.assertEqual(approved.Number.tolist(), list(range(1, 17)) + list(range(18, 24)) + [26, 27, 28, 29, 30])
         self.assertEqual(approved.PLAYER_ID.tolist(), [
             201935, 1631128, 1642266, 1630182, 1628983, 1628973, 201942,
             1642285, 1630558, 1642347, 1629014, 203484,
-            1642843, 203952, 1631255, 1630703, 1642883, 1631212, 1630692, 1642845, 1642263])
-        self.assertEqual(approved.Side.tolist(), ['Def'] * 7 + ['Off'] * 9 + ['Def'] * 5)
+            1642843, 203952, 1631255, 1630703, 1642883, 1631212, 1630692, 1642845, 1642263,
+            1641783, 1642920, 1630245, 1642450, 1641731, 1631200])
+        self.assertEqual(approved.Side.tolist(), ['Def'] * 7 + ['Off'] * 9 + ['Def'] * 5 + ['Off'] * 2 + ['Def'] * 4)
         before = pd.read_csv(ROOT/'data/audit/league_roster_before_2026-10-27.csv').set_index('PLAYER_ID')
         roster = pd.read_csv(ROOT/'preseason_archetypes.csv').set_index('PLAYER_ID')
         exports = {side: pd.read_csv(ROOT/name).set_index('PLAYER_ID') for side, name in
@@ -106,8 +107,17 @@ class LeagueArchetypeTests(unittest.TestCase):
         self.assertEqual(nickeil.PLAYER_NAME, 'Nickeil Alexander-Walker')
         self.assertEqual(nickeil.OffArchetype, 'Catch & Shoot Wing')
         self.assertEqual(nickeil.DefArchetype, 'Long Wing/Secondary POA')
+        # Batch three changes only da Silva's offense. Preserve the earlier defensive override.
+        self.assertEqual(roster.at[1641783, 'DefArchetype'], 'Long Wing/Secondary POA')
+        self.assertEqual(roster.at[1641783, 'DefAssignmentSource'], 'manual_override')
+        for player_id, side, original in [
+            (1628370, 'Off', 'Secondary Playmaker'), (203932, 'Off', 'Athletic Roll Man'),
+            (1642346, 'Def', 'POA Defender'), (1630598, 'Def', 'Long Wing/Secondary POA'),
+        ]:
+            self.assertEqual(roster.at[player_id, side+'Archetype'], original)
         roles = [0, 11, 11, 11, 0, 0, 12, 2, 2, 2, 0, 0,
-                 2, 4, 9, 6, 11, 11, 11, 11, 4]
+                 2, 4, 9, 6, 11, 11, 11, 11, 4,
+                 0, 0, 11, 11, 11, 11]
         self.assertEqual(len(approved), len(roles))
         for row, role in zip(approved.itertuples(), roles):
             side = row.Side
