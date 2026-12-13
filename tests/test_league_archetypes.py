@@ -9,7 +9,7 @@ import pandas as pd
 from archetype_model import load_reviews, named_roles
 from preseason_bootstrap import bootstrap
 from season_pipeline import ROOT, apply_overrides, apply_roster_rules, load_rules
-from tests.override_history import october_rules
+from tests.override_history import november_rules, october_rules
 
 
 class LeagueArchetypeTests(unittest.TestCase):
@@ -22,9 +22,12 @@ class LeagueArchetypeTests(unittest.TestCase):
         missing = before.OffCluster.isna() | before.DefCluster.isna()
         self.assertEqual(set(before.loc[missing, 'PLAYER_ID']), set(review.PLAYER_ID))
         self.assertTrue(before.loc[missing, 'PROJECTED_MIN'].eq(0).all())
+        december = pd.read_csv(ROOT/'data/audit/roles_approved_2026-12-13.csv')
         for kind in ['Off','Def']:
             self.assertTrue(after[kind+'Cluster'].isin(named_roles(load_rules(), kind.lower())).all())
-            assigned = before[kind+'Cluster'].notna()
+            # Only the explicitly approved side may differ from an existing October assignment.
+            changed = december.loc[december.Side.eq(kind), 'PLAYER_ID']
+            assigned = before[kind+'Cluster'].notna() & ~before.PLAYER_ID.isin(changed)
             for suffix in ['Cluster','Archetype','AssignmentSource']:
                 pd.testing.assert_series_equal(before.loc[assigned,kind+suffix],after.loc[assigned,kind+suffix])
         roles = [kind+suffix for kind in ['Off','Def'] for suffix in ['Cluster','Archetype','AssignmentSource']]
@@ -79,6 +82,37 @@ class LeagueArchetypeTests(unittest.TestCase):
             self.assertEqual(player[other+'Archetype'], original[other+'Archetype'])
             detail = exports[side].loc[row.PLAYER_ID]
             self.assertEqual((detail.Archetype, detail.AssignmentSource), (row.Applied, 'manual_override'))
+
+    def test_december_approvals_match_the_numbered_list_and_preserve_all_existing_rules(self):
+        previous = november_rules()
+        payload = (json.dumps(previous, indent=2, ensure_ascii=False) + '\n').encode()
+        self.assertEqual(hashlib.sha256(payload).hexdigest(),
+                         '0be22566154b6d54b79613aa8f41ee8ee9906cb485bf6c62f675a65c65c0e93a')
+        approved = pd.read_csv(ROOT/'data/audit/roles_approved_2026-12-13.csv')
+        self.assertEqual(approved.Number.tolist(), list(range(1, 13)))
+        self.assertEqual(approved.PLAYER_ID.tolist(), [
+            201935, 1631128, 1642266, 1630182, 1628983, 1628973, 201942,
+            1642285, 1630558, 1642347, 1629014, 203484])
+        self.assertEqual(approved.Side.tolist(), ['Def'] * 7 + ['Off'] * 5)
+        before = pd.read_csv(ROOT/'data/audit/league_roster_before_2026-10-27.csv').set_index('PLAYER_ID')
+        roster = pd.read_csv(ROOT/'preseason_archetypes.csv').set_index('PLAYER_ID')
+        exports = {side: pd.read_csv(ROOT/name).set_index('PLAYER_ID') for side, name in
+                   [('Off', 'player_clusters_detailed.csv'), ('Def', 'def_player_clusters_detailed.csv')]}
+        # Some players (including Josh Green) received their first label in the October review.
+        reviewed = pd.read_csv(ROOT/'archetype_league_reviews.csv').set_index('PLAYER_ID')
+        for row, role in zip(approved.itertuples(), [0, 11, 11, 11, 0, 0, 12, 2, 2, 2, 0, 0]):
+            side = row.Side
+            old = before.at[row.PLAYER_ID, side+'Archetype']
+            if pd.isna(old):
+                old = reviewed.at[row.PLAYER_ID, side+'Archetype']
+            self.assertEqual(old, row.Previous)
+            self.assertEqual(previous[side.upper()+'_CLUSTER_NAMES'][str(role)], row.Applied)
+            for frame, prefix in [(roster, side), (exports[side], '')]:
+                player = frame.loc[row.PLAYER_ID]
+                self.assertEqual(player.PLAYER_NAME, row.PLAYER_NAME)
+                self.assertEqual(player[prefix+'Cluster'], role)
+                self.assertEqual(player[prefix+'Archetype'], row.Applied)
+                self.assertEqual(player[prefix+'AssignmentSource'], 'manual_override')
 
     def test_regeneration_keeps_zero_minute_roles_without_fabricating_features(self):
         expected = pd.read_csv(ROOT/'preseason_archetypes.csv').set_index('PLAYER_ID')
