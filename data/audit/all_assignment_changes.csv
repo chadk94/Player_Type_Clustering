@@ -45,7 +45,7 @@ PLAYER_ID,Player,Team,In original 100,Previous offense,Offense,Previous defense,
 1642851,Kon Knueppel,CHA,True,Spot-Up Role Player,Catch & Shoot Wing,Cluster 2 (unnamed),Non-POA Wing,analyst_review,analyst_review
 1629632,Coby White,CHA,False,Secondary Playmaker,Primary Ball Handler,Non POA Guard,Non POA Guard,analyst_review,manual_override
 1629675,Naz Reid,CHA,True,Stretch Big,Stretch Big,Cluster 10 (unnamed),Turtles,analyst_review,analyst_review
-1642883,Sion James,CHA,True,Uncategorized,Spot-Up Role Player,Cluster 2 (unnamed),Long Wing/Secondary POA,analyst_review,analyst_review
+1642883,Sion James,CHA,True,Uncategorized,Spot-Up Role Player,Cluster 2 (unnamed),POA Defender,analyst_review,manual_override
 203471,Dennis Schröder,CHA,True,Secondary Playmaker,Primary Ball Handler,Cluster 13 (unnamed),Pesky Guard,analyst_review,analyst_review
 1629684,Grant Williams,CHA,False,Catch & Shoot Wing,Stretch Big,Non-POA Wing,Big Wing Defender,analyst_review,analyst_review
 1641750,Ryan Kalkbrenner,CHA,False,Traditional Center,Traditional Center,Turtles,Rim Protector,analyst_review,analyst_review
@@ -73,7 +73,7 @@ PLAYER_ID,Player,Team,In original 100,Previous offense,Offense,Previous defense,
 1628380,Zach Collins,CHI,False,,Traditional Center,,Turtles,analyst_review,analyst_review
 1630596,Evan Mobley,CLE,False,Stretch Big,Dominant Big,Rim Protector,Rim Protector,analyst_review,analyst_review
 201935,James Harden,CLE,False,Primary Ball Handler,Primary Ball Handler,Pesky Guard,Non POA Guard,historical_named_role,manual_override
-1631212,Peyton Watson,CLE,True,Uncategorized,Spot-Up Role Player,Bad/Slow Big Defender,High Stock + D,analyst_review,analyst_review
+1631212,Peyton Watson,CLE,True,Uncategorized,Spot-Up Role Player,Bad/Slow Big Defender,POA Defender,analyst_review,manual_override
 1628386,Jarrett Allen,CLE,True,Traditional Center,Athletic Roll Man,Cluster 10 (unnamed),Rim Protector,analyst_review,analyst_review
 1642281,Jaylon Tyson,CLE,True,Uncategorized,Spot-Up Role Player,POA Defender,POA Defender,analyst_review,manual_override
 1630241,Sam Merrill,CLE,True,Catch & Shoot Wing,Catch & Shoot Wing,Cluster 2 (unnamed),Non POA Guard,analyst_review,analyst_review
@@ -85,7 +85,7 @@ PLAYER_ID,Player,Team,In original 100,Previous offense,Offense,Previous defense,
 1628418,Thomas Bryant,CLE,False,,Stretch Big,,Turtles,analyst_review,analyst_review
 1642400,Tristan Enaruna,CLE,False,,Spot-Up Role Player,,Non-POA Wing,analyst_review,analyst_review
 1642878,Tyrese Proctor,CLE,False,,Secondary Playmaker,,Non POA Guard,analyst_review,analyst_review
-1642843,Cooper Flagg,DAL,False,High Usage Wing,High Usage Wing,Bad/Slow Big Defender,High Stock + D,analyst_review,analyst_review
+1642843,Cooper Flagg,DAL,False,High Usage Wing,Primary Ball Handler,Bad/Slow Big Defender,High Stock + D,manual_override,analyst_review
 1629023,P.J. Washington,DAL,False,Stretch Big,Spot-Up Role Player,Bad/Slow Big Defender,High Stock + D,analyst_review,analyst_review
 1629655,Daniel Gafford,DAL,False,Traditional Center,Traditional Center,Turtles,Rim Protector,historical_named_role,manual_override
 1630230,Naji Marshall,DAL,True,Uncategorized,Secondary Playmaker,Big Wing Defender,Big Wing Defender,analyst_review,analyst_review
@@ -151,6 +151,7 @@ PLAYER_ID,Player,Team,In original 100,Previous offense,Offense,Previous defense,
 1631106,Tari Eason,HOU,True,Uncategorized,Spot-Up Role Player,Long Wing/Secondary POA,High Stock + D,analyst_review,analyst_review
 203500,Steven Adams,HOU,True,Traditional Center,Traditional Center,Cluster 10 (unnamed),Turtles,analyst_review,analyst_review
 203935,Marcus Smart,HOU,False,Catch & Shoot Wing,Secondary Playmaker,POA Defender,POA Defender,analyst_review,manual_override
+1642263,Reed Sheppard,HOU,False,Secondary Playmaker,Secondary Playmaker,POA Defender,Pesky Guard,historical_named_role,manual_override
 203992,Bogdan Bogdanović,HOU,False,,Catch & Shoot Wing,,Non-POA Wing,manual_override,analyst_review
 1643570,Bruce Thornton,HOU,False,,Secondary Playmaker,,Non POA Guard,analyst_review,analyst_review
 203991,Clint Capela,HOU,False,,Athletic Roll Man,,Rim Protector,analyst_review,analyst_review
@@ -217,7 +218,7 @@ PLAYER_ID,Player,Team,In original 100,Previous offense,Offense,Previous defense,
 1641765,Olivier-Maxence Prosper,MEM,False,,Spot-Up Role Player,,Big Wing Defender,analyst_review,analyst_review
 1641707,Taylor Hendricks,MEM,False,,Stretch Big,,Big Wing Defender,analyst_review,analyst_review
 1642383,Walter Clayton Jr.,MEM,False,,Secondary Playmaker,Pesky Guard,Pesky Guard,analyst_review,manual_override
-203952,Andrew Wiggins,MIA,True,Uncategorized,High Usage Wing,Bad/Slow Big Defender,Long Wing/Secondary POA,analyst_review,analyst_review
+203952,Andrew Wiggins,MIA,True,Uncategorized,Spot-Up Role Player,Bad/Slow Big Defender,Long Wing/Secondary POA,manual_override,analyst_review
 1630558,Davion Mitchell,MIA,True,Secondary Playmaker,Primary Ball Handler,Cluster 13 (unnamed),POA Defender,manual_override,analyst_review
 1641796,Pelle Larsson,MIA,True,Uncategorized,Secondary Playmaker,Cluster 2 (unnamed),Long Wing/Secondary POA,analyst_review,analyst_review
 1626171,Bobby Portis,MIA,True,Stretch Big,Stretch Big,Cluster 10 (unnamed),Bad/Slow Big Defender,analyst_review,analyst_review
@@ -275,7 +276,7 @@ PLAYER_ID,Player,Team,In original 100,Previous offense,Offense,Previous defense,
 201599,DeAndre Jordan,NOP,False,,Traditional Center,,Turtles,analyst_review,analyst_review
 1643555,Jaron Pierre Jr.,NOP,False,,Spot-Up Role Player,,Non POA Guard,analyst_review,analyst_review
 1642882,Julian Reese,NOP,False,,Spot-Up Role Player,,Non-POA Wing,analyst_review,analyst_review
-1631255,Karlo Matković,NOP,False,,Athletic Roll Man,Bad/Slow Big Defender,Bad/Slow Big Defender,analyst_review,manual_override
+1631255,Karlo Matković,NOP,False,,Stretch Big,Bad/Slow Big Defender,Bad/Slow Big Defender,manual_override,manual_override
 1641723,Kobe Bufkin,NOP,False,,Spot-Up Role Player,,Non POA Guard,analyst_review,analyst_review
 1630570,Trendon Watford,NOP,False,,Secondary Playmaker,,Big Wing Defender,analyst_review,analyst_review
 1628973,Jalen Brunson,NYK,False,Primary Ball Handler,Primary Ball Handler,Pesky Guard,Non POA Guard,historical_named_role,manual_override
@@ -321,7 +322,7 @@ PLAYER_ID,Player,Team,In original 100,Previous offense,Offense,Previous defense,
 1628975,Jevon Carter,ORL,False,,Spot-Up Role Player,,Pesky Guard,analyst_review,analyst_review
 1628371,Jonathan Isaac,ORL,False,,Spot-Up Role Player,,High Stock + D,analyst_review,analyst_review
 1631103,Malaki Branham,ORL,False,,Spot-Up Role Player,,Non-POA Wing,analyst_review,analyst_review
-1642845,VJ Edgecombe,PHI,True,Secondary Playmaker,Secondary Playmaker,Cluster 13 (unnamed),Pesky Guard,analyst_review,analyst_review
+1642845,VJ Edgecombe,PHI,True,Secondary Playmaker,Secondary Playmaker,Cluster 13 (unnamed),POA Defender,analyst_review,manual_override
 203484,Kentavious Caldwell-Pope,PHI,False,Secondary Playmaker,Catch & Shoot Wing,Pesky Guard,Pesky Guard,manual_override,historical_named_role
 1629731,Dean Wade,PHI,True,Uncategorized,Spot-Up Role Player,Bad/Slow Big Defender,Big Wing Defender,analyst_review,analyst_review
 1629014,Anfernee Simons,PHI,False,Spot-Up Role Player,Catch & Shoot Wing,Non POA Guard,Non POA Guard,manual_override,manual_override
@@ -343,7 +344,7 @@ PLAYER_ID,Player,Team,In original 100,Previous offense,Offense,Previous defense,
 1630224,Jalen Green,PHX,False,Secondary Playmaker,Primary Ball Handler,Non-POA Wing,Non-POA Wing,analyst_review,analyst_review
 1642345,Oso Ighodaro,PHX,False,Traditional Center,Traditional Center,High Stock + D,Rim Protector,analyst_review,analyst_review
 1631221,Collin Gillespie,PHX,False,Secondary Playmaker,Secondary Playmaker,Long Wing/Secondary POA,Pesky Guard,historical_named_role,manual_override
-1630692,Jordan Goodwin,PHX,True,Uncategorized,Spot-Up Role Player,Long Wing/Secondary POA,Pesky Guard,analyst_review,analyst_review
+1630692,Jordan Goodwin,PHX,True,Uncategorized,Spot-Up Role Player,Long Wing/Secondary POA,POA Defender,analyst_review,manual_override
 1642346,Ryan Dunn,PHX,True,Uncategorized,Spot-Up Role Player,Bad/Slow Big Defender,POA Defender,analyst_review,analyst_review
 1628379,Luke Kennard,PHX,False,,Catch & Shoot Wing,,Non POA Guard,analyst_review,analyst_review
 1643047,CJ Huntley,PHX,False,,Spot-Up Role Player,,Non-POA Wing,analyst_review,analyst_review
@@ -357,7 +358,7 @@ PLAYER_ID,Player,Team,In original 100,Previous offense,Offense,Previous defense,
 1641739,Toumani Camara,POR,True,Uncategorized,Catch & Shoot Wing,Cluster 2 (unnamed),POA Defender,analyst_review,analyst_review
 201950,Jrue Holiday,POR,False,Primary Ball Handler,Secondary Playmaker,Pesky Guard,Pesky Guard,manual_override,manual_override
 1629630,Ja Morant,POR,True,Primary Ball Handler,Primary Ball Handler,Cluster 13 (unnamed),Non POA Guard,analyst_review,analyst_review
-1630703,Scoot Henderson,POR,False,Primary Ball Handler,Primary Ball Handler,Non-POA Wing,Non POA Guard,analyst_review,analyst_review
+1630703,Scoot Henderson,POR,False,Primary Ball Handler,Secondary Playmaker,Non-POA Wing,Non POA Guard,manual_override,analyst_review
 1629057,Robert Williams III,POR,False,Athletic Roll Man,Athletic Roll Man,Turtles,Rim Protector,analyst_review,analyst_review
 1642382,Branden Carlson,POR,False,,Stretch Big,,Rim Protector,analyst_review,analyst_review
 1642959,Chris Youngblood,POR,False,,Catch & Shoot Wing,,Non POA Guard,analyst_review,analyst_review

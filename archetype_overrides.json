@@ -152,7 +152,12 @@
     "Josh Green": 11,
     "Shai Gilgeous-Alexander": 0,
     "Jalen Brunson": 0,
-    "DeMar DeRozan": 12
+    "DeMar DeRozan": 12,
+    "Sion James": 11,
+    "Peyton Watson": 11,
+    "Jordan Goodwin": 11,
+    "VJ Edgecombe": 11,
+    "Reed Sheppard": 4
   },
   "OFF_CLUSTER_NAMES": {
     "0": "Catch & Shoot Wing",
@@ -267,6 +272,10 @@
     "Davion Mitchell": 2,
     "Jamal Shead": 2,
     "Anfernee Simons": 0,
-    "Kentavious Caldwell-Pope": 0
+    "Kentavious Caldwell-Pope": 0,
+    "Cooper Flagg": 2,
+    "Andrew Wiggins": 4,
+    "Karlo Matković": 9,
+    "Scoot Henderson": 6
   }
 }

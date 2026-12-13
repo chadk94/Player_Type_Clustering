@@ -89,18 +89,27 @@ class LeagueArchetypeTests(unittest.TestCase):
         self.assertEqual(hashlib.sha256(payload).hexdigest(),
                          '0be22566154b6d54b79613aa8f41ee8ee9906cb485bf6c62f675a65c65c0e93a')
         approved = pd.read_csv(ROOT/'data/audit/roles_approved_2026-12-13.csv')
-        self.assertEqual(approved.Number.tolist(), list(range(1, 13)))
+        # The second checklist kept its original numbering. No. 17 was declined.
+        self.assertEqual(approved.Number.tolist(), list(range(1, 17)) + list(range(18, 23)))
         self.assertEqual(approved.PLAYER_ID.tolist(), [
             201935, 1631128, 1642266, 1630182, 1628983, 1628973, 201942,
-            1642285, 1630558, 1642347, 1629014, 203484])
-        self.assertEqual(approved.Side.tolist(), ['Def'] * 7 + ['Off'] * 5)
+            1642285, 1630558, 1642347, 1629014, 203484,
+            1642843, 203952, 1631255, 1630703, 1642883, 1631212, 1630692, 1642845, 1642263])
+        self.assertEqual(approved.Side.tolist(), ['Def'] * 7 + ['Off'] * 9 + ['Def'] * 5)
         before = pd.read_csv(ROOT/'data/audit/league_roster_before_2026-10-27.csv').set_index('PLAYER_ID')
         roster = pd.read_csv(ROOT/'preseason_archetypes.csv').set_index('PLAYER_ID')
         exports = {side: pd.read_csv(ROOT/name).set_index('PLAYER_ID') for side, name in
                    [('Off', 'player_clusters_detailed.csv'), ('Def', 'def_player_clusters_detailed.csv')]}
         # Some players (including Josh Green) received their first label in the October review.
         reviewed = pd.read_csv(ROOT/'archetype_league_reviews.csv').set_index('PLAYER_ID')
-        for row, role in zip(approved.itertuples(), [0, 11, 11, 11, 0, 0, 12, 2, 2, 2, 0, 0]):
+        nickeil = roster.loc[1629638]
+        self.assertEqual(nickeil.PLAYER_NAME, 'Nickeil Alexander-Walker')
+        self.assertEqual(nickeil.OffArchetype, 'Catch & Shoot Wing')
+        self.assertEqual(nickeil.DefArchetype, 'Long Wing/Secondary POA')
+        roles = [0, 11, 11, 11, 0, 0, 12, 2, 2, 2, 0, 0,
+                 2, 4, 9, 6, 11, 11, 11, 11, 4]
+        self.assertEqual(len(approved), len(roles))
+        for row, role in zip(approved.itertuples(), roles):
             side = row.Side
             old = before.at[row.PLAYER_ID, side+'Archetype']
             if pd.isna(old):

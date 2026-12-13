@@ -2,10 +2,10 @@
   "reviewed_players": 100,
   "missing_named_roles": 0,
   "manual_override_counts": {
-    "OFF": 89,
-    "DEF": 153
+    "OFF": 93,
+    "DEF": 158
   },
-  "manual_override_file_sha256": "769b696bf2570275216f3bcff9f5a686b6b74355b3496a8e178ad890fd603e15",
+  "manual_override_file_sha256": "c97cbe3e1c362a3ab2cf4c9bd046f67b287a4b6337310db289eb8562e4a6dbb0",
   "additional_reference_reviews": 90,
   "low_minute_reviews": 33,
   "league_coverage_reviews": 176,
@@ -14,9 +14,9 @@
   "review_file_sha256": "abac4e29852c7f8d4eee72d3d6a1c01edce2c2c195e11bf4184b49e12524939a",
   "role_policy": "User manual override > analyst review > fixed named historical role/centroid",
   "notes": "Analyst judgments within existing role vocabulary, not new observed 2026\u201327 data. Developing/small-sample roles remain provisional. Offense Spot-Up Role Player is the legacy low-usage complementary-role bucket, including cutters.",
-  "total_players_with_changed_roles": 441,
-  "additional_players_with_changed_roles": 341,
+  "total_players_with_changed_roles": 442,
+  "additional_players_with_changed_roles": 342,
   "unchanged_workbook_minutes": true,
   "named_eligible_players": 285,
-  "role_policy_version": "9349fa4bb81758a638678e696b4c54259c58133512a84b1a3c0a34a988aef55e"
+  "role_policy_version": "58d0c1630abd5eb874b6d908954d9a92bd138651fe14f59c871dfde0a1a40a21"
 }

@@ -88,6 +88,10 @@ off,Davion Mitchell,2,True,2.0
 off,Jamal Shead,2,True,2.0
 off,Anfernee Simons,0,True,0.0
 off,Kentavious Caldwell-Pope,0,True,0.0
+off,Cooper Flagg,2,True,2.0
+off,Andrew Wiggins,4,True,4.0
+off,Karlo Matković,9,True,9.0
+off,Scoot Henderson,6,True,6.0
 def,Scottie Barnes,8,True,8.0
 def,Anthony Davis,1,True,1.0
 def,Rudy Gobert,1,True,1.0
@@ -241,3 +245,8 @@ def,Josh Green,11,True,11.0
 def,Shai Gilgeous-Alexander,0,True,0.0
 def,Jalen Brunson,0,True,0.0
 def,DeMar DeRozan,12,True,12.0
+def,Sion James,11,True,11.0
+def,Peyton Watson,11,True,11.0
+def,Jordan Goodwin,11,True,11.0
+def,VJ Edgecombe,11,True,11.0
+def,Reed Sheppard,4,True,4.0
