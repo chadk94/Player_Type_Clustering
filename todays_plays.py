@@ -76,6 +76,23 @@ def clean_picks(day, picks, limit=MAX_PLAYS):
             p['confidence_edited'] = raw.get('confidence_edited', 'confidence_cents' in raw)
             p['alt_choice'] = valid_alt_choice({**p, 'alt_choice': raw.get('alt_choice', 'auto')})
             p['alt_edited'] = raw.get('alt_edited', False)
+            refs = raw.get('no_refs', [])
+            if not isinstance(refs,list) or len(refs)>4:
+                raise ValueError
+            for ref in refs:
+                if (not isinstance(ref, dict) or p['side'] != 'Under' or
+                        ref.get('stat') not in ({p['stat'], 'PTS'} if p['stat']=='PRA' else {p['stat']}) or
+                        type(ref.get('n')) is not int or not 1 <= ref['n'] <= 200 or
+                        not isinstance(ref.get('start'), str) or len(ref['start'])>45):
+                    raise ValueError
+                start = datetime.fromisoformat(ref['start'].replace('Z','+00:00'))
+                if not start.tzinfo or start.astimezone(ZoneInfo('America/Denver')).date().isoformat()!=day:
+                    raise ValueError
+                selection = dict(stat=ref['stat'], n=ref['n'], start=start.isoformat())
+                if any(r['start']!=selection['start'] or (r['stat'],r['n'])==(selection['stat'],selection['n'])
+                       for r in p.get('no_refs', [])):
+                    raise ValueError
+                p.setdefault('no_refs',[]).append(selection)
             if 'quote_basis' in raw:
                 if raw['quote_basis'] not in OVER_ONLY_QUOTE_BASES or p['side'] != 'Over':
                     raise ValueError

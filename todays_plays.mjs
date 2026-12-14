@@ -65,10 +65,23 @@ export function expireJaeRequest(ui, now=Date.now()) {
     return true;
 }
 
+export function noLabel(q) {
+    const price=(q.odds>0?'+':'')+q.odds;
+    return `${q.kind} · NO ${q.n}+ ${q.stat} (U${q.n-.5}) · ${q.venue} ${q.cents}¢ (${price})`;
+}
+
+const noKey=(p,q)=>[p.id,q.stat,q.n].join(':');
+export function withNoReferences(p, quotes, selected) {
+    if(p.side!=='Under' || !quotes?.length) return p;
+    const refs=quotes.filter(q=>selected.has(noKey(p,q))).map(({stat,n,start})=>({stat,n,start}));
+    return refs.length ? {...p,no_refs:refs} : p;
+}
+
 export default function({data, parentElement, setStateValue}) {
     const root = parentElement.querySelector('section');
     const ui = parentElement.playsUI ||= {day: data.today, pending: null};
     ui.altAttempted ||= {};
+    ui.noSelected ||= new Set();
     let disposed=false;
     const oddsText = n => (n>0?'+':'')+n;
     const make = (tag, text) => {
@@ -130,6 +143,7 @@ export default function({data, parentElement, setStateValue}) {
     }
     function requestJae(type, connection, picks) {
         if(ui.jaePending) return;
+        if(type==='send') picks=picks.map(p=>withNoReferences(p,ui.altOptions?.[p.id]?.no_prices,ui.noSelected));
         ui.jaePending = crypto.randomUUID();
         ui.jaeType = type;
         ui.jaeStarted = Date.now();ui.jaeDay=ui.day;
@@ -253,9 +267,9 @@ export default function({data, parentElement, setStateValue}) {
             const altTools=make('div');altTools.className='tools';
             const loadAlts=button('Refresh alt / related prices',()=>requestJae('alternates','',rows));
             loadAlts.disabled=!!ui.jaePending;
-            altTools.append(loadAlts,make('span','Prices load automatically. Check any alts or related plays you want; new plays start with none.'));
+            altTools.append(loadAlts,make('span','Prices load automatically. Check any alts, related plays or NO quotes to include on the card.'));
             root.append(altTools);
-            if(ui.jaeType==='alternates') root.append(make('p','Loading FanDuel alt prices…'));
+            if(ui.jaeType==='alternates') root.append(make('p','Checking FanDuel, Kalshi and Polymarket…'));
             else if(ui.altFeedback?.day===ui.day) {
                 root.append(make('p',ui.altFeedback.error || ui.altFeedback.message));
                 if(ui.altFeedback.skipped?.length) {
@@ -354,7 +368,29 @@ export default function({data, parentElement, setStateValue}) {
                 alternate.title=ui.altOptions?.[p.id]?.quoted ? 'FanDuel quotes checked '+ui.altOptions[p.id].quoted : 'Prices load automatically; Refresh retries unavailable prices.';
                 related.title=alternate.title;
                 const selection=make('div');selection.className='extra-play-options';selection.append(alternate,related);
-                const selectionCell=tr.insertCell();selectionCell.append(selection);
+                const selectionCell=tr.insertCell();
+                if(p.side==='Under' && ui.day===data.today) {
+                    const quotes=ui.altOptions?.[p.id]?.no_prices;
+                    const block=make('div');block.className='no-price';
+                    if(quotes?.length) {
+                        block.append(make('strong','Include NO prices on Jae’s card'));
+                        for(const q of quotes) {
+                            const label=make('label'), box=make('input'), key=noKey(p,q);
+                            box.type='checkbox';box.checked=ui.noSelected.has(key);box.disabled=!!ui.jaePending;
+                            box.setAttribute('aria-label',p.player+' · Include NO quote · '+noLabel(q));
+                            box.onchange=()=>{if(box.checked) ui.noSelected.add(key);else ui.noSelected.delete(key);};
+                            label.append(box,make('span',noLabel(q)));
+                            block.append(label);
+                        }
+                        const time=new Date(quotes[0].checked).toLocaleTimeString('en-US',{hour:'numeric',minute:'2-digit'});
+                        const hint=quotes.every(q=>q.kind==='Related')?'No PRA quote. Points only. ':'';
+                        block.append(make('small',hint+'Checked '+time+' before fees. Quotes only. No extra bets.'));
+                    } else if(ui.jaeType!=='alternates') {
+                        block.append(make('small','No current NO quote. Refresh prices to retry.'));
+                    }
+                    selectionCell.append(block);
+                }
+                selectionCell.append(selection);
                 if(p.alt_edited) {const pending=make('small','Unsent change — send confirmed plays to update Jae');pending.className='alt-pending';selectionCell.append(pending);}
                 for(const text of [p.book,p.projected.toFixed(2),p.edge.toFixed(2)+'%']) tr.insertCell().textContent=text;
                 if(p.model_override) tr.cells[9].title='Model projection gap for your chosen side at selection; negative means the model favors the other side.';

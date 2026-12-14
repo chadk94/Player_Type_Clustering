@@ -345,8 +345,18 @@ def alternate_quotes(picks, fetch=current_event, clock=lambda: datetime.now(time
     return rows, skipped
 
 
+def _no_prices(rows, *, sending=False):
+    # A slow or missing exchange must never prevent a sportsbook delivery.
+    try:
+        from prediction_no import quote_no
+        return quote_no(rows, sending=sending)
+    except Exception:
+        return {}
+
+
 def preview_alternates(picks, fetch=current_event):
     rows, skipped = alternate_quotes(picks, fetch, preview=True)
+    no_prices = _no_prices(rows) if fetch is current_event else {}
     result = {}
     for p in rows:
         options = []
@@ -370,6 +380,8 @@ def preview_alternates(picks, fetch=current_event):
                        and stat not in {o['stat'] for o in p['shopping'].get('related', [])}]
         result[p['id']] = {'options': options, 'quoted': p['quoted'],
                           'related_unavailable': unavailable if related_under_pick(p) else []}
+        if p['id'] in no_prices:
+            result[p['id']]['no_prices'] = [dict(q,start=p['start']) for q in no_prices[p['id']]]
     return result, skipped
 
 
@@ -447,7 +459,7 @@ def card_quotes(picks, fetch=current_event, clock=lambda: datetime.now(timezone.
     return rows, skipped
 
 
-def sheet_request(connection, action, day, *, ids=(), rows=(), edits=(), alt_edits=()):
+def sheet_request(connection, action, day, *, ids=(), rows=(), edits=(), alt_edits=(), no_quotes=()):
     """Use the private write key only for the owner's selected Google deployment."""
     import requests
     import time
@@ -456,6 +468,8 @@ def sheet_request(connection, action, day, *, ids=(), rows=(), edits=(), alt_edi
             or not re.fullmatch(r'[a-f0-9]{64}', key)):
         raise ValueError('Paste the connection from the Jae card menu in your Google Sheet.')
     body = dict(key=key, action=action, day=day, ids=list(ids), rows=list(rows), edits=list(edits), alt_edits=list(alt_edits))
+    if no_quotes:
+        body['no_quotes'] = list(no_quotes)
     for attempt in range(3):
         try:
             response = requests.post(endpoint, json=body, timeout=(4,25), allow_redirects=False)
@@ -576,9 +590,33 @@ def send_card(day, picks, connection, request=sheet_request, fetch=current_event
     alt_edits, alt_skipped = alternate_quotes(alt_pending, fetch, events=events)
     skipped.extend(alt_skipped)
     added = updated = alt_updated = 0
-    if rows or edits or alt_edits:
+    no_rows = []
+    starts = {r['id']:r['start'] for r in rows}
+    for p in confirmed:
+        if p['id'] not in delivered or not p.get('no_refs') or p['side']!='Under':
+            continue
+        match = aliases[p['id']] & sent
+        if len(match)>1 or not check.get('noQuotes'):
+            skipped.append(f"{p['player']} — NO quote unavailable on this card.")
+            continue
+        no_rows.append(dict(p, id=next(iter(match),p['id']), start=starts.get(p['id'],p['no_refs'][0]['start'])))
+    offers = _no_prices(no_rows, sending=True) if no_rows else {}
+    no_quotes = []
+    for p in no_rows:
+        available = {(q['stat'],q['n']):q for q in offers.get(p['id'], [])}
+        for ref in p['no_refs']:
+            q = available.get((ref['stat'],ref['n']))
+            if q:
+                no_quotes.append(dict(q, id=p['id'], game=p['game'], player=p['player'],
+                                      prop=f"Under {p['line']:g} {p['stat']}"))
+            else:
+                skipped.append(f"{p['player']} — NO {ref['n']}+ {ref['stat']} unavailable. No substitute sent.")
+    if rows or edits or alt_edits or no_quotes:
         reply = request(connection, 'append', day, rows=rows, **({'edits':edits} if edits else {}),
+                        **({'no_quotes':no_quotes} if no_quotes else {}),
                         **({'alt_edits': alt_edits} if alt_edits else {}))
+        if no_quotes and reply.get('noSaved') != len(no_quotes):
+            skipped.append('Some NO quotes could not be confirmed. Check the daily card.')
         added = reply['added']
         if type(added) is not int or not 0 <= added <= len(rows):
             raise ValueError('Google did not confirm the row count. Retry to check the sheet.')
@@ -602,4 +640,6 @@ def send_card(day, picks, connection, request=sheet_request, fetch=current_event
     message = f'{added} added to {day} · {updated} updated · {len(existing)} already sent.'
     if alt_updated:
         message += f' {alt_updated} alternate(s) updated.'
+    if no_quotes and reply.get('noSaved'):
+        message += f" {reply['noSaved']} NO quote(s) on card."
     return message, skipped, synced, alt_synced
