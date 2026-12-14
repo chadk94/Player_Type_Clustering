@@ -336,6 +336,8 @@ render_live_dashboard(st, pd.read_csv(ROOT / 'preseason_archetypes.csv'))
     def test_saved_lines_banner_and_edges_survive_outage_without_live_tracking(self):
         from saved_sportsbook_lines import SOURCE, SAVED
         now = datetime.now(timezone.utc)
+        self.mock('verified_league', return_value=dashboard.LeagueSnapshot())
+        self.live.return_value['as_of'] = now.isoformat()
         saved_at = (now - timedelta(hours=2)).isoformat()
         start = (now + timedelta(hours=4)).isoformat()
         event = dict(id='saved-lines-game', home_team='Houston Rockets',
@@ -368,6 +370,32 @@ render_live_dashboard(st, pd.read_csv(ROOT / 'preseason_archetypes.csv'))
         observations = [call.args[1] for call in self.probability_tracking.call_args_list]
         self.assertTrue(observations)
         self.assertTrue(all(not rows for rows in observations))
+
+        # An explicit refresh must not clear the current-season evidence when
+        # standings fail. Compare the actual payload sent to the popup.
+        def matchups():
+            return [row['matchup'] for component in self.app.get('bidi_component')
+                    if 'sportsbook_edge_table' in component.proto.component_name
+                    for row in json.loads(component.proto.json)['rows']]
+
+        before = matchups()
+        self.assertTrue(any(len(p['rows']) == 10 for m in before for p in m['panels']))
+        self.live.side_effect = dashboard.requests.HTTPError('403')
+        refresh = next(b for b in self.app.button if b.label == 'Refresh live data')
+        self.fragment_id = self.fragment_for(refresh)
+        refresh.click().run()
+        self.assert_no_errors()
+        self.assertTrue(any('ESPN refresh failed' in w.value for w in self.app.warning))
+        self.assertEqual(matchups(), before)
+
+        # Without a recent snapshot keep the saved card accessible, but do not
+        # rank a slate using only older projections.
+        dashboard.verified_league.return_value = dashboard.LeagueSnapshot()
+        next(b for b in self.app.button if b.label == 'Refresh live data').click().run()
+        self.assert_no_errors()
+        self.assertFalse(matchups())
+        self.assertTrue(any('no recent backup' in w.value for w in self.app.warning))
+        self.assertIn("Today's Plays", [tab.label for tab in self.app.tabs])
 
     def test_prop_probabilities_match_across_player_and_edges_with_stat_specific_tracking(self):
         now = datetime.now(timezone.utc)

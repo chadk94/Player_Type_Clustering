@@ -88,6 +88,16 @@ class MatchupEvidenceTests(unittest.TestCase):
         after = apply_matchup(base, roster, teams, {}, effects)
         pd.testing.assert_frame_equal(before, after, check_exact=True)
 
+    def test_unavailable_opponent_history_is_distinct_from_no_role_matches(self):
+        effects = self.effects(self.fixture())
+        for index, team in [({}, 'MIA'), (effects, 'LAL')]:
+            panel = peer_panels('PTS', self.player(), team, index, ROLE_STATS['PTS'])
+            self.assertTrue(panel['historyUnavailable'])
+        other = dict(self.player(), OffCluster=9)
+        panel = peer_panels('PTS', other, 'MIA', effects, ROLE_STATS['PTS'])
+        self.assertFalse(panel['historyUnavailable'])
+        self.assertEqual(panel['panels'][0]['rows'], [])
+
     def test_eastern_dates_duplicates_and_empty_history(self):
         logs = self.fixture().iloc[:4].copy()
         logs.loc[3, 'GAME_DATE'] = '2026-11-05T01:00:00Z'

@@ -88,7 +88,9 @@ export default function({data, parentElement}) {
                 section.className = 'matchup-peer-section';
                 section.append(make('strong', panel.title));
                 if (!panel.rows.length) {
-                    section.append(make('p', 'No qualifying similar-player performances available this season.'));
+                    section.append(make('p', matchup.historyUnavailable
+                        ? 'Game history is unavailable. Use Refresh live data to retry.'
+                        : 'No qualifying performances for this role in the loaded games.'));
                 } else {
                     const viewport = make('div'), peers = make('table');
                     viewport.className = 'matchup-peer-scroll';

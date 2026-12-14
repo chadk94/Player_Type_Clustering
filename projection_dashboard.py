@@ -19,6 +19,7 @@ from archetype_fallback import build_archetype_priors
 from roster_membership import roster_on_date, roster_for_approved_games, add_roster_profiles
 from season_pipeline import ROOT, SEASON, OPENING_GAMES, apply_roster_rules
 from matchup_data import bundled_box_rows, load_game_logs
+from league_snapshot import LeagueSnapshot, FEED_ERRORS
 from matchup_projections import (assign_game_archetypes, matchup_effects, apply_matchup, HEAT_STATS,
                                  prior_season_profiles, matchup_prior_games, MATCHUP_PRIOR_GAMES, MATCHUP_POLICY_VERSION)
 from rotowire_fallback import normalize_rotowire, read_rotowire_csv
@@ -66,6 +67,12 @@ from schedule_feed import load_daily_schedule, ScheduleMemory
 from b2b_schedule import render_team_edge_heading
 from sportsbook_lines import (BOOKS, SELECTABLE_BOOKS, MARKETS, projection_markets, OVER_ONLY_QUOTE_BASES, OddsFeedError, read_feed, next_matchup,
                               game_quotes, player_quotes, compare_with_book, comparison_style, TEAM_NAMES)
+
+
+@st.cache_resource(show_spinner=False)
+def verified_league():
+    # Kept outside the refreshable ESPN caches, like verified_schedules().
+    return LeagueSnapshot()
 
 
 @st.cache_resource
@@ -1030,21 +1037,37 @@ def render_live_dashboard(ui, roster):
             steal_feed(SEASON).feed.invalidate()
             sportsbook_events.clear()
             injury_report_feed().invalidate()
-        with ui.spinner('Loading team records and player averages…'):
+        with ui.spinner('Loading team records, player averages and matchup history…'):
             try:
-                state = live_state(SEASON)
-                teams, players = state['teams'], state['players']
-                ui.caption(f"Live data checked: {state['as_of']} · ESPN regular-season data · Teams with the same game count can reuse verified data for 30 minutes. Refresh live data rechecks all teams.")
-                if state['errors']:
-                    ui.warning('Some current-season player summaries could not be loaded. Affected players may lack season-average minutes; unavailable values stay blank.')
-                    with ui.expander('Data refresh details'):
-                        ui.write(state['errors'])
-            except (requests.RequestException, ValueError, KeyError, TypeError) as exc:
-                ui.warning('Live team records are unavailable. Numerical projections are paused because the correct minutes window cannot be verified. Your archetypes remain available below.')
-                teams = pd.DataFrame(columns=['TEAM_ID','GAMES_PLAYED'])
-                players = pd.DataFrame()
+                state, logs, partial_history, using_backup = verified_league().load(
+                    SEASON, live_state, current_matchup_logs)
+            except FEED_ERRORS as exc:
+                ui.warning('ESPN season data is unavailable and no recent backup is usable. '
+                           'Select Refresh live data to retry.')
                 with ui.expander('Data refresh details'):
                     ui.write(f'{type(exc).__name__}: {exc}')
+
+                def waiting_for_stats():
+                    ui.info('Waiting for current-season stats. Saved plays and archetypes are still available.')
+
+                with pages_panel:
+                    render_projection_pages(ui, roster, [waiting_for_stats, waiting_for_stats,
+                        waiting_for_stats, lambda: render_shortlist(ui), waiting_for_stats,
+                        lambda: render_archetypes_page(ui, roster)])
+                return
+            teams, players = state['teams'], state['players']
+            if using_backup:
+                checked = pd.Timestamp(state['as_of']).tz_convert('America/Denver')
+                ui.warning(f'ESPN refresh failed. Using team and player stats and matchup history '
+                           f'from {checked:%b %d at %I:%M %p %Z}. Select Refresh live data to retry.')
+            else:
+                ui.caption(f"Live data checked: {state['as_of']} · ESPN regular-season data · Teams with the same game count can reuse verified data for 30 minutes. Refresh live data rechecks all teams.")
+            if state['errors']:
+                ui.warning('Some current-season player summaries could not be loaded. Affected players may lack season-average minutes; unavailable values stay blank.')
+                with ui.expander('Data refresh details'):
+                    ui.write(state['errors'])
+            if partial_history:
+                ui.warning('Some current-season matchup games could not be loaded. Sample counts may be incomplete.')
         # Historical rates and opponent profiles depend on identities/roles, not
         # today's minute edits or roster-source status strings.
         role_roster = roster[[c for c in ('PLAYER_ID', 'PLAYER_NAME', 'WorkbookPlayerName',
@@ -1073,16 +1096,11 @@ def render_live_dashboard(ui, roster):
         role_policy_version = hashlib.sha256(b''.join((ROOT / p).read_bytes() for p in ['archetype_reviews.csv','archetype_reference_reviews.csv','archetype_rotation_reviews.csv','archetype_league_reviews.csv','archetype_overrides.json','archetype_model.py','matchup_projections.py','matchup_data.py'])).hexdigest()
         prior_effects = prior_matchup_effects(role_roster, role_policy_version)
         current_effects = {}
-        logs = pd.DataFrame()
-        if not teams.empty and teams.GAMES_PLAYED.gt(0).any():
+        if not logs.empty:
             with ui.spinner('Refreshing current-season team rates and matchup history…'):
                 try:
-                    logs, details = current_matchup_logs(int(SEASON[:4])+1, tuple(sorted(zip(teams.ESPN_TEAM_ID.astype(str), teams.GAMES_PLAYED))))
-                    if not logs.empty:
-                        current_effects = current_matchup_effects(logs, role_roster, role_policy_version)
-                    if details['errors']:
-                        ui.warning('Some current-season matchup games could not be loaded. Sample counts may be incomplete.')
-                except (requests.RequestException, ValueError, KeyError, TypeError) as exc:
+                    current_effects = current_matchup_effects(logs, role_roster, role_policy_version)
+                except FEED_ERRORS as exc:
                     ui.warning(f'Current-season matchup data unavailable: {exc}')
         try:
             block_samples = block_baselines(role_roster, (ROOT / 'data/block_history_2025_26.csv').stat().st_mtime_ns, role_policy_version, SEASON)

@@ -111,6 +111,19 @@ test('reverse control saves the selected side without changing model cells or se
     finally {f.cleanup();}
 });
 
+test('missing game history suggests a retry only when opponent data is unavailable', () => {
+    for (const historyUnavailable of [true, false]) {
+        const matchup = {opponent:'LAL', historyUnavailable, note:'Test',
+            panels:[{title:'Primary Ball Handler', columns:[], rows:[]}]};
+        const f = fixture(false, false, {matchup});
+        try {
+            f.hover(f.guard);
+            assert.match(f.tip.textContent, historyUnavailable ? /Refresh live data/ : /No qualifying/);
+            assert.doesNotMatch(f.tip.textContent, historyUnavailable ? /No qualifying/ : /Refresh live data/);
+        } finally { f.cleanup(); }
+    }
+});
+
 test('expansion stays in the top layer and keeps its archetype under stray hover events', () => {
     const f = fixture();
     try {

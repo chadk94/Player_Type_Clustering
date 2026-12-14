@@ -90,5 +90,10 @@ def peer_panels(stat, player, opponent, effects, roles, before=None):
         name = player.get(side + 'Archetype')
         panels.append(dict(title=f"{'Offense' if side == 'Off' else 'Defense'} · {name if pd.notna(name) else 'Unassigned'}",
                            columns=['Player / date', 'MIN', *labels, 'Usual ' + labels[0]], rows=rows))
-    return dict(opponent=opponent, panels=panels,
+    # A feed failure is different from a real zero-match result. Avoid scanning
+    # the league index in the normal case where at least one peer exists.
+    unavailable = (not any(panel['rows'] for panel in panels)
+                   and not any(key[2] == opponent and value.get('performances')
+                               for key, value in effects.items()))
+    return dict(opponent=opponent, panels=panels, historyUnavailable=unavailable,
                 note='Actual game totals · 5+ minutes played · newest first this season. Usual = that player’s earlier season rate at the minutes shown (at least 3 earlier appearances). — = unavailable. These examples do not change the blended matchup rating.')
