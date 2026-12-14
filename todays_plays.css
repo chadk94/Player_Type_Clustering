@@ -27,3 +27,10 @@ a {color:var(--st-link-color,LinkText)}
 .quote-change p {margin:.3rem 0}
 .quote-change button {margin:.25rem .5rem .1rem 0}
 td small {display:block;margin-top:.25rem}
+.delivery {margin:.7rem 0}
+.delivery-title {font-weight:650;padding:.5rem .75rem;border-radius:.35rem;background:var(--st-secondary-background-color,#8882)}
+.delivery-title span {font-size:.9em;font-weight:400;margin-left:1rem}
+.sent > summary {cursor:pointer;background:rgba(35,150,95,.13)}
+.sent > small {display:block;margin:.5rem}
+.sent td:first-child {font-weight:650}
+.ready td:first-child {box-shadow:inset 3px 0 #299363;background:rgba(35,150,95,.12)}

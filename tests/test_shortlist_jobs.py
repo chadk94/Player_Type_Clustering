@@ -56,3 +56,28 @@ class ShortlistJobsTests(TestCase):
             reply = process_jae_action(dict(type='alternates', day='2026-12-10', nonce='a', picks=[]))
             self.assertEqual(reply['alt_options'], {'one': ['line:3.5']})
             send.assert_not_called()
+
+    def test_existing_row_check_is_read_only_and_honors_other_book_ids(self):
+        from todays_plays import prop_id
+        play = dict(day='2026-12-14',event='event',book='FanDuel',player_id=1,side='Under',stat='PTS',line=14.5)
+        play['id']=prop_id(play)
+        other=dict(play, line=15.5)
+        other['id']=prop_id(other)
+        existing=prop_id(dict(play,book='Propbuilder (BetOnline)'))
+        with patch('todays_plays.clean_picks',return_value=[play, other]), \
+             patch('todays_plays.sheet_request',return_value={'existing':[existing,'unrelated']}) as check, \
+             patch('todays_plays.preview_alternates',return_value=({},[])), \
+             patch('todays_plays.send_card') as send:
+            action=dict(type='alternates', day=play['day'], nonce='a',picks=[],connection='private-test')
+            result=process_jae_action(action)
+            self.assertEqual(result['delivered'],[play['id']])
+            self.assertIn(existing,check.call_args.kwargs['ids'])
+            self.assertEqual(check.call_args.args[1],'check')
+            self.assertEqual(set(check.call_args.kwargs),{'ids'})
+            send.assert_not_called()
+            check.side_effect=RuntimeError('connection unavailable')
+            result=process_jae_action(action)
+            self.assertTrue(result['check_failed'])
+            self.assertEqual(result['alt_options'],{})
+            self.assertNotIn('delivered',result)
+            self.assertNotIn('private-test',str(result))

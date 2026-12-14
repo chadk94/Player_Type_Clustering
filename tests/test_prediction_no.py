@@ -61,7 +61,9 @@ class NoPriceTests(TestCase):
         p=dict(self.p,no_refs=[dict(stat='PRA',n=25,start=self.p['start'])])
         request=Mock(side_effect=[dict(existing=[p['id']],noQuotes=True),dict(added=0,noSaved=1)])
         with patch.object(pm,'_request',return_value={'markets':[self.market]}):
-            msg,skips,_,_=send_card(p['day'],[p],'test',request)
+            receipts=[]
+            msg,skips,_,_=send_card(p['day'],[p],'test',request,no_receipts=receipts)
+        self.assertEqual(receipts,[p['id']+':PRA:25'])
         self.assertFalse(skips)
         args=request.call_args.kwargs
         self.assertEqual(args['rows'],[])

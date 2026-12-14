@@ -21,7 +21,7 @@ from zoneinfo import ZoneInfo
 import pandas as pd
 import streamlit as st
 
-from jae_card import CONFIDENCE_TIERS, PRICE_REVIEW_CENTS, QuoteReviewRequired, send_card, sheet_request, valid_alt_choice, preview_alternates
+from jae_card import CONFIDENCE_TIERS, PRICE_REVIEW_CENTS, QuoteReviewRequired, send_card, sheet_request, valid_alt_choice, preview_alternates, card_aliases
 from play_identity import prop_id
 from sportsbook_lines import BOOKS, OVER_ONLY_QUOTE_BASES
 
@@ -264,6 +264,15 @@ def shortlist_component(runtime, js, css):
 # Only submitted user actions use this bounded pool. Jobs and replies remain in
 # the originating session; no connection, picks or results enter a global cache.
 _JAE_EXECUTOR = ThreadPoolExecutor(max_workers=4, thread_name_prefix='jae-card')
+_CHECK_EXECUTOR = ThreadPoolExecutor(max_workers=2, thread_name_prefix='card-check')
+
+
+def delivered_plays(day, picks, connection):
+    """Only look up identities. Never submit an edit or refresh a saved price here."""
+    aliases = card_aliases(picks)
+    ids = sorted(set().union(*aliases.values()))
+    found = set(sheet_request(connection, 'check', day, ids=ids)['existing'])
+    return [pid for pid, keys in aliases.items() if keys & found]
 
 
 def process_jae_action(action):
@@ -277,10 +286,22 @@ def process_jae_action(action):
             reply['message'] = 'Google Sheet connected.'
         elif action.get('type') == 'send':
             picks = clean_picks(day, action['picks'])
-            reply['message'], reply['skipped'], reply['synced'], reply['alt_synced'] = send_card(day, picks, connection)
+            receipts = []
+            reply['message'], reply['skipped'], reply['synced'], reply['alt_synced'] = send_card(
+                day, picks, connection, no_receipts=receipts)
+            reply['no_synced'] = receipts
         elif action.get('type') == 'alternates':
             picks = clean_picks(day, action['picks'])
-            reply['alt_options'], reply['skipped'] = preview_alternates(picks)
+            check = _CHECK_EXECUTOR.submit(delivered_plays, day, picks, connection) if connection and picks else None
+            try:
+                reply['alt_options'], reply['skipped'] = preview_alternates(picks)
+            finally:
+                if check is not None:
+                    try:
+                        reply['delivered'] = check.result(timeout=2)
+                    except Exception:
+                        check.cancel()
+                        reply['check_failed'] = True
             reply['message'] = 'Alternate prices loaded. Prices are checked again when you send.'
         else:
             raise ValueError('Unknown Jae card action.')

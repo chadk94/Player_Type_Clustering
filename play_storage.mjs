@@ -26,7 +26,16 @@ function confidenceSelect(label, allowRemove) {
 export function saveConfidence(storage, pick, cents) {
     if (!CONFIDENCE_TIERS.has(cents)) throw new Error('Choose a valid confidence tier.');
     const saved = savedPlay(storage, pick.id) || {alt_choice:'none', ...pick};
+    // Older clients cleared the edit flag only on a successful sheet acknowledgement.
+    if (saved.confidence_edited===false) saved.jae_sent=true;
     storage.setItem(PICK_PREFIX + pick.id, JSON.stringify({...saved, confidence_cents:cents, confidence_edited:true}));
+}
+export function recordDelivered(storage, ids) {
+    for(const id of ids) {
+        const pick=savedPlay(storage,id);
+        if(pick && !pick.jae_sent)
+            storage.setItem(PICK_PREFIX+id,JSON.stringify({...pick,jae_sent:true}));
+    }
 }
 export function acknowledgeConfidence(storage, synced) {
     for (const [id,cents] of Object.entries(synced)) {

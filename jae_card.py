@@ -503,7 +503,11 @@ def sheet_request(connection, action, day, *, ids=(), rows=(), edits=(), alt_edi
         raise ValueError(messages.get(code, 'The sheet rejected the request. Check its connection and daily headers.'))
 
 
-def send_card(day, picks, connection, request=sheet_request, fetch=current_event):
+def card_aliases(picks):
+    return {p['id']: {p['id']} | {prop_id(dict(p, book=b)) for b in BOOKS} for p in picks}
+
+
+def send_card(day, picks, connection, request=sheet_request, fetch=current_event, *, no_receipts=None):
     # Preserve PB's source and identity; retired book selections still use FD.
     # Alias lookups recognize previously delivered copies without duplicating bets.
     unique = {}
@@ -529,7 +533,7 @@ def send_card(day, picks, connection, request=sheet_request, fetch=current_event
     if not confirmed:
         raise ValueError('Confirm at least one play for this slate.')
     # Recognize immutable rows sent under another book before the FanDuel-only switch.
-    aliases = {p['id']: {p['id']} | {prop_id(dict(p, book=b)) for b in BOOKS} for p in confirmed}
+    aliases = card_aliases(confirmed)
     all_ids = sorted(set().union(*aliases.values()))
     check = request(connection, 'check', day, ids=all_ids)
     if any(any(c.startswith('related:') for c in (choice if isinstance(choice, list) else [choice]))
@@ -601,12 +605,13 @@ def send_card(day, picks, connection, request=sheet_request, fetch=current_event
             continue
         no_rows.append(dict(p, id=next(iter(match),p['id']), start=starts.get(p['id'],p['no_refs'][0]['start'])))
     offers = _no_prices(no_rows, sending=True) if no_rows else {}
-    no_quotes = []
+    no_quotes, sent_refs = [], []
     for p in no_rows:
         available = {(q['stat'],q['n']):q for q in offers.get(p['id'], [])}
         for ref in p['no_refs']:
             q = available.get((ref['stat'],ref['n']))
             if q:
+                sent_refs.append(f"{p['_source_id']}:{q['stat']}:{q['n']}")
                 no_quotes.append(dict(q, id=p['id'], game=p['game'], player=p['player'],
                                       prop=f"Under {p['line']:g} {p['stat']}"))
             else:
@@ -617,6 +622,8 @@ def send_card(day, picks, connection, request=sheet_request, fetch=current_event
                         **({'alt_edits': alt_edits} if alt_edits else {}))
         if no_quotes and reply.get('noSaved') != len(no_quotes):
             skipped.append('Some NO quotes could not be confirmed. Check the daily card.')
+        elif no_receipts is not None:
+            no_receipts.extend(sent_refs)
         added = reply['added']
         if type(added) is not int or not 0 <= added <= len(rows):
             raise ValueError('Google did not confirm the row count. Retry to check the sheet.')
