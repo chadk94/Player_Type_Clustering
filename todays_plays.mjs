@@ -67,7 +67,13 @@ export function expireJaeRequest(ui, now=Date.now()) {
 
 export function noLabel(q) {
     const price=(q.odds>0?'+':'')+q.odds;
-    return `${q.kind} · NO ${q.n}+ ${q.stat} (U${q.n-.5}) · ${q.venue} ${q.cents}¢ (${price})`;
+    return `NO ${q.n}+ ${q.stat} (U${q.n-.5}) · ${q.venue} ${q.cents}¢ (${price})`;
+}
+
+export function relatedNoQuotes(p, today, quotes) {
+    if (!today || p.side!=='Under' || !quotes?.length) return [];
+    const priority={Exact:0, Nearby:1, Related:2};
+    return [...quotes].sort((a,b)=>priority[a.kind]-priority[b.kind]);
 }
 
 const noKey=(p,q)=>[p.id,q.stat,q.n].join(':');
@@ -326,6 +332,7 @@ export default function({data, parentElement, setStateValue}) {
                 alternate.append(make('strong','Alts'));
                 alternate.setAttribute('role','group');
                 alternate.setAttribute('aria-label','Alternates for '+p.player+' '+prop);
+                alternate.title=ui.altOptions?.[p.id]?.quoted ? 'FanDuel quotes checked '+ui.altOptions[p.id].quoted : 'Prices load automatically; Refresh retries unavailable prices.';
                 const options=[{label:'Auto — closest standard alt',value:'auto'},...(ui.altOptions?.[p.id]?.options || [])];
                 if(p.side==='Over' && !options.some(o=>o.value==='dd'))
                     options.push({label:'Double-double — check price on Send',value:'dd'});
@@ -336,6 +343,21 @@ export default function({data, parentElement, setStateValue}) {
                 const related=make('div');related.className='alt-options';related.setAttribute('role','group');
                 related.append(make('strong','Related Plays'));
                 related.setAttribute('aria-label','Related Plays for '+p.player+' '+prop);
+                const quotes=relatedNoQuotes(p,ui.day===data.today,ui.altOptions?.[p.id]?.no_prices);
+                for (const q of quotes) {
+                    const label=make('label'), box=make('input'), key=noKey(p,q);
+                    const time=new Date(q.checked).toLocaleTimeString('en-US',{hour:'numeric',minute:'2-digit'});
+                    label.title=q.kind+' · Checked '+time+' before fees. Quote only.';
+                    box.type='checkbox';box.checked=ui.noSelected.has(key);box.disabled=!!ui.jaePending;
+                    box.setAttribute('aria-label',p.player+' · Include NO quote · '+q.kind+' · '+noLabel(q));
+                    box.onchange=()=>{if(box.checked) ui.noSelected.add(key);else ui.noSelected.delete(key);};
+                    label.append(box,make('span',noLabel(q)));
+                    related.append(label);
+                }
+                if(quotes.length) {
+                    const hint=quotes.every(q=>q.kind==='Related')?'Points only. ':'';
+                    related.append(make('small',hint+'NO prices are before fees. Quotes only, no extra bets.'));
+                }
                 const visibleOptions=options.filter(o=>showExtraPlayOption(o,choices));
                 for(const o of visibleOptions) {
                     const isRelated=isRelatedOption(o),target=isRelated?related:alternate;
@@ -354,42 +376,22 @@ export default function({data, parentElement, setStateValue}) {
                             saveAlternate(localStorage,p,next);notifyPicks(p.day);
                         } catch(error) {ui.jaeFeedback={day:ui.day,error:error.message};draw();}
                     };
+                    if(isRelated) label.title=alternate.title;
                     label.append(box,make('span',o.label));target.append(label);
                 }
                 const unavailable=ui.altOptions?.[p.id]?.related_unavailable || [];
+                if(p.side==='Under' && ui.day===data.today && !quotes.length && ui.jaeType!=='alternates')
+                    related.append(make('small','No current NO quote. Refresh prices to retry.'));
                 if(unavailable.length) related.append(make('small','No current FD quote: '+unavailable.join(', ')));
                 if(['PTS','REB','AST','3PM','PRA'].includes(p.stat)) {
-                    related.append(make('small','Related stats and prices below +130. New choices exclude −200 or more expensive. Tracked separately from Alts.'));
+                    related.append(make('small','FD related plays are graded separately from Alts.'));
                     if(options.some(isRelatedOption) && !visibleOptions.some(isRelatedOption))
-                        related.append(make('small','Current related prices are −200 or more expensive.'));
+                        related.append(make('small','Current FD related prices are −200 or more expensive.'));
                     else if(!options.some(isRelatedOption) && !unavailable.length)
-                        related.append(make('small','No related prices loaded. Refresh alt / related prices to check availability.'));
-                } else related.append(make('small','No related markets for this prop.'));
-                alternate.title=ui.altOptions?.[p.id]?.quoted ? 'FanDuel quotes checked '+ui.altOptions[p.id].quoted : 'Prices load automatically; Refresh retries unavailable prices.';
-                related.title=alternate.title;
+                        related.append(make('small','No FD related prices loaded. Refresh alt / related prices to check availability.'));
+                } else related.append(make('small','No FD related markets for this prop.'));
                 const selection=make('div');selection.className='extra-play-options';selection.append(alternate,related);
                 const selectionCell=tr.insertCell();
-                if(p.side==='Under' && ui.day===data.today) {
-                    const quotes=ui.altOptions?.[p.id]?.no_prices;
-                    const block=make('div');block.className='no-price';
-                    if(quotes?.length) {
-                        block.append(make('strong','Include NO prices on Jae’s card'));
-                        for(const q of quotes) {
-                            const label=make('label'), box=make('input'), key=noKey(p,q);
-                            box.type='checkbox';box.checked=ui.noSelected.has(key);box.disabled=!!ui.jaePending;
-                            box.setAttribute('aria-label',p.player+' · Include NO quote · '+noLabel(q));
-                            box.onchange=()=>{if(box.checked) ui.noSelected.add(key);else ui.noSelected.delete(key);};
-                            label.append(box,make('span',noLabel(q)));
-                            block.append(label);
-                        }
-                        const time=new Date(quotes[0].checked).toLocaleTimeString('en-US',{hour:'numeric',minute:'2-digit'});
-                        const hint=quotes.every(q=>q.kind==='Related')?'No PRA quote. Points only. ':'';
-                        block.append(make('small',hint+'Checked '+time+' before fees. Quotes only. No extra bets.'));
-                    } else if(ui.jaeType!=='alternates') {
-                        block.append(make('small','No current NO quote. Refresh prices to retry.'));
-                    }
-                    selectionCell.append(block);
-                }
                 selectionCell.append(selection);
                 if(p.alt_edited) {const pending=make('small','Unsent change — send confirmed plays to update Jae');pending.className='alt-pending';selectionCell.append(pending);}
                 for(const text of [p.book,p.projected.toFixed(2),p.edge.toFixed(2)+'%']) tr.insertCell().textContent=text;

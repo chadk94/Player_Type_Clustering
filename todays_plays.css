@@ -27,7 +27,3 @@ a {color:var(--st-link-color,LinkText)}
 .quote-change p {margin:.3rem 0}
 .quote-change button {margin:.25rem .5rem .1rem 0}
 td small {display:block;margin-top:.25rem}
-
-.no-price { border-left: 3px solid #349c91; padding: .25rem .55rem; margin-bottom: .5rem; background: rgba(48,160,144,.09); }
-.no-price label { display:flex; align-items:baseline; gap:.4rem; cursor:pointer; margin:.2rem 0; white-space:normal; }
-.no-price small { display:block; margin-left:1.5rem; }
