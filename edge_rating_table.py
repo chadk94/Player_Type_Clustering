@@ -249,6 +249,8 @@ def player_projection_cards(projections):
                           minutesDetail=minutes_source_detail(row),
                           stats=[dict(stat=label, value=number(row.get(field)))
                                  for label, field in PLAYER_PREVIEW_STATS.items()])
+        if pd.notna(row.get('Approved role')):
+            cards[key]['approvedRole'] = int(row['Approved role'])
     return cards
 
 
@@ -281,6 +283,10 @@ def table_payload(edges, columns, roster, effects, team, game, book, day, projec
             if col == 'Book line (Over)' and row.get('Quote basis') in OVER_ONLY_QUOTE_BASES:
                 labels[-1] += f' · {row["Book line"] + .5:g}+ {MILESTONE_UNITS[row.Stat]}'
         player = players.loc[row.PLAYER_ID] if row.PLAYER_ID in players.index else {}
+        if card and 'approvedRole' in card:
+            from role_changes import ROLES
+            cluster = card['approvedRole']
+            player = {**dict(player), 'OffCluster':cluster, 'OffArchetype':ROLES[cluster]}
         badges=[]
         value_warning = negative_ev_badge(row)
         if value_warning:

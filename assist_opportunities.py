@@ -186,6 +186,8 @@ def adjusted_assist_samples(season, logs, espn_to_nba, read_days):
         past = previous[column]
         past_yield = (previous.AST + regularizer*league.AST/league[column])/(past+regularizer)
         pace = (past/previous.MIN).where((past>0) & (previous.MIN>0), league[column]/league.MIN)
+        if column == 'POTENTIAL_AST':
+            sample['prior_potential_rate'] = pace
         exposure = PRIOR_MINUTES * pace
         exposure = exposure.where(past.eq(0), np.minimum(exposure, past+regularizer))
         conversion = (sample.tracked_ast+exposure*past_yield)/(volume+exposure)

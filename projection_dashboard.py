@@ -52,6 +52,8 @@ from tabs_projection_review import add_tabs_projection_review, tabs_projection_c
 from minutes_blend import minutes_plan
 from todays_plays import render_shortlist
 from projection_tabs import render_projection_pages
+import role_changes as roles
+from role_changes_view import render_roles, saved_rules
 from projection_presentation import (over_line_label, player_matchup_rating,
                                      PROJECTION_GAP_LABEL, PROJECTION_GAP_HELP)
 from recent_role import recent_role_comparison, add_recent_columns, DISPLAY_COLUMNS as RECENT_COLUMNS, CAPTION as RECENT_CAPTION
@@ -599,6 +601,11 @@ def render_ranked_edges(ui, ranked, columns, roster, effects, game, book, day, p
     groups = ([('All games', ordered)] if games is not None else
               [(team, ordered.loc[ordered.Team.eq(team)]) for team in (game['Away'], game['Home'])])
 
+    if 'Approved role' in projections:
+        changed = projections.dropna(subset=['Approved role'])
+        if not changed.empty:
+            ui.caption('Approved roles · ' + ' · '.join(
+                f"{p['Player']} → {p['Offensive archetype']}" for p in changed.to_dict('records')))
     exports = []
     for group, rows in groups:
         if games is None:
@@ -635,6 +642,8 @@ def team_game_projection(ui, game, book_name, schedule, now, snapshots, team_rat
     snapshot_key = (game['key'], BOOKS[book_name], POLICY_VERSION, MATCHUP_POLICY_VERSION, SHOOTING_POLICY_VERSION, PLAYER_RATE_POLICY_VERSION, ASSIST_POLICY_VERSION, STEAL_POLICY_VERSION, BLOCK_POLICY_VERSION)
     order = [game['Away'], game['Home']]
     base, before = game_frames(*order, game['GameTimeUTC'])
+    if 'Approved role' in before:
+        snapshot_key += (tuple(before.dropna(subset=['Approved role'])[['PLAYER_ID','Approved role']].itertuples(index=False,name=None)),)
     ui.caption(game_minutes_caption(base, order))
     notice = unmatched_minutes_message(approved_bundle, game['Away'], game['Home'], game['GameTimeUTC'])
     if notice:
@@ -992,6 +1001,7 @@ def render_live_dashboard(ui, roster):
     pages_panel = ui.container()
     with details_panel:
         approved_bundle = render_import(ui, roster, SEASON)
+        role_state = saved_rules(SEASON)
         linked = st.session_state.get('nba_minutes_link', {})
         if linked.get('pending') and not linked.get('bundle'):
             def waiting_for_minutes():
@@ -999,7 +1009,7 @@ def render_live_dashboard(ui, roster):
             with pages_panel:
                 render_projection_pages(ui, roster, [waiting_for_minutes, waiting_for_minutes,
                     waiting_for_minutes, lambda: render_shortlist(ui), waiting_for_minutes,
-                    lambda: render_archetypes_page(ui, roster)])
+                    lambda: render_archetypes_page(ui, roster), waiting_for_minutes])
             return
         roster = roster_for_approved_games(source_roster, SEASON, today, approved_bundle).copy()
         roster['PROJECTED_MIN'] = roster.PROJECTED_MIN.map(round_projected_minutes)
@@ -1053,7 +1063,7 @@ def render_live_dashboard(ui, roster):
                 with pages_panel:
                     render_projection_pages(ui, roster, [waiting_for_stats, waiting_for_stats,
                         waiting_for_stats, lambda: render_shortlist(ui), waiting_for_stats,
-                        lambda: render_archetypes_page(ui, roster)])
+                        lambda: render_archetypes_page(ui, roster), waiting_for_stats])
                 return
             teams, players = state['teams'], state['players']
             if using_backup:
@@ -1173,16 +1183,51 @@ def render_live_dashboard(ui, roster):
                 game_projection_cache[key] = frame
             return game_projection_cache[key].merge(metadata, on=['PLAYER_ID','Team'], how='left', validate='one_to_one')
 
+        @lru_cache(maxsize=2)
+        def role_history(day):
+            return roles.history_for_roles(logs, matched_players, day)
+
+        review_memo = GameCalculationCache()
+        def role_reviews(game, report):
+            now = pd.Timestamp.now(tz='UTC')
+            away, home, start = game['Away'], game['Home'], game['GameTimeUTC']
+            day = start.tz_convert(roles.EAST).date()
+            frame = project_for_game(home, away, start)
+            return review_memo.get((game, frame, report, roles.fresh(report, now), start > now), now,
+                lambda: roles.review_game(game, approved_bundle, game_roster_on(day), frame,
+                                          role_history(day), assist_samples, report, now))
+
+        def approved_roles(away, home, start):
+            applicable = [r for r in role_state['rules'] if r['team'] in (away, home)]
+            if not applicable:
+                return {}
+            game = roles.fixture(approved_bundle, away, home, start)
+            if not game:
+                return {}
+            try:
+                reviews = role_reviews(game, edge_injury_report())
+            except (KeyError, TypeError, ValueError, IndexError):
+                return {}
+            active = {}
+            for rule in applicable:
+                changes, _ = roles.resolve(rule, reviews[rule['team']])
+                if changes:
+                    active.setdefault(rule['team'], []).append(changes)
+            # Multiple simultaneous approvals can conflict. Do not stack them.
+            return {p:r for options in active.values() if len(options)==1 for p,r in options[0].items()}
+
         matchup_frame_cache = {}
-        def game_frames(away, home, start, mode='blended'):
-            # One immutable roster snapshot per game, including approved minutes.
+        def game_frames(away, home, start, mode='blended', *, preview=None):
             frame = project_for_game(home, away, start, mode)
             base = frame.loc[frame.Team.isin((home, away))].reset_index(drop=True)
-            key = (away, home, str(start), mode, hashlib.sha256(pd.util.hash_pandas_object(base).to_numpy().tobytes()).digest())
+            changes = approved_roles(away, home, start) if preview is None else preview
+            key = (away, home, str(start), mode, tuple(sorted(changes.items())),
+                   hashlib.sha256(pd.util.hash_pandas_object(base).to_numpy().tobytes()).digest())
             if key not in matchup_frame_cache:
                 opponents = base.Team.map({away: home, home: away})
-                game_roster = game_roster_on(pd.Timestamp(start).tz_convert('America/New_York').date())
-                before = apply_matchup(base.assign(Opponent=opponents), game_roster, teams, prior_effects, current_effects)
+                game_roster = game_roster_on(pd.Timestamp(start).tz_convert(roles.EAST).date())
+                labeled, effective = roles.apply_roles(base, game_roster, changes)
+                before = apply_matchup(labeled.assign(Opponent=opponents), effective, teams, prior_effects, current_effects)
                 if len(matchup_frame_cache) >= 96:
                     del matchup_frame_cache[next(iter(matchup_frame_cache))]
                 matchup_frame_cache[key] = base, before
@@ -1293,8 +1338,14 @@ def render_live_dashboard(ui, roster):
                 ui.caption('Automatic minutes are unavailable. Adjust the slider to set your own minutes.')
             else:
                 ui.caption(f'Automatic setting: {automatic_minutes:.1f} minutes ({team_players.loc[team_players.Player.eq(player_name),"Minutes source"].iloc[0]}).')
+            def custom_matchup(source):
+                changes = {}
+                if 'Approved role' in team_matchups:
+                    changes = team_matchups.set_index('PLAYER_ID')['Approved role'].dropna().astype(int).to_dict()
+                labeled, effective = roles.apply_roles(source, roster, changes)
+                return apply_matchup(labeled, effective, teams, prior_effects, current_effects, opponent)
             if flag_key in st.session_state:
-                adjusted = apply_matchup(baseline, roster, teams, prior_effects, current_effects, opponent)
+                adjusted = custom_matchup(baseline)
             else:
                 adjusted = team_matchups.loc[team_matchups.PLAYER_ID.eq(player_id)]
             row = adjusted.iloc[0]
@@ -1434,7 +1485,7 @@ def render_live_dashboard(ui, roster):
                         if column in recent_source:
                             recent_source.loc[recent_source.PLAYER_ID.eq(player_id),column] = baseline.iloc[0][column]
                     if adjusted_on:
-                        recent_source = apply_matchup(recent_source,roster,teams,prior_effects,current_effects,opponent)
+                        recent_source = custom_matchup(recent_source)
                 recent = recent_role_comparison(recent_source, roster, players, logs, SEASON, matched_players=matched_players)
                 comparison = add_recent_columns(comparison, recent, player_id)
                 display_columns[4:4] = RECENT_COLUMNS
@@ -1886,9 +1937,77 @@ def render_live_dashboard(ui, roster):
         render_team_projections(ui, team_rates, game_frames, approved_bundle,
                                 {'rates': defensive_trial_rates, 'logs': logs})
 
+    # Only monitor teams with saved approvals. Rebuild the visible page if a
+    # relevant status changes or the report expires while it is already open.
+    if role_state['rules'] and approved_bundle:
+        watched = {r['team'] for r in role_state['rules']}
+        def role_signal():
+            report = edge_injury_report()
+            if not roles.fresh(report, pd.Timestamp.now(tz='UTC')):
+                return {}
+            return {k:v for k,v in report[2].items() if k[2] in watched}
+        initial_signal = role_signal()
+
+        @st.fragment(run_every='30s')
+        def monitor_roles():
+            if role_signal() != initial_signal:
+                st.rerun()
+        monitor_roles()
+
+    @st.fragment(run_every='30s')
+    def render_roles_page():
+        games = []
+        schedule = None
+        bundle_games = (approved_bundle or {}).get('games', [])
+        today_et = pd.Timestamp.now(tz=roles.EAST).date()
+        days = sorted({pd.Timestamp(g['game_date']).date() for g in bundle_games
+                       if g['game_date'] >= today_et.isoformat()})
+        day = today_et
+        if days:
+            day = (ui.selectbox('Approved slate', days, format_func=lambda d:f'{d:%a, %b %d}',
+                                key='role_review_day') if len(days)>1 else days[0])
+            try:
+                schedule = today_schedule(SEASON, day)
+            except FEED_ERRORS:
+                ui.warning('Schedule unavailable. Refresh live data to retry.')
+            if schedule is not None and not schedule.empty:
+                codes = {v:k for k,v in TEAM_IDS.items()}
+                for row in schedule.loc[schedule.Venue.eq('home')].itertuples():
+                    game = roles.fixture(approved_bundle, row.Opponent, codes[row.TEAM_ID], row.GameTimeUTC)
+                    if game and game['Away'] == row.Opponent:
+                        games.append(game)
+
+        def preview(game, team, selection):
+            a,h,start = game['Away'],game['Home'],game['GameTimeUTC']
+            current = game_roster_on(day)
+            same_team = set(current.loc[current.TEAM_ABBREVIATION.eq(team),'PLAYER_ID'])
+            other = {p:r for p,r in approved_roles(a,h,start).items() if p not in same_team}
+            pair = [game_frames(a,h,start,preview=changes)[1] for changes in (other,{**other,**selection})]
+            basis = 'Matchup projections before team targets'
+            api_key = get_odds_api_key()
+            book_name = st.session_state.get('edges_book', 'FanDuel')
+            if api_key and book_name in BOOKS:
+                try:
+                    events = scheduled_book_games(sportsbook_events(api_key), schedule)
+                    matched = [e for e in events if (e['Home'], e['Away']) == (h, a)
+                               and abs(e['GameTimeUTC'] - start) <= EVENT_TIME_TOLERANCE]
+                    if len(matched)==1:
+                        event = {**matched[0], 'commence_time':matched[0]['GameTimeUTC'].isoformat()}
+                        book = BOOKS[book_name]
+                        lines = load_team_game_lines(event, book, api_key)
+                        adjusted = [team_projection_from_lines(ProjectionNotes(), f, event, book, team_rates, lines) for f in pair]
+                        if all('Market team total' in f and f['Market team total'].notna().any() for f in adjusted):
+                            pair = adjusted
+                            basis = f'{book_name} team targets'
+                except (OddsFeedError, requests.RequestException, ValueError, TypeError, KeyError):
+                    pass
+            return pair[0].set_index('PLAYER_ID'), pair[1].set_index('PLAYER_ID'), basis
+        render_roles(ui, role_state, game_roster_on(day), games, role_reviews, preview,
+                     edge_injury_report() if games else None, injury_report_feed().invalidate)
+
     with pages_panel:
         render_projection_pages(ui, roster, [
             render_player_page, render_best_matchups_page, render_edges_page,
             lambda: render_shortlist(ui), render_team_page,
-            lambda: render_archetypes_page(ui, roster),
+            lambda: render_archetypes_page(ui, roster), render_roles_page,
         ], background_edges=edge_alerts)

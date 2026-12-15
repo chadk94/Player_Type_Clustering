@@ -278,7 +278,7 @@ render_live_dashboard(st, pd.read_csv(ROOT / 'preseason_archetypes.csv'))
         self.live.clear.assert_called_once()
         self.logs.clear.assert_called_once()
         self.assertIn("Today's Plays", [tab.label for tab in self.app.tabs])
-        self.assertEqual(len(self.app.tabs), 6)
+        self.assertEqual(len(self.app.tabs), 7)
 
     def test_hourly_saved_prices_survive_stats_refresh_and_explicit_button_is_scoped(self):
         import os

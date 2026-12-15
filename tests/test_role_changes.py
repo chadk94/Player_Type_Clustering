@@ -1,0 +1,175 @@
+"""Approval scope, withdrawal, roster isolation and pregame-only data."""
+from datetime import date
+import json
+import unittest
+from types import SimpleNamespace
+
+import pandas as pd
+
+from role_changes import (ABSENCE, LINEUP, Change, Review, apply_roles, decode_rules,
+                          fixture, history_for_roles, resolve, review_game)
+from role_changes_view import command, accept
+from test_approved_minutes import example
+
+
+class RoleTests(unittest.TestCase):
+    def setUp(self):
+        self.bundle, self.roster = example()
+        self.roster['OffCluster'] = 0
+        self.roster['OffArchetype'] = 'Catch & Shoot Wing'
+        self.roster['DefCluster'] = 1
+        self.roster.loc[self.roster.PLAYER_ID.eq(2),['OffCluster','OffArchetype']] = [6,'Secondary Playmaker']
+        self.game = fixture(self.bundle,'DET','BOS','2026-10-22T01:00Z')
+        self.now = self.game['GameTimeUTC']-pd.Timedelta(hours=1)
+        self.day = date(2026,10,21)
+        self.bundle['approvals'][0]['players'][-1]['injury_status']='Out'
+        self.report = {(self.day,'BOS@DET',t):dict(submitted=True,partial=False,players={}) for t in ('DET','BOS')}
+        self.statuses=self.report[self.day,'BOS@DET','BOS']['players']
+        self.statuses['Player 7']='Out'
+        self.base=pd.DataFrame([{'PLAYER_ID':p['player_id'],'Player':p['player_name'],'Team':a['team'],
+                       'Projected minutes':p['minutes'],'Team games completed':10,
+                       'Offensive archetype':'Secondary Playmaker' if p['player_id']==2 else 'Catch & Shoot Wing',
+                       'FGA':20 if p['player_id']==1 else 8,'AST':7 if p['player_id']==2 else 2}
+                       for a in self.bundle['approvals'] for p in a['players']])
+        self.logs=pd.DataFrame([dict(Team='BOS',GAME_DATE=f'2026-10-{n:02}T16:00Z',GAME_ID=str(n),
+                   ESPN_PLAYER_ID=str(p),MIN=40 if n in (6,8) else 34,FGA=25 if p==7 else 14,
+                   FTA=4,TOV=2,AST=6 if p==7 else 2)
+                   for n in range(1,11) for p in range(1,8) if not (p==7 and n in (6,8))])
+        self.names={i:SimpleNamespace(ESPN_PLAYER_ID=str(i)) for i in range(1,8)}
+
+    def review(self, age=0):
+        history=history_for_roles(self.logs,self.names,self.day)
+        report=(self.now-pd.Timedelta(minutes=age),'',self.report)
+        return review_game(self.game,self.bundle,self.roster,self.base,history,{},report,self.now)['BOS']
+
+    def test_exact_game_and_identity(self):
+        self.assertEqual(self.game['Away'],'BOS')
+        self.assertIsNone(fixture(self.bundle,'DET','BOS','2026-10-23T01:00Z'))
+        self.assertIsNone(fixture(self.bundle,'DET','PHX',self.game['GameTimeUTC']))
+        v=self.review()
+        self.assertEqual(v.star,7)
+        self.assertEqual([(c.pid,c.new,c.exposure) for c in v.changes],[(2,2,80),(1,5,80)])
+        self.names[42]=self.names[7]
+        self.assertFalse(self.review().changes)
+
+    def test_no_preview_mutation_and_partial_approval(self):
+        v=self.review()
+        self.assertIs(apply_roles(self.base,self.roster,{})[0],self.base)
+        r=v.approval([1],LINEUP)
+        changes,status=resolve(r,v)
+        self.assertEqual(changes,{1:5})
+        self.assertEqual(status,'Active')
+        frame, roster=apply_roles(self.base,self.roster,changes)
+        self.assertEqual(frame.iloc[0]['Offensive archetype'],'High Usage Wing')
+        self.assertEqual(frame.iloc[1]['Offensive archetype'],'Secondary Playmaker')
+        self.assertEqual(roster.OffCluster.iloc[0],5)
+        self.assertEqual(self.roster.OffCluster.iloc[0],0)
+        self.assertNotIn('Approved role',self.base)
+        pd.testing.assert_series_equal(roster.DefCluster,self.roster.DefCluster)
+        pd.testing.assert_frame_equal(frame[['Projected minutes','AST','FGA']],self.base[['Projected minutes','AST','FGA']])
+        with self.assertRaises(ValueError): v.approval([3],LINEUP)
+
+    def test_absence_expires_but_matching_lineup_can_recur(self):
+        v=self.review()
+        once=v.approval([1,2],ABSENCE)
+        recurring=v.approval([1,2],LINEUP)
+        v.day=date(2026,10,29)
+        self.assertEqual(resolve(once,v)[0],{1:5,2:2})
+        v.appearances[7]=date(2026,10,25)
+        self.assertFalse(resolve(once,v)[0])
+        self.assertEqual(resolve(recurring,v)[0],{1:5,2:2})
+        v.starters.discard(2)
+        self.assertFalse(resolve(recurring,v)[0])
+        v.starters.add(2)
+        v.starters.discard(4)
+        self.assertTrue(resolve(recurring,v)[0])
+        v.guards.append(5)
+        self.assertFalse(resolve(recurring,v)[0])
+
+    def test_weak_inputs_pause_existing_and_block_suggestions(self):
+        rule=self.review().approval([1],LINEUP)
+        for age in [-3,31]:
+            v=self.review(age)
+            self.assertFalse(v.changes or resolve(rule,v)[0])
+        for status in ['Questionable','Doubtful','Available',None]:
+            self.statuses['Player 7']=status
+            v=self.review()
+            self.assertFalse(v.changes or resolve(rule,v)[0])
+        self.statuses['Player 7']='Out'
+        self.statuses['Player 1']='Questionable'
+        self.assertFalse(resolve(rule,self.review())[0])
+        self.base.loc[self.base.PLAYER_ID.eq(7),'Projected minutes']=8.
+        v=self.review()
+        self.assertFalse(v.changes or resolve(rule,v)[0])
+
+    def test_evidence_and_minutes_gates(self):
+        rule=self.review().approval([1],LINEUP)
+        self.base.loc[self.base.PLAYER_ID.eq(1),'Projected minutes']=23.9
+        self.assertFalse(resolve(rule,self.review())[0])
+        self.logs.loc[self.logs.GAME_ID.eq('8'),'ESPN_PLAYER_ID']=self.logs.loc[self.logs.GAME_ID.eq('8'),'ESPN_PLAYER_ID'].replace({'2':'10'})
+        self.assertFalse(self.review().changes)
+        self.logs=self.logs[self.logs.GAME_ID.ne('10')]
+        self.assertFalse(resolve(rule,self.review())[0])
+
+    def test_storage_is_scoped_validated_and_revocable(self):
+        rule=self.review().approval([2],ABSENCE)
+        raw=json.dumps([rule])
+        self.assertEqual(decode_rules(raw,'2025-26'),[])
+        self.assertEqual(decode_rules(raw,'2026-27'),[rule])
+        for broken in ('not json', 'null', json.dumps([rule,rule]), raw.replace('"new": 2','"new": 9')):
+            self.assertEqual(decode_rules(broken,'2026-27'),[])
+        state=dict(season='2026-27',rules=[])
+        command(state,'restore')
+        response=dict(request=state['request'],status='ok',bundle=raw)
+        accept(state,response)
+        self.assertEqual(state['rules'],[rule])
+        accept(state,dict(response,source='storage',bundle=None,revision=2))
+        self.assertEqual(state['rules'],[])
+        command(state,'save')
+        accept(state,response)
+        self.assertEqual(state['rules'],[])
+
+
+class RoleControlTests(unittest.TestCase):
+    def test_default_scope_single_approval_reopen_and_undo(self):
+        from streamlit.testing.v1 import AppTest
+        app=AppTest.from_string("""
+from datetime import date
+import streamlit as st
+import pandas as pd
+from role_changes import Review, Change
+from role_changes_view import render_roles, STATE
+now=pd.Timestamp.now(tz='UTC')
+v=Review('ATL',now.date(),star=3,name='Absent player',usage=.26,
+    changes=[Change(1,'Wing',0,'Catch & Shoot Wing',5,32.,88.,True),
+             Change(2,'Guard',6,'Secondary Playmaker',2,33.,95.,True)],
+    starters={1,2},active={1,2},out={3},old={1:0,2:6},appearances={p:date(2025,1,1) for p in (1,2,3)},
+    minutes={1:32,2:33})
+roster=pd.DataFrame({'PLAYER_ID':[1,2,3],'PLAYER_NAME':['Wing','Guard','Absent player']})
+game=dict(Away='ATL',Home='PHX',GameTimeUTC=now+pd.Timedelta(hours=4))
+s=st.session_state.setdefault(STATE,dict(rules=[],pending=False,error=False))
+s['pending']=False
+def preview(game,team,changes):
+    f=pd.DataFrame([dict(PTS=15.,AST=5.,REB=5.,FG3M=2.,PRA=25.)]*2,index=[1,2])
+    return f,f+1,'Test'
+render_roles(st,s,roster,[game],lambda g,r:{'ATL':v},preview,(now,'',{}),lambda:None)
+""",default_timeout=12).run()
+        self.assertFalse(app.exception)
+        self.assertEqual(app.radio[0].value,LINEUP)
+        self.assertEqual(len(app.dataframe[0].value),2)
+        app.checkbox[1].uncheck().run()
+        self.assertEqual(app.session_state.role_change_storage['rules'],[])
+        self.assertEqual(len(app.dataframe[0].value),1)
+        next(b for b in app.button if b.label=='Approve selected').click().run()
+        self.assertFalse(app.exception)
+        rule,=app.session_state.role_change_storage['rules']
+        self.assertEqual(rule['scope'],LINEUP)
+        self.assertEqual([c['pid'] for c in rule['changes']],[1])
+        self.assertTrue(any('Matching lineups · Active' in m.value for m in app.markdown))
+        self.assertFalse(app.checkbox[1].value)
+        next(b for b in app.button if b.label=='Remove approval').click().run()
+        self.assertEqual(app.session_state.role_change_storage['rules'],[])
+        app.radio[0].set_value(ABSENCE).run()
+        next(b for b in app.button if b.label=='Approve selected').click().run()
+        self.assertFalse(app.exception)
+        self.assertEqual(app.session_state.role_change_storage['rules'][0]['scope'],ABSENCE)

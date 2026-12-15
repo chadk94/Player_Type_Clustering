@@ -4,7 +4,7 @@ import streamlit as st
 from player_navigation import render_player_navigation, apply_pending_navigation
 
 LABELS = ['Player vs Opponent', "🔥 Today's Best Matchups", '💰 Top Sportsbook Edges',
-          "Today's Plays", '🏀 Team Projections', 'Archetypes']
+          "Today's Plays", '🏀 Team Projections', 'Archetypes', 'Role Changes']
 PAGE_KEY = 'projection_active_page'
 
 # Detach only durable input values from Streamlit's hidden-widget cleanup.
@@ -45,7 +45,7 @@ def render_projection_pages(ui, roster, pages, background_edges=None):
     apply_pending_navigation(st.session_state, roster)
     if st.session_state.get('player_navigation_revision') != revision:
         st.session_state[PAGE_KEY] = LABELS[0]
-    initial = {'plays': LABELS[3], 'edges': LABELS[2]}.get(st.query_params.get('view'))
+    initial = {'plays': LABELS[3], 'edges': LABELS[2], 'roles': LABELS[6]}.get(st.query_params.get('view'))
     tabs = ui.tabs(LABELS, default=initial, key=PAGE_KEY, on_change='rerun')
     for index, (tab, render) in enumerate(zip(tabs, pages)):
         if tab.open or index == 3:
