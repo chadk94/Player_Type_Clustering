@@ -48,7 +48,8 @@ class BackgroundFeed:
             self.future = None
             self.checked_at = datetime.now(timezone.utc)
             self.revision += 1
-            self.next_check = monotonic() + refresh_after
+            delay = refresh_after(self.value, self.checked_at) if callable(refresh_after) else refresh_after
+            self.next_check = monotonic() + delay
 
     def read(self, fetch, *, refresh_after, force=False):
         with self.lock:

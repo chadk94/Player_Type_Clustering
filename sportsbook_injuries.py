@@ -140,8 +140,8 @@ def pending_key_players(observations):
     return sorted(rows, key=lambda row: (row['Team'], row['Player']))
 
 
-def _approved_rotations(game, bundle):
-    """Full, validated rotations for this exact game, including profile-less rows."""
+def _approved_records(game, bundle):
+    """Full, validated approvals for this exact game, including profile-less rows."""
     if not bundle:
         return {}
     day = str(pd.Timestamp(game['GameTimeUTC']).tz_convert(ET).date())
@@ -160,8 +160,54 @@ def _approved_rotations(game, bundle):
         if len(records) == 1:
             players = records[0]['players']
             if abs(sum(p['minutes'] for p in players) - 240) < 1e-6:
-                rotations[team] = players
+                rotations[team] = records[0]
     return rotations
+
+
+def _approved_rotations(game, bundle):
+    return {team: rec['players'] for team, rec in _approved_records(game, bundle).items()}
+
+
+def changes_since_approval(game, bundle, roster, observations, stamp, now):
+    """Catch actionable first-read changes without inferring a return from an omitted row."""
+    if not bundle or not timedelta(0) <= now - stamp < timedelta(minutes=30):
+        return []
+    changes = []
+    for team, record in _approved_records(game, bundle).items():
+        info = observations.get(team)
+        if not info or not info.submitted:
+            continue
+        try:
+            approved = pd.Timestamp(record['approved_at'])
+        except (ValueError, TypeError, KeyError, OverflowError):
+            continue
+        if approved.tzinfo is None or not approved < stamp:
+            continue
+        names = roster.loc[roster.TEAM_ABBREVIATION.eq(team)].set_index('PLAYER_ID').PLAYER_NAME.to_dict()
+        prior = {}
+        for p in record['players']:
+            name = names.get(p['player_id'], p['player_name'])
+            prior.setdefault(compact(name), []).append(p.get('injury_status'))
+        for name, status in info.statuses.items():
+            matches = prior.get(compact(name), [])
+            if len(matches) != 1 or info.key_minutes.get(name) is None:
+                continue
+            before = matches[0]
+            important = {'Questionable', 'Doubtful', 'Out'}
+            if (status in STATUSES and status != before and
+                    (status in important or before in important)):
+                changes.append((team, name, before if before in STATUSES else None, status))
+    return sorted(changes)
+
+
+def injury_check_delay(report, now):
+    """Wake at quarter-hour boundaries. Retry a missing edition while the app is open."""
+    seconds = now.timestamp()
+    until_next = 900 - (seconds % 900)
+    current_slot = seconds - (seconds % 900)
+    if not report or report[0].timestamp() < current_slot:
+        return min(30, until_next)
+    return min(240, until_next)
 
 
 def _excluded_from_rotation(name, rotation, automatic):

@@ -41,7 +41,8 @@ from defensive_recency import comparison_rates
 from defensive_recency_view import render_trial as render_defensive_trial
 from slate_player_view import PLAYER_SORTS, rank_slate_players
 from sportsbook_edges import scheduled_book_games, game_edges, filter_game_edges, add_play_ev, EDGE_STATS, EVENT_TIME_TOLERANCE
-from sportsbook_injuries import KEY_MINUTES, game_injuries, injury_alert_changes, latest_report, pending_key_players
+from sportsbook_injuries import (KEY_MINUTES, game_injuries, injury_alert_changes, latest_report,
+                                 pending_key_players, changes_since_approval, injury_check_delay)
 from edge_rating_table import group_player_edges, render_edge_table
 from edge_review import assess_edges, filter_review, unavailable_review, REVIEW_VIEWS
 from opponent_history import history_index, add_opponent_history
@@ -132,7 +133,7 @@ def injury_report_feed():
 
 
 def edge_injury_report():
-    return injury_report_feed().read(latest_report, refresh_after=240).value
+    return injury_report_feed().read(latest_report, refresh_after=injury_check_delay).value
 
 
 @lru_cache(maxsize=1)
@@ -168,11 +169,18 @@ def render_edge_injuries(ui, game, games, roster, projections, bundle):
             ui.markdown(f"**Key questionable players** · {game['Away']} @ {game['Home']}")
     scope = ui.radio('Injury alerts', ['All games on this slate', 'Selected game', 'Off'],
                      key='injury_alert_scope', horizontal=True,
-                     help=f'Top-right pop-ups for NBA status changes to players with {KEY_MINUTES} minutes or more in either rotation. Checks every five minutes while the dashboard is open.')
+                     help=f'NBA updates for players with {KEY_MINUTES}+ minutes in either rotation. On opening, checks for changes since your approval. Looks for new quarter-hour reports while open.')
     history = st.session_state.setdefault('injury_alert_history', {})
+    # The schedule and the different sportsbooks can give one game different IDs.
+    def alert_key(g):
+        day = pd.Timestamp(g['GameTimeUTC']).tz_convert('America/New_York').date()
+        return (day, g['Away'], g['Home'])
+    seen = st.session_state.setdefault('injury_alert_seen_games', set())
+    seen.intersection_update(alert_key(g) for g in upcoming)
     active_ids = {g['id'] for g in upcoming if scope == 'All games on this slate'
                   or (scope == 'Selected game' and g == selected)}
-    for old_id in history.keys() - active_ids:
+    active_keys = {alert_key(g) for g in upcoming if g['id'] in active_ids}
+    for old_id in history.keys() - active_keys:
         del history[old_id]
     if not selected and not active_ids:
         render_injury_voice(())
@@ -195,12 +203,18 @@ def render_edge_injuries(ui, game, games, roster, projections, bundle):
         observations = game_injuries(fixture, teams_reported, roster, automatic, bundle)
         if fixture == selected:
             selected_teams = observations
-        if game_id in active_ids:
-            history[game_id], changes = injury_alert_changes(history.get(game_id), stamp, observations)
+        if game_id in active_ids and now - stamp < pd.Timedelta(minutes=30):
+            key = alert_key(fixture)
+            history[key], changes = injury_alert_changes(history.get(key), stamp, observations)
+            if key not in seen and (bundle or changes):
+                if not changes:
+                    changes = changes_since_approval(fixture, bundle, roster, observations, stamp, now)
+                seen.add(key)
             if changes:
                 updates = [f"{name} ({team}) · {before + ' → ' if before else 'Reported '}{after}"
                          for team, name, before, after in changes]
-                title = f"Injury update · {fixture['Away']} @ {fixture['Home']}"
+                local = stamp.astimezone(ZoneInfo('America/Denver'))
+                title = f"NBA · {local:%I:%M %p %Z} · {fixture['Away']} @ {fixture['Home']}"
                 ui.toast(title + ' — ' + ' / '.join(updates), icon='🏀', duration='long')
                 for team, name, _, after in changes:
                     status = 'off the injury report' if after == 'Off report' else after.lower()
