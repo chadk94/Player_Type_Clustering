@@ -1,15 +1,16 @@
 {
   "manifest_version": 3,
   "name": "Tabs minutes comparison",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "minimum_chrome_version": "116",
-  "description": "Sync TabsNBA projections in the background while the props dashboard is open. Select a scenario tab only when needed.",
+  "description": "Check TabsNBA projections and early injury alerts in the background while the props dashboard is open.",
   "permissions": ["storage", "offscreen"],
   "host_permissions": ["https://app.tabsnba.com/*", "https://cktest2.streamlit.app/*"],
   "background": {"service_worker": "background.js"},
-  "action": {"default_title": "TabsNBA auto-sync. Click on Projections to use that tab’s scenario, or on the prop model to return to automatic sync."},
+  "action": {"default_title": "Click on Projections to select a scenario. Click on the dashboard to resume automatic sync or open Projections in the background if needed."},
   "content_scripts": [
     {"matches": ["https://app.tabsnba.com/projections*"], "js": ["reader.js"], "run_at": "document_idle", "all_frames": true},
-    {"matches": ["https://cktest2.streamlit.app/*"], "js": ["relay.js"], "run_at": "document_idle", "all_frames": true}
+    {"matches": ["https://cktest2.streamlit.app/*"], "js": ["relay.js"], "run_at": "document_idle", "all_frames": true},
+    {"matches": ["https://app.tabsnba.com/"], "js": ["news.js"], "run_at": "document_idle", "all_frames": true}
   ]
 }

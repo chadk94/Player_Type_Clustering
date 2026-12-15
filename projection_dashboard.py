@@ -48,6 +48,7 @@ from edge_review import assess_edges, filter_review, unavailable_review, REVIEW_
 from opponent_history import history_index, add_opponent_history
 from edge_review_sources import MinutesReferenceFeed, parse_minutes, review_passing
 from tabs_minutes import render_tabs_comparison, export_day
+from tabs_news import render_tabs_news, recent_news, reconcile_news
 from tabs_minutes_status import render_tabs_minutes_status
 from tabs_projection_review import add_tabs_projection_review, tabs_projection_coverage
 from minutes_blend import minutes_plan
@@ -160,6 +161,8 @@ def render_edge_injuries(ui, game, games, roster, projections, bundle):
     upcoming = [g for g in games if g['GameTimeUTC'] > now]
     if not upcoming:
         st.session_state.pop('injury_alert_history', None)
+        st.session_state.pop('tabs_news_history', None)
+        st.session_state.pop('tabs_news_last', None)
         render_injury_voice(())
         return
     selected = game if game is not None and game['GameTimeUTC'] > now else None
@@ -169,7 +172,7 @@ def render_edge_injuries(ui, game, games, roster, projections, bundle):
             ui.markdown(f"**Key questionable players** · {game['Away']} @ {game['Home']}")
     scope = ui.radio('Injury alerts', ['All games on this slate', 'Selected game', 'Off'],
                      key='injury_alert_scope', horizontal=True,
-                     help=f'NBA updates for players with {KEY_MINUTES}+ minutes in either rotation. On opening, checks for changes since your approval. Looks for new quarter-hour reports while open.')
+                     help=f'Players with {KEY_MINUTES}+ minutes in either rotation. TabsNBA gives early notice while connected. Only NBA reports count as official. Checks for changes since your minutes approval.')
     history = st.session_state.setdefault('injury_alert_history', {})
     # The schedule and the different sportsbooks can give one game different IDs.
     def alert_key(g):
@@ -185,13 +188,14 @@ def render_edge_injuries(ui, game, games, roster, projections, bundle):
     if not selected and not active_ids:
         render_injury_voice(())
         return
+    use_tabs = bool(active_ids) and st.session_state.get('tabs_minutes_mode') != 'CSV upload'
+    news = recent_news(render_tabs_news(), now) if use_tabs else {}
+    news_history = st.session_state.setdefault('tabs_news_history', {})
+    for old_key in news_history.keys() - {alert_key(g) for g in upcoming}:
+        del news_history[old_key]
+    pending_news = []
     report = edge_injury_report()
-    if report is None:
-        render_injury_voice(active_ids)
-        with summary_panel:
-            ui.warning(f'Current injury status unavailable. [NBA injury reports](https://official.nba.com/nba-injury-report-{SEASON}-season/)')
-        return
-    stamp, url, teams_reported = report
+    stamp, url, teams_reported = report or (None, None, {})
     automatic = projections.set_index('PLAYER_ID')['Projected minutes'].to_dict()
     selected_teams = {}
     spoken = []
@@ -203,23 +207,47 @@ def render_edge_injuries(ui, game, games, roster, projections, bundle):
         observations = game_injuries(fixture, teams_reported, roster, automatic, bundle)
         if fixture == selected:
             selected_teams = observations
-        if game_id in active_ids and now - stamp < pd.Timedelta(minutes=30):
-            key = alert_key(fixture)
+        if game_id not in active_ids:
+            continue
+        key = alert_key(fixture)
+        changes = []
+        if stamp and now - stamp < pd.Timedelta(minutes=30):
             history[key], changes = injury_alert_changes(history.get(key), stamp, observations)
             if key not in seen and (bundle or changes):
                 if not changes:
                     changes = changes_since_approval(fixture, bundle, roster, observations, stamp, now)
                 seen.add(key)
-            if changes:
-                updates = [f"{name} ({team}) · {before + ' → ' if before else 'Reported '}{after}"
-                         for team, name, before, after in changes]
-                local = stamp.astimezone(ZoneInfo('America/Denver'))
-                title = f"NBA · {local:%I:%M %p %Z} · {fixture['Away']} @ {fixture['Home']}"
-                ui.toast(title + ' — ' + ' / '.join(updates), icon='🏀', duration='long')
-                for team, name, _, after in changes:
-                    status = 'off the injury report' if after == 'Off report' else after.lower()
-                    spoken.append(f"{team_names.get(team, team)}. {name} is now {status}.")
-    render_injury_voice(active_ids, stamp.isoformat(), spoken)
+        if use_tabs and (news or news_history.get(key)):
+            changes, fresh, pending = reconcile_news(
+                fixture, news, roster, automatic, bundle, now, stamp, observations,
+                changes, news_history.setdefault(key, {}))
+            for team, name, at, status, minutes in pending:
+                local = at.astimezone(ZoneInfo('America/Denver'))
+                mins = f' · {minutes:g} min' if pd.notna(minutes) else ''
+                line = f"{name} ({team}) · {status}{mins} · {fixture['Away']} @ {fixture['Home']} · {local:%I:%M %p %Z}"
+                pending_news.append((at, line))
+                if (team, name, at, status, minutes) in fresh:
+                    ui.toast('TabsNBA · Early alert — ' + line, icon='🔔', duration='long')
+                    spoken.append(f"Tabs early alert. {team_names.get(team, team)}. {name} is now {status.lower()}.")
+        if changes:
+            updates = [f"{name} ({team}) · {before + ' → ' if before else 'Reported '}{after}"
+                     for team, name, before, after in changes]
+            local = stamp.astimezone(ZoneInfo('America/Denver'))
+            title = f"NBA · {local:%I:%M %p %Z} · {fixture['Away']} @ {fixture['Home']}"
+            ui.toast(title + ' — ' + ' / '.join(updates), icon='🏀', duration='long')
+            for team, name, _, after in changes:
+                status = 'off the injury report' if after == 'Off report' else after.lower()
+                spoken.append(f"{team_names.get(team, team)}. {name} is now {status}.")
+    if pending_news:
+        with summary_panel:
+            ui.warning('**TabsNBA · Awaiting NBA confirmation**\n\n' +
+                       '\n\n'.join(line for _, line in sorted(pending_news, reverse=True)))
+    voice_stamp = max([at for at, _ in pending_news] + ([stamp] if stamp else []), default=None)
+    render_injury_voice(active_ids, voice_stamp.isoformat() if voice_stamp else None, spoken)
+    if report is None:
+        with summary_panel:
+            ui.warning(f'Current NBA injury status unavailable. [NBA injury reports](https://official.nba.com/nba-injury-report-{SEASON}-season/)')
+        return
     if not selected:
         return
     rows = pending_key_players(selected_teams)
@@ -233,7 +261,8 @@ def render_edge_injuries(ui, game, games, roster, projections, bundle):
                      for r in rows]
             ui.warning('**Awaiting injury news for this game**\n\n' + '\n\n'.join(names))
         elif not pending and not unverified and not older:
-            ui.info('No key questionable or doubtful players listed for this game.')
+            if not pending_news:
+                ui.info('No key questionable or doubtful players listed in the NBA report for this game.')
         else:
             ui.warning('Injury coverage is not fully verified for this game. Check the report details below.')
         if pending:

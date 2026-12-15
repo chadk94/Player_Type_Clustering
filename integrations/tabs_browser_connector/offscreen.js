@@ -1,50 +1,73 @@
-// A normal signed-in projections page. Never alter framing rules or read credentials.
+// Isolated readers for the normal signed-in projections and news pages. Never alter framing rules or read credentials.
 const SITE='https://app.tabsnba.com';
-let page, opened=0, idle, pending;
-function release(){
-    page?.remove();
-    page=null;
-}
-function read(){
-    clearTimeout(idle);
-    idle=setTimeout(release, 120000);
-    if (!page || Date.now()-opened>=300000) {
-        release();
-        page=document.createElement('iframe');
-        page.width='1700';
-        page.height='1100';
-        page.src=SITE+'/projections';
-        opened=Date.now();
-        document.body.appendChild(page);
+function makeReader(path, readyType) {
+    let page, opened=0, idle, pending, port, request;
+    function release(){
+        port?.close();
+        port=null;
+        page?.remove();
+        page=null;
     }
-    return new Promise(resolve=>{
-        const id=crypto.randomUUID();
-        const finish=result=>{
-            clearTimeout(timeout);
-            clearInterval(timer);
-            window.removeEventListener('message',receive);
-            resolve(result);
+
+    // The initial iframe belongs to the extension, and a blocked or redirected
+    // frame may never belong to Tabs. Only the loaded reader can supply this port.
+    window.addEventListener('message',event=>{
+        if (!page || event.source!==page.contentWindow || event.origin!==SITE ||
+            event.data?.type!==readyType || event.ports?.length!==1) return;
+        port?.close();
+        const reader=port=event.ports[0];
+        reader.onmessage=({data})=>{
+            if (reader!==port || !request || data?.type!=='tabs-frame-result-v1' ||
+                data.id!==request.id || !data.result) return;
+            if (data.result.loading) request.retry();
+            else request.finish(data.result);
         };
-        const receive=event=>{
-            if (event.source!==page?.contentWindow || event.origin!==SITE ||
-                event.data?.type!=='tabs-frame-result-v1' || event.data.id!==id) return;
-            const result=event.data.result;
-            if (result && !result.loading) finish(result);
-        };
-        const ask=()=>page?.contentWindow.postMessage({type:'tabs-frame-capture-v1',id},SITE);
-        window.addEventListener('message',receive);
-        const timer=setInterval(ask,350);
-        const timeout=setTimeout(()=>{
-            release();
-            finish({ok:false,frameUnavailable:true});
-        },9500);
-        ask();
+        request?.ask();
     });
+
+    function read(){
+        clearTimeout(idle);
+        idle=setTimeout(release, 120000);
+        if (!page || Date.now()-opened>=300000) {
+            release();
+            page=document.createElement('iframe');
+            page.width='1700';
+            page.height='1100';
+            page.src=SITE+path;
+            opened=Date.now();
+            document.body.appendChild(page);
+        }
+        return new Promise(resolve=>{
+            const id=crypto.randomUUID();
+            let retry;
+            const finish=result=>{
+                clearTimeout(timeout);
+                clearTimeout(retry);
+                request=null;
+                resolve(result);
+            };
+            const ask=()=>{
+                clearTimeout(retry);
+                port?.postMessage({type:'tabs-frame-capture-v1',id});
+            };
+            const timeout=setTimeout(()=>{
+                release();
+                finish({ok:false,frameUnavailable:true});
+            },9500);
+            request={id,ask,finish,retry:()=>{clearTimeout(retry);retry=setTimeout(ask,350);}};
+            ask();
+        });
+    }
+    return () => pending ??= read().finally(()=>{ pending=null; });
 }
+const projections=makeReader('/projections','tabs-frame-ready-v1');
+const news=makeReader('/#alerts','tabs-news-ready-v1');
 chrome.runtime.onMessage.addListener((msg,sender,reply)=>{
-    if (msg?.type!=='tabs-offscreen-read-v1' || sender.id!==chrome.runtime.id ||
-        sender.tab || (sender.url && sender.url!==chrome.runtime.getURL('background.js'))) return;
-    pending ??= read().finally(()=>{ pending=null; });
-    pending.then(reply,()=>reply({ok:false,frameUnavailable:true}));
+    if (sender.id!==chrome.runtime.id || sender.tab ||
+        (sender.url && sender.url!==chrome.runtime.getURL('background.js'))) return;
+    const capture=msg?.type==='tabs-offscreen-news-v1' ? news :
+        msg?.type==='tabs-offscreen-read-v1' ? projections : null;
+    if (!capture) return;
+    capture().then(reply,()=>reply({ok:false,frameUnavailable:true}));
     return true;
 });

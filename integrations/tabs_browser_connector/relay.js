@@ -1,16 +1,20 @@
 // Every valid request gets a reply, including rerenders during a pending read.
-let pending, lastRequest=0;
+const requests=new Map();
 window.addEventListener('message',async event=>{
     const msg=event.data;
-    if (event.source!==window || event.origin!==location.origin || msg?.channel!=='nba-tabs-minutes-v1' || msg.type!=='request' || typeof msg.id!=='string' || !msg.id || msg.id.length>80) return;
-    if (!pending || (pending.done && Date.now()-lastRequest>=1000)) {
-        const read={done:false};
-        lastRequest=Date.now();
-        read.promise=Promise.resolve().then(()=>chrome.runtime.sendMessage({type:'tabs-minutes-read-v1'}))
-            .catch(()=>({ok:false,error:'Refresh the prop model to reconnect the Chrome extension.'}))
+    if (event.source!==window || event.origin!==location.origin || !['nba-tabs-minutes-v1','nba-tabs-news-v1'].includes(msg?.channel) || msg.type!=='request' || typeof msg.id!=='string' || !msg.id || msg.id.length>80) return;
+    const channel=msg.channel;
+    let pending=requests.get(channel);
+    if (!pending || (pending.done && Date.now()-pending.started>=1000)) {
+        const read={done:false,started:Date.now()};
+        const reconnect={ok:false,error:'Refresh the prop model and any open TabsNBA Projections page after reloading the extension.'};
+        read.promise=Promise.resolve().then(()=>chrome.runtime?.id ?
+            chrome.runtime.sendMessage({type:channel==='nba-tabs-news-v1'?'tabs-news-read-v1':'tabs-minutes-read-v1'}) : reconnect)
+            .catch(()=>reconnect)
             .finally(()=>{read.done=true;});
+        requests.set(channel,read);
         pending=read;
     }
     const result=await pending.promise;
-    window.postMessage({channel:'nba-tabs-minutes-v1',type:'response',id:msg.id,result},location.origin);
+    window.postMessage({channel,type:'response',id:msg.id,result},location.origin);
 });

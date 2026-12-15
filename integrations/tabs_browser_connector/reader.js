@@ -1,8 +1,11 @@
 /* Read projection controls only. No network calls, cookies or hidden application state. */
 function tabsSnapshot(doc, now = new Date(), allowSaved = false) {
     const text = doc.body.innerText;
-    if (text.includes('No projections yet'))
-        throw Error('Tabs has not published this slate yet. Its projections page lists the release time; minutes comparisons remain unchecked.');
+    if (text.includes('No projections yet')) {
+        const release=text.match(/They drop at (\d{1,2}:\d{2} [AP]M [PMCE]T) on game days/i);
+        const when=release ? ' Scheduled for '+release[1]+'.' : '';
+        throw Object.assign(Error('Tabs has not published this slate yet.'+when+' Minutes checks are pending.'), {unpublished:true});
+    }
     if (!text.includes('No changes yet: these are Tabs numbers'))
         throw Error('Tabs has personal edits, or the projections are not loaded. Use an unedited Tabs view for an independent comparison.');
     if (doc.querySelector('#sd')?.checked)
@@ -72,7 +75,7 @@ function tabsSnapshot(doc, now = new Date(), allowSaved = false) {
     }
     if (!rows.length || rows.length>600) throw Error('No usable players are displayed in Tabs. Clear its player/team filters.');
     const scope=doc.querySelector('#game');
-    return {schema:1,source:'TabsNBA',source_url:'https://app.tabsnba.com/projections',connector_version:'0.4.0',
+    return {schema:1,source:'TabsNBA',source_url:'https://app.tabsnba.com/projections',connector_version:'0.5.0',
         ...(savedOnly?{saved_only:true}:{}),
         slate_date:slateDate,scenario,source_updated_at:new Date(updated).toISOString(),
         observed_at:now.toISOString(),manual_edits:false,
@@ -112,7 +115,7 @@ function tabsCapture(doc, now = new Date(), allowSaved = false) {
 
 function readTable() {
     try {return {ok:true,snapshot:tabsCapture(document,new Date(),true)};}
-    catch(error) {return {ok:false,error:String(error.message).slice(0,250)};}
+    catch(error) {return {ok:false,error:String(error.message).slice(0,250),unpublished:error.unpublished===true};}
 }
 
 if (typeof chrome !== 'undefined' && chrome.runtime && /^\/projections\/?$/.test(location.pathname)) {
@@ -122,14 +125,15 @@ if (typeof chrome !== 'undefined' && chrome.runtime && /^\/projections\/?$/.test
             if (message?.type==='tabs-minutes-capture-v1' && sender.id===chrome.runtime.id) reply(readTable());
         });
     } else if (location.ancestorOrigins[0]===extensionOrigin) {
-        window.addEventListener('message',event=>{
-            const msg=event.data;
-            if (event.source!==window.parent || event.origin!==extensionOrigin ||
-                msg?.type!=='tabs-frame-capture-v1' || typeof msg.id!=='string') return;
+        // Bind requests to this document, not a window that can navigate away.
+        const {port1,port2}=new MessageChannel();
+        port1.onmessage=({data:msg})=>{
+            if (msg?.type!=='tabs-frame-capture-v1' || typeof msg.id!=='string') return;
             const result=readTable();
             if (!result.ok && !document.body.innerText.includes('No projections yet') &&
                 !document.querySelector('input[aria-label^="Minutes for "]')) result.loading=true;
-            window.parent.postMessage({type:'tabs-frame-result-v1',id:msg.id,result},extensionOrigin);
-        });
+            port1.postMessage({type:'tabs-frame-result-v1',id:msg.id,result});
+        };
+        window.parent.postMessage({type:'tabs-frame-ready-v1'},extensionOrigin,[port2]);
     }
 }

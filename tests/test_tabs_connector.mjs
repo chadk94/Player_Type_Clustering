@@ -123,7 +123,7 @@ test('only changed snapshots update Python; disconnect clears; cleanup stops pol
         const cleanup=render({data:{previous:{ok:true,snapshot}},parentElement:{querySelector:k=>k==='button'?button:status},setStateValue:(_key,value)=>saved.push(value)});
         reply({ok:true,snapshot:{...snapshot,observed_at:'2026-11-18T01:05:30Z'}});
         assert.equal(saved.length,0);assert.match(status.textContent,/Connected/);
-        assert.match(status.textContent,/Connector 0\.4\.0/);
+        assert.ok(status.textContent.includes('Connector '+snapshot.connector_version));
         button.onclick();reply({ok:true,snapshot:{...snapshot,connector_version:undefined}});
         assert.match(status.textContent,/Connector version not reported/);
         // Restore the initial state before checking unchanged refreshes.
@@ -187,7 +187,7 @@ test('extension permissions are limited to the two sites, session storage and of
     assert.deepEqual(manifest.host_permissions,['https://app.tabsnba.com/*','https://cktest2.streamlit.app/*']);
     assert.equal(manifest.content_scripts[0].all_frames,true);
     assert.equal(manifest.content_scripts[1].all_frames,true);
-    for (const name of ['reader.js','relay.js','background.js','offscreen.js']) {
+    for (const name of ['reader.js','relay.js','background.js','offscreen.js','news.js']) {
         const code=readFileSync(new URL('../integrations/tabs_browser_connector/'+name,import.meta.url),'utf8');
         assert.doesNotMatch(code,/fetch\(|XMLHttpRequest|document\.cookie|localStorage|webRequest/);
     }
@@ -229,26 +229,29 @@ test('old same-day release is marked saved only and retains the original publica
 const connectorFile=name=>readFileSync(new URL('../integrations/tabs_browser_connector/'+name,import.meta.url),'utf8');
 const modelUrl='https://cktest2.streamlit.app/';
 const sourceUrl='https://app.tabsnba.com/projections';
-function worker({embedded=true,tabs=[]}={}){
+function worker({embedded=true,tabs=[],tableResult}={}){
     let click,removed,message,contexts=[];
     const calls=[],state={};
     const chrome={
         runtime:{id:'test',getURL:path=>'chrome-extension://test/'+path,
+            getManifest:()=>JSON.parse(connectorFile('manifest.json')),
             getContexts:async()=>contexts,onMessage:{addListener:cb=>message=cb},
             sendMessage:async request=>{
                 calls.push(request.type);
-                return embedded?{ok:true,snapshot:capture(doc({scenario:''}))}:{ok:false,frameUnavailable:true};
+                if (embedded && request.type==='tabs-offscreen-news-v1') return {ok:true,events:[]};
+                return embedded?(tableResult??{ok:true,snapshot:capture(doc({scenario:''}))}):{ok:false,frameUnavailable:true};
             }},
         offscreen:{createDocument:async opts=>{calls.push(opts.url);contexts=[{}];}},
         storage:{session:{get:async()=>({...state}),set:async obj=>Object.assign(state,obj),
             remove:async keys=>{for (const key of [keys].flat()) delete state[key];}}},
         action:{onClicked:{addListener:cb=>click=cb},setBadgeText:async()=>{},setBadgeBackgroundColor:async()=>{},setTitle:async()=>{}},
         tabs:{onRemoved:{addListener:cb=>removed=cb},query:async()=>tabs,
-            get:async id=>({id,url:sourceUrl}),sendMessage:async id=>{calls.push(id);return {ok:true,snapshot:capture(doc())};}}
+            create:async opts=>{calls.push({...opts});tabs.push({id:52,url:opts.url});},
+            get:async id=>({id,url:sourceUrl}),sendMessage:async id=>{calls.push(id);return tableResult??{ok:true,snapshot:capture(doc())};}}
     };
     vm.runInNewContext(connectorFile('background.js'),{chrome,URL,setTimeout,clearTimeout});
-    const ask=(sender={})=>new Promise(resolve=>{
-        if (!message({type:'tabs-minutes-read-v1'},{id:'test',url:modelUrl+'~/+/',tab:{url:modelUrl},...sender},resolve)) resolve(null);
+    const ask=(sender={},type='tabs-minutes-read-v1')=>new Promise(resolve=>{
+        if (!message({type},{id:'test',url:modelUrl+'~/+/',tab:{url:modelUrl},...sender},resolve)) resolve(null);
     });
     return {click,removed,calls,ask};
 }
@@ -279,16 +282,67 @@ test('blocked embedding uses a single matching page, never guesses among multipl
     const w=worker({embedded:false,tabs:[tab,{id:4,url:sourceUrl+'Other'}]});
     assert.equal((await w.ask()).connection,'open');
     assert.equal((await w.ask()).ok,true);
-    assert.deepEqual(w.calls,['offscreen.html','tabs-offscreen-read-v1',3,3]);
+    assert.deepEqual(w.calls,[3,'offscreen.html','tabs-offscreen-read-v1',3]);
     assert.match((await worker({embedded:false,tabs:[tab,tab]}).ask()).error,/chosen scenario/);
     assert.match((await worker({embedded:false}).ask()).error,/sign-in/);
+});
+
+test('an open default slate skips the hidden page; an unselected custom scenario does not replace the default',async()=>{
+    const tabs=[{id:3,url:sourceUrl}];
+    const snapshot={...capture(doc({scenario:''})),scope:'All games'};
+    const w=worker({tabs,tableResult:{ok:true,snapshot}});
+    assert.equal((await w.ask()).connection,'open');
+    assert.deepEqual(w.calls,[3]);
+    const unpinned=worker({tabs});
+    assert.equal((await unpinned.ask()).snapshot.scenario,'Default');
+    assert.deepEqual(unpinned.calls,[3,'offscreen.html','tabs-offscreen-read-v1']);
+});
+
+test('only a dashboard click after a failed check opens a single inactive page',async()=>{
+    const tabs=[],w=worker({embedded:false,tabs}), dashboard={id:1,windowId:7,url:modelUrl};
+    const created=()=>w.calls.filter(x=>typeof x==='object');
+    await w.click(dashboard);
+    assert.match((await w.ask()).error,/inactive tab/);
+    await w.ask();
+    await w.click({id:9,url:'https://other.example/'});
+    assert.deepEqual(created(),[]);
+    await Promise.all([w.click(dashboard),w.click(dashboard)]);
+    assert.deepEqual(created(),[{url:sourceUrl,active:false,windowId:7}]);
+    assert.equal((await w.ask()).connection,'open');
+    tabs.length=0;
+    await w.removed(52);
+    await w.ask();
+    await w.ask();
+    assert.equal(created().length,1);
+    tabs.push({id:8,url:sourceUrl});
+    await w.click(dashboard);
+    assert.equal((await w.ask()).connection,'open');
+    assert.equal(w.calls.at(-1),8);
+    assert.equal(created().length,1);
+});
+
+test('unpublished slates report how the page was reached, without passing any checks',async()=>{
+    const document=doc();
+    document.body.innerText='No projections yet\nThey drop at 12:00 PM PT on game days, then update as news hits.';
+    const sandbox={document};vm.runInNewContext(source,sandbox);
+    const tableResult=sandbox.readTable();
+    for (const embedded of [true,false]){
+        const w=worker({embedded,tabs:embedded?[]:[{id:8,url:sourceUrl}],tableResult});
+        const reply=await w.ask();
+        assert.equal(reply.ok,false);
+        assert.equal(reply.snapshot,undefined);
+        assert.match(reply.error,embedded?/via background sync/:/via open tab/);
+        assert.ok(reply.error.includes('Connector '+JSON.parse(connectorFile('manifest.json')).version));
+        assert.match(reply.error,/not published.*12:00 PM PT/);
+        if (!embedded) assert.deepEqual(w.calls,[8]);
+    }
 });
 
 test('relay replies to every overlapping refresh ID even before the first read finishes',async()=>{
     let receive,reads=0;
     const responses=[];
     const window={addEventListener:(_,cb)=>receive=cb,postMessage:data=>responses.push(data)};
-    const chrome={runtime:{sendMessage:async()=>{reads++;return {ok:true};}}};
+    const chrome={runtime:{id:'test',sendMessage:async()=>{reads++;return {ok:true};}}};
     const location={origin:new URL(modelUrl).origin};
     vm.runInNewContext(connectorFile('relay.js'),{chrome,window,location});
     const ask=(id,origin=location.origin)=>receive({source:window,origin,data:{channel:'nba-tabs-minutes-v1',type:'request',id}});
@@ -298,34 +352,77 @@ test('relay replies to every overlapping refresh ID even before the first read f
     assert.deepEqual(responses.map(x=>x.id).sort(),['a','b','c']);
 });
 
-test('offscreen page reads only its own signed-in iframe, rejects spoofed events and releases it when idle',async()=>{
+test('a stale dashboard after extension reload prompts a refresh without messaging an invalid context',async()=>{
+    let receive,response,attempts=0;
+    const window={addEventListener:(_,cb)=>receive=cb,postMessage:data=>{response=data.result;}};
+    const chrome={runtime:{sendMessage:()=>{attempts++;throw Error('Extension context invalidated');}}};
+    const location={origin:new URL(modelUrl).origin};
+    vm.runInNewContext(connectorFile('relay.js'),{chrome,window,location});
+    await receive({source:window,origin:location.origin,data:{channel:'nba-tabs-minutes-v1',type:'request',id:'test'}});
+    assert.equal(attempts,0);
+    assert.match(response.error,/Refresh the prop model/);
+});
+
+test('offscreen waits for a trusted reader, reuses its port, and never posts to a blank or blocked window',async()=>{
     const origin='chrome-extension://test',site=new URL(sourceUrl).origin;
-    let receive,handle,expire,removed=0,loads=0,reader;
-    const parent={postMessage:(data,target)=>{
+    const listeners=[];
+    const receive=event=>listeners.forEach(fn=>fn(event));
+    let handle,expire,timeout,removed=0,loads=0,retries=0;
+    const parent={postMessage:(data,target,ports)=>{
         assert.equal(target,origin);
-        receive({origin:site,source:child,data});
+        receive({origin:site,source:child,data,ports:structuredClone(ports,{transfer:ports})});
     }};
-    const child={top:parent,parent,addEventListener:(_,cb)=>reader=cb,postMessage:(data,target)=>{
-        assert.equal(target,site);
-        receive({origin:'https://other.example',source:child,data:{type:'tabs-frame-result-v1',id:data.id,result:{ok:false}}});
-        reader({source:parent,origin,data});
-    }};
+    const child={top:parent,parent,postMessage:()=>assert.fail('posted into a window before Tabs was ready')};
     const chrome={runtime:{id:'test',getURL:path=>origin+'/'+path,onMessage:{addListener:fn=>handle=fn}}};
     const document=doc({published:'6:04 PM MST'});
     class Clock extends Date {constructor(...args){super(...(args.length?args:['2026-11-18T01:05:00Z']));}}
-    vm.runInNewContext(source,{chrome,window:child,document,Date:Clock,location:{pathname:'/projections',ancestorOrigins:[origin]}});
     vm.runInNewContext(connectorFile('offscreen.js'),{chrome,crypto,document:{
         createElement:()=>({contentWindow:child,remove:()=>removed++}),
         body:{appendChild:frame=>{loads++;assert.equal(frame.src,sourceUrl);}}},
-        window:{addEventListener:(_,cb)=>receive=cb,removeEventListener:()=>{}},
-        setInterval,clearInterval,clearTimeout,setTimeout:(cb,ms)=>{if(ms===120000){expire=cb;return;}return setTimeout(cb,ms);}});
+        window:{addEventListener:(_,cb)=>listeners.push(cb),removeEventListener:()=>{}},
+        clearTimeout,setTimeout:(cb,ms)=>{
+            if(ms===120000){expire=cb;return;}
+            if(ms===9500){timeout=cb;return;}
+            if(ms===350){retries++;document.body.innerText=readyText;return setTimeout(cb,0);}
+            return setTimeout(cb,ms);
+        }});
     const read=sender=>new Promise(resolve=>{if(!handle({type:'tabs-offscreen-read-v1'},sender,resolve))resolve(null);});
     assert.equal(await read({id:'test',tab:{url:modelUrl}}),null);
     const sender={id:'test',url:origin+'/background.js'};
-    const result=await read(sender);
+    const blocked=read(sender);
+    const spoof={data:{type:'tabs-frame-ready-v1'},ports:[{postMessage:()=>assert.fail('untrusted port')}]};
+    receive({...spoof,origin:'https://other.example',source:child});
+    receive({...spoof,origin:site,source:{}});
+    timeout();
+    assert.equal((await blocked).frameUnavailable,true);
+    assert.equal(removed,1);
+    const waiting=read(sender);
+    // Even after the reader loads, the table itself may be delayed.
+    const readyText=document.body.innerText;
+    document.body.innerText='Loading projections';
+    vm.runInNewContext(source,{chrome,MessageChannel,window:child,document,Date:Clock,location:{pathname:'/projections',ancestorOrigins:[origin]}});
+    const result=await waiting;
+    assert.equal(retries,1);
     assert.equal(result.ok,true);
     assert.equal(result.snapshot.rows[0].minutes,28);
     assert.equal((await read(sender)).ok,true);
-    assert.equal(loads,1);
-    expire();assert.equal(removed,1);
+    assert.equal(loads,2);
+    expire();assert.equal(removed,2);
+});
+
+test('news and projections share one Chrome document with isolated requests and sender checks',async()=>{
+    const w=worker();
+    const ask=sender=>w.ask(sender,'tabs-news-read-v1');
+    assert.equal(await ask({id:'other'}),null);
+    assert.equal(await ask({tab:{url:'https://other.example/'}}),null);
+    const [a,b,c]=await Promise.all([ask(),w.ask(),ask()]);
+    assert.deepEqual(a,{ok:true,events:[]});
+    assert.equal(b.snapshot.scenario,'Default');
+    assert.deepEqual(a,c);
+    assert.equal(w.calls.filter(x=>x==='offscreen.html').length,1);
+    assert.equal(w.calls.filter(x=>x==='tabs-offscreen-news-v1').length,1);
+    const fallback=worker({embedded:false,tabs:[{id:6,url:sourceUrl},{id:9,url:'https://app.tabsnba.com/#alerts'}],
+        tableResult:{ok:true,events:[]}});
+    assert.deepEqual(await fallback.ask({},'tabs-news-read-v1'),{ok:true,events:[]});
+    assert.deepEqual(fallback.calls,['offscreen.html','tabs-offscreen-news-v1',9]);
 });

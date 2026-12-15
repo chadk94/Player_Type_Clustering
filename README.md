@@ -1746,8 +1746,11 @@ Injury popups group names by status and team, with one explanation per type of r
 Own-player, opponent, teammate-absence, and possible-return risks remain separate so grouping
 does not blur their different effects on an Over or Under.
 
+- **Early injury alerts** use TabsNBA’s The Feed when Browser connection and injury
+  alerts are enabled. They show separately while awaiting NBA confirmation, including
+  before minutes are published. The NBA report remains the official injury input.
 - **Minutes:** TabsNBA is the default independent comparison, via the prepared Chrome connector
-  or a private CSV upload. [Connector 0.4.0](integrations/tabs_browser_connector/README.md)
+  or a private CSV upload. [Connector 0.5.0](integrations/tabs_browser_connector/README.md)
   reads the signed-in page in the background in Chrome. Select a specific tab with the
   toolbar action to use a custom If/Then scenario. Click the action on the dashboard
   to return to automatic sync. If embedded access fails, one open Projections tab can
