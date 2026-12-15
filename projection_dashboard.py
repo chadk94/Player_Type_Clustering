@@ -54,6 +54,7 @@ from tabs_projection_review import add_tabs_projection_review, tabs_projection_c
 from minutes_blend import minutes_plan
 from todays_plays import render_shortlist
 from projection_tabs import render_projection_pages
+from opinions import render_opinions
 import role_changes as roles
 from role_changes_view import render_roles, saved_rules
 from projection_presentation import (over_line_label, player_matchup_rating,
@@ -1049,6 +1050,22 @@ def render_live_dashboard(ui, roster):
     pages_panel = ui.container()
     with details_panel:
         approved_bundle = render_import(ui, roster, SEASON)
+        def opinions_page():
+            ui.subheader('Opinions')
+            date_col, status_col = ui.columns([1, 3])
+            with date_col:
+                day = ui.date_input('Slate date', value=st.session_state.get('edges_date', today),
+                                    key='opinions_date')
+            with status_col:
+                with ui.expander('Schedule & sources'):
+                    ui.caption('This private feed is saved in this browser. Copy posts, matchup text or video transcripts into Opinions to review them. Nothing here changes projections, rankings or saved picks.')
+                    schedule = schedule_for_view(ui, day, 'opinions_schedule_reload')
+            if schedule is None:
+                ui.warning('No verified schedule. Saved opinions are still available. Retry under Schedule & sources.')
+            elif schedule.empty:
+                ui.caption('No remaining games on this date. Saved opinions are still available.')
+            render_opinions(day, roster_for_approved_games(source_roster, SEASON, day, approved_bundle), schedule)
+
         role_state = saved_rules(SEASON)
         linked = st.session_state.get('nba_minutes_link', {})
         if linked.get('pending') and not linked.get('bundle'):
@@ -1057,7 +1074,7 @@ def render_live_dashboard(ui, roster):
             with pages_panel:
                 render_projection_pages(ui, roster, [waiting_for_minutes, waiting_for_minutes,
                     waiting_for_minutes, lambda: render_shortlist(ui), waiting_for_minutes,
-                    lambda: render_archetypes_page(ui, roster), waiting_for_minutes])
+                    lambda: render_archetypes_page(ui, roster), waiting_for_minutes, opinions_page])
             return
         roster = roster_for_approved_games(source_roster, SEASON, today, approved_bundle).copy()
         roster['PROJECTED_MIN'] = roster.PROJECTED_MIN.map(round_projected_minutes)
@@ -1111,7 +1128,7 @@ def render_live_dashboard(ui, roster):
                 with pages_panel:
                     render_projection_pages(ui, roster, [waiting_for_stats, waiting_for_stats,
                         waiting_for_stats, lambda: render_shortlist(ui), waiting_for_stats,
-                        lambda: render_archetypes_page(ui, roster), waiting_for_stats])
+                        lambda: render_archetypes_page(ui, roster), waiting_for_stats, opinions_page])
                 return
             teams, players = state['teams'], state['players']
             if using_backup:
@@ -2063,5 +2080,5 @@ def render_live_dashboard(ui, roster):
         render_projection_pages(ui, roster, [
             render_player_page, render_best_matchups_page, render_edges_page,
             lambda: render_shortlist(ui), render_team_page,
-            lambda: render_archetypes_page(ui, roster), render_roles_page,
+            lambda: render_archetypes_page(ui, roster), render_roles_page, opinions_page,
         ], background_edges=edge_alerts)

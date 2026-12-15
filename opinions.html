@@ -1,0 +1,52 @@
+<section class="op-board">
+  <div class="top">
+    <div><strong id="count">Your slate</strong><span class="quiet"> · Private to this browser</span></div>
+    <div class="actions">
+      <button id="sources" aria-expanded="false" aria-controls="accounts">X accounts</button>
+      <button id="add" class="primary" aria-expanded="false" aria-controls="composer">+ Add opinion</button>
+    </div>
+  </div>
+  <form id="accounts" class="panel" hidden>
+    <label>Accounts to follow on X
+      <input id="handles" placeholder="@handle, @handle" maxlength="800" autocomplete="off" required>
+    </label>
+    <div class="actions"><button class="primary">Save accounts</button><span class="quiet">Paste handles or profile links, separated by spaces or commas.</span></div>
+  </form>
+  <section id="composer" class="panel" hidden>
+    <div class="sources" aria-label="Source">
+      <button data-source="X">X posts</button>
+      <button data-source="ETR">ETR matchups</button>
+      <button data-source="YouTube">YouTube</button>
+    </div>
+    <div id="quick" class="actions"></div>
+    <p class="quiet" id="hint"></p>
+    <div id="metadata" class="actions">
+      <label id="authorLabel">Account<select id="author"></select></label>
+      <label id="channelLabel">Channel<input id="channel" maxlength="80" placeholder="Creator or channel name"></label>
+      <label class="grow" id="urlLabel"><span>Source link</span><input id="url" type="url" maxlength="800"></label>
+    </div>
+    <label><span id="prompt">Paste posts</span>
+      <textarea id="content" rows="4" maxlength="80000" spellcheck="false"></textarea>
+    </label>
+    <div class="actions">
+      <button id="review" class="primary">Review posts</button>
+      <button id="manual">Add manually</button>
+    </div>
+  </section>
+  <form id="review-form" class="panel" hidden>
+    <div class="top"><strong id="review-title">Review</strong><button type="button" id="cancel">Cancel</button></div>
+    <p id="review-help" class="quiet"></p>
+    <div id="drafts"></div>
+    <button class="primary" id="save">Save to Opinions</button>
+  </form>
+  <div id="message" role="status" aria-live="polite"></div>
+  <div id="filters" class="actions" hidden>
+    <input type="search" class="grow" placeholder="Search player, stat or notes" aria-label="Search opinions">
+    <select id="games" aria-label="Filter by game"></select>
+    <select id="by" aria-label="Filter by source"></select>
+    <select id="kinds" aria-label="Filter by type">
+      <option value="">All opinions</option><option value="Play">Plays</option><option value="Lean">Leans</option><option value="Context">Notes</option>
+    </select>
+  </div>
+  <div id="feed"></div>
+</section>

@@ -1182,6 +1182,23 @@ The existing points, assist, three-point and rebound team adjustments can then
 calibrate the complete rotation. No saved minutes, archetypes or source stats are
 changed. This release publishes the previously local fallback to the hosted app.
 
+## Opinions
+
+Open **Opinions** or use `?view=opinions` to review research by slate, game and player.
+Save your X handles once under **X accounts**. Open the combined search, copy
+posts with their handles and review the suggested fields before saving. Use
+manual entry for image-only picks. For ETR and YouTube, add a reference link
+and a note, or paste a matchup excerpt or transcript to extract up to two
+relevant sentences for review. The app does not fetch articles, videos or posts.
+
+The browser stores handles and approved entries for this site and profile.
+Clearing site data removes them. No opinions enter projection calculations,
+rankings, exports or card sends. Counts compare only visible entries on the
+same game, player, stat and line, with the latest position per source.
+Only plays count. A newer lean supersedes an older play. General context
+stays separate. Linked X posts use the time encoded in the post ID when
+available. Other entries show when they were added.
+
 ## Responsive projection tabs (October 26, 2026)
 
 The November 26 speed audit moved automatic NBA-model minutes sync and official

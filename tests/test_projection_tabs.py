@@ -25,14 +25,18 @@ class ProjectionTabsTests(unittest.TestCase):
 
     def test_only_visible_projection_page_runs_and_sources_are_not_reloaded(self):
         case = self.case
-        self.assertEqual(len(case.app.tabs), 7)
+        self.assertEqual(len(case.app.tabs), 8)
         self.assertEqual(case.app.session_state[PAGE_KEY], LABELS[0])
         self.assertNotIn('archetype_team', [w.key for w in case.app.selectbox])
         self.assertNotIn('matchup_date', [w.key for w in case.app.date_input])
         original = next(d.value for d in case.app.dataframe if 'Stat' in d.value and 'Projected' in d.value)
         counts = [m.call_count for m in (case.live, case.logs, case.build, case.imported)]
-        for page in (LABELS[6], LABELS[5], LABELS[3], LABELS[4], LABELS[1], LABELS[0]):
+        for page in (LABELS[7], LABELS[6], LABELS[5], LABELS[3], LABELS[4], LABELS[1], LABELS[0]):
             self.switch(page)
+            opinions = [c for c in case.app.get('bidi_component') if 'player_opinions' in c.proto.component_name]
+            self.assertEqual(len(opinions), int(page == 'Opinions'))
+            if page == 'Opinions':
+                self.assertFalse(case.edge_frames())
             # Shortlist remains mounted even while a different tab is active.
             self.assertIn("Today's Plays", [s.value for s in case.app.subheader])
         self.assertEqual([m.call_count for m in (case.live, case.logs, case.build, case.imported)], counts)
