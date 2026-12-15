@@ -936,6 +936,8 @@ render_live_dashboard(st, pd.read_csv(ROOT / 'preseason_archetypes.csv'))
 
     def test_progressive_team_pipeline_agrees_on_all_four_projection_pages(self):
         selected = 'Kingston Flemings'
+        rotations = self.roster[self.roster.TEAM_ABBREVIATION.isin(['ATL','HOU'])]
+        self.mock('for_matchup', return_value=rotations.set_index('PLAYER_ID').PROJECTED_MIN.to_dict())
         self.app.session_state['projection_player'] = selected
         self.app.session_state['edges_plays_only'] = False
         prior = dashboard.prior_matchup_effects(self.roster, 'season-blend-integration')
@@ -1016,6 +1018,7 @@ render_live_dashboard(st, pd.read_csv(ROOT / 'preseason_archetypes.csv'))
         self.assertNotIn(reserve.PLAYER_NAME,contributions.index)
         self.assertTrue(any('target attempts' in c.value for c in self.app.caption),
                         [c.value for c in self.app.caption if 'three' in c.value.lower()])
+        self.assertTrue(any('50% lineup rebounding' in c.value for c in self.app.caption))
         view = self.app.radio(key='team_projection_view')
         self.fragment_id = self.fragment_for(view)
         view.set_value('All games — player projections').run()

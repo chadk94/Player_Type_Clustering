@@ -10,6 +10,7 @@ from import_minutes import TEAM_IDS
 from live_projections import build_projections, STAT_NAMES
 from matchup_projections import apply_matchup
 from team_projection_view import team_projection_tables
+from team_rebounds import apply_team_rebounds
 
 
 class LeagueCoverageTests(unittest.TestCase):
@@ -48,6 +49,9 @@ class LeagueCoverageTests(unittest.TestCase):
         accept_reply(state,dict(request=state['request']['request'],status='ok',bundle=json.dumps(bundle)),roster,'2026-27')
         self.assertEqual(len(state['bundle']['approvals']),30)
         original=roster.copy(deep=True)
+        rates = pd.DataFrame({'Points per FGM': 2.5, 'FG misses per FGM': 1.,
+                              'FT misses per FGM': .1, 'Player credited fraction': .8,
+                              'Offensive rebound share': .25}, index=names)
         for completed in (0,5):
             counts=pd.DataFrame([dict(TEAM_ID=tid,TEAM_ABBREVIATION=name,GAMES_PLAYED=completed) for name,tid in TEAM_IDS.items()])
             all_totals=[]
@@ -58,6 +62,14 @@ class LeagueCoverageTests(unittest.TestCase):
                 base['Opponent']=base.Team.map({sides[0]:sides[1],sides[1]:sides[0]})
                 # Missing category history must retain real baseline production.
                 matched=apply_matchup(base,roster,counts,{}, {})
+                # Both synthetic rotations have identical raw OREB and DREB.
+                # Every matchup must split each pool at (.25 + .50) / 2.
+                final, summary, errors = apply_team_rebounds(
+                    matched, dict.fromkeys(sides, 110.), rates, rates, dict(zip(sides, reversed(sides))))
+                self.assertFalse(errors)
+                self.assertEqual(set(summary.Team), set(sides))
+                np.testing.assert_allclose(summary['Offensive rebound share'], .375)
+                np.testing.assert_allclose(final.REB.sum(), summary['Player rebound pool'].sum())
                 totals,breakdown,issues=team_projection_tables(base,matched,matched,sides)
                 self.assertFalse(issues)
                 self.assertTrue(np.isfinite(totals[['Minutes','PTS','REB','AST','3PM','STL','BLK','TOV','PRA']]).all().all())

@@ -13,7 +13,7 @@ DEFENSIVE_FULL_CURRENT_GAMES = 20.
 DEFENSIVE_RATE_COLUMNS = {'assists': ('Allowed assist rate',),
                           'threes': ('Allowed three attempt rate',),
                           'rebounds_allowed': ('Offensive rebound share',)}
-POLICY_VERSION = 'team-rates-allowed5-taper8-current20-v1'
+POLICY_VERSION = 'team-rates-allowed5-taper8-current20-rebound-lineup50-v2'
 
 
 def defensive_prior_games(games):

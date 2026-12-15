@@ -2,6 +2,8 @@
 import numpy as np
 import pandas as pd
 
+LINEUP_WEIGHT = 0.50
+
 REBOUND_METADATA = [
     'Pre-team OREB', 'Pre-team DREB', 'Pre-team REB', 'Pre-rebound PRA',
     'Team OREB target', 'Team DREB target', 'Team REB target',
@@ -54,7 +56,38 @@ def historical_rebound_rates(logs, expected_games=None):
     return ratios(paired.groupby('Team')[sums].sum()), ratios(paired.groupby('Opponent')[sums].sum())
 
 
-def game_rebound_targets(own, allowed, opponents, point_targets):
+def lineup_rebound_shares(frame, opponents, *, raw=False):
+    """Estimate each offense's share from both complete pre-matchup rotations.
+
+    Baseline components already equal rate times minutes. Using the adjusted
+    components here would count archetype effects a second time.
+    """
+    fields = ['OREB', 'DREB'] if raw else ['Baseline OREB', 'Baseline DREB']
+    if not set(fields).issubset(frame):
+        return {}
+    totals = {}
+    for team, rows in frame.groupby('Team', sort=False):
+        if team not in opponents:
+            continue
+        minutes = rows['Projected minutes'].to_numpy(dtype=float, na_value=np.nan)
+        if (not np.isfinite(minutes).all() or (minutes < 0).any() or (minutes > 48).any()
+                or not np.isclose(minutes.sum(), 240., atol=.1)):
+            continue
+        active = rows.loc[minutes > 0]
+        if ('Opponent' in active and not active.Opponent.eq(opponents[team]).all()
+                or 'PLAYER_ID' in active and active.PLAYER_ID.duplicated().any()):
+            continue
+        values = active[fields].to_numpy(dtype=float, na_value=np.nan)
+        if np.isfinite(values).all() and (values >= 0).all():
+            oreb, dreb = values.sum(axis=0)
+            if oreb > 0 and dreb > 0:
+                totals[team] = oreb, dreb
+    # One missing rotation disables the lineup term on both ends of that game.
+    return {team: off / (off + totals[opponents[team]][1])
+            for team, (off, _) in totals.items() if opponents[team] in totals}
+
+
+def game_rebound_targets(own, allowed, opponents, point_targets, *, lineup_shares=None):
     """Use both market team totals, even when previewing only one team's roster."""
     rows = []
     for team, opponent in opponents.items():
@@ -75,6 +108,8 @@ def game_rebound_targets(own, allowed, opponents, point_targets):
         fg_misses, ft_misses = fgm * rates['FG misses per FGM'], fgm * rates['FT misses per FGM']
         pool = (fg_misses + ft_misses) * rates['Player credited fraction']
         share = rates['Offensive rebound share']
+        if lineup_shares and team in lineup_shares and opponent in lineup_shares:
+            share = (1 - LINEUP_WEIGHT) * share + LINEUP_WEIGHT * lineup_shares[team]
         rows.append({'Team': team, 'Rebound expected FGM': fgm,
                      'Expected FG misses': fg_misses, 'Expected FT misses': ft_misses,
                      'Player credited fraction': rates['Player credited fraction'],
@@ -87,8 +122,10 @@ def game_rebound_targets(own, allowed, opponents, point_targets):
     return targets
 
 
-def apply_team_rebounds(projections, point_targets, own, allowed, opponents):
+def apply_team_rebounds(projections, point_targets, own, allowed, opponents, *, lineup_shares=None):
     """Keep relative archetype effects within OREB and DREB; update REB and PRA."""
+    if lineup_shares is None:
+        lineup_shares = lineup_rebound_shares(projections, opponents)
     result = projections.copy(deep=True)
     for stat in ['OREB', 'DREB', 'REB']:
         result[f'Pre-team {stat}'] = result[stat]
@@ -101,7 +138,8 @@ def apply_team_rebounds(projections, point_targets, own, allowed, opponents):
             opponent = opponents.get(team)
             if opponent is None or opponents.get(opponent) != team:
                 raise ValueError('No verified market opponent')
-            targets = game_rebound_targets(own, allowed, {team: opponent, opponent: team}, point_targets)
+            targets = game_rebound_targets(own, allowed, {team: opponent, opponent: team}, point_targets,
+                                           lineup_shares=lineup_shares)
             team_mask = result.Team.eq(team)
             minutes = result.loc[team_mask, 'Projected minutes']
             if not np.isfinite(minutes).all() or minutes.lt(0).any():
@@ -131,6 +169,7 @@ def apply_team_rebounds(projections, point_targets, own, allowed, opponents):
                 if field in REBOUND_METADATA:
                     result.loc[mask, field] = targets.loc[team, field]
             summaries.append({'Team': team, 'Original OREB': totals.OREB, 'Original DREB': totals.DREB,
+                              'Lineup weight': LINEUP_WEIGHT if team in lineup_shares and opponent in lineup_shares else 0.,
                               'Original REB': active.REB.sum(), **targets.loc[team].to_dict()})
         except (ValueError, KeyError, TypeError) as exc:
             issues.append(f'{team}: {exc}')

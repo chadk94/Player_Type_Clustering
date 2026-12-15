@@ -80,6 +80,11 @@ class DashboardPerformanceTests(TestCase):
             self.assertEqual(calc.call_count,1)
             render(frame * 2)
             self.assertEqual(calc.call_count,2)
+            # Same player and prices, opponent's rebound strength changes.
+            for share in (.30, .30, .25):
+                dashboard.team_projection_from_lines(Mock(), frame, event, 'fanduel', rates, payload,
+                                                     lineup_shares={'BOS': share, 'ATL': .20})
+            self.assertEqual(calc.call_count,4)
             individual.assert_not_called()
             payload['bookmakers'][0]['last_update'] = (now-timedelta(minutes=16)).isoformat()
             self.assertNotIn('PTS',render(frame))

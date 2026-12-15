@@ -1042,7 +1042,7 @@ table of rebound targets and opportunity pools. The historical input is the same
 full 2025–26 regular-season player box-score archive used above; all appearances
 count, with paired opponents and 82 games per team required.
 
-For each shooting team, independently of the current roster:
+The same calculation applies to each offense across all 30 teams.
 
 1. Expected FGM = market team points / mean(team PTS/FGM, opponent allowed
    PTS/FGM), matching the existing assist/three-point calculation.
@@ -1051,10 +1051,14 @@ For each shooting team, independently of the current roster:
 3. Credited player rebound pool = expected total misses × mean(team credited
    fraction, opponent allowed credited fraction). The historical fraction is
    (shooting team's player OREB + opposing player DREB) / (FG misses + FT misses).
-4. Offensive capture share = mean(team OREB / its credited pool, opponent's
-   OREB allowed / its allowed credited pool). The shooting team's OREB target
-   is pool × share; the defending team's DREB target is pool × (1−share).
-   These complementary targets conserve each pool exactly.
+4. Split the pool using 50% matchup history and 50% lineup strength. The
+   historical share averages the shooting team's OREB share and the opponent's
+   OREB share allowed. Sum each player's baseline rate × projected minutes
+   before archetype adjustments. The lineup share is the offense's baseline
+   OREB divided by that OREB plus the opponent's baseline DREB. Use the
+   historical share alone if either 240-minute rotation lacks complete
+   rebound estimates. The offense receives pool × share and the defense
+   receives pool × (1−share). Repeat with the teams reversed for the other pool.
 5. Allocate each team's OREB and DREB **separately**, using target × player's
    existing minute/archetype-adjusted component / team sum of that component.
    This equals applying individual archetype modifiers divided by the team's
@@ -1068,21 +1072,19 @@ Ratings keep the original opponent-only REB/PRA effects; sportsbook projections,
 edges and ranks use the updated totals. Downloads retain original components,
 targets, factors, player shares and the opportunity inputs.
 
-The 50/50 blends and prior-season team styles are explicit assumptions, not
-backtested weights. The credited fraction is a box-score approximation for
-non-reboundable free throws and dead-ball/team rebounds, not tracking or
-play-by-play rebound chances. There are no sportsbook rebound-total inputs.
-Expected misses are internal target inputs, not changes to the player shooting
-projections. Historical team rates stay on 2025–26; the existing game-5 policies
-still update individual allocation weights.
+The credited fraction approximates non-reboundable free throws and dead-ball
+or team rebounds from box scores. Expected misses only determine pool size.
+This calculation uses the existing season weights and requires no sportsbook
+rebound-total inputs.
 
 Both fresh, verified market team point totals are required, including in a
 single-team player preview, because defensive rebounds come from the opponent's
 misses. Missing rates, invalid minutes or incomplete positive-minute
 OREB/DREB/REB/PTS/AST coverage retain that team's existing rebounds and PRA
 atomically with an explanation. Another team's valid allocation can still run.
-Zero-minute players receive no allocation. Minutes changes recalculate the
-normalized shares without changing a target for fixed game lines. The existing
+Zero-minute players receive no allocation. Rotation changes update both teams'
+targets. The single-player minutes slider keeps the game rotation fixed and
+reallocates the individual shares within those targets. The existing
 explicit refresh policy and workbook import/publish requirements still apply.
 
 

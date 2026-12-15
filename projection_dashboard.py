@@ -33,7 +33,7 @@ from assist_opportunities import adjusted_assist_samples, DailyPassingFeed, POLI
 from team_threes import apply_team_threes
 from career_shooting import SHOOTING_POLICY_VERSION
 from player_rate_priors import PLAYER_RATE_POLICY_VERSION
-from team_rebounds import apply_team_rebounds, REBOUND_METADATA
+from team_rebounds import apply_team_rebounds, lineup_rebound_shares, REBOUND_METADATA
 from team_rate_blend import (season_rates, blend_team_rates, PRIOR_GAMES, POLICY_VERSION,
                             DEFENSIVE_PRIOR_GAMES, DEFENSIVE_FULL_CURRENT_GAMES)
 from team_projection_view import upcoming_team_games, team_projection_tables, TEAM_STATS, TEAM_GAME_RETENTION
@@ -528,7 +528,7 @@ def team_projection_preview(ui, frame, event, book, api_key, team_rates):
     return team_projection_from_lines(ui, frame, event, book, team_rates, load_team_game_lines(event, book, api_key))
 
 
-def team_projection_from_lines(ui, frame, event, book, team_rates, game_lines):
+def team_projection_from_lines(ui, frame, event, book, team_rates, game_lines, *, lineup_shares=None):
     try:
         targets = market_targets(game_lines, event, book, allow_saved=True)
     except (OddsFeedError,ValueError,KeyError,TypeError,AttributeError):
@@ -543,11 +543,13 @@ def team_projection_from_lines(ui, frame, event, book, team_rates, game_lines):
         st.session_state['team_adjustments_cache'] = memo
     cache = memo[1]
     values = pd.util.hash_pandas_object(frame, index=True).to_numpy().tobytes()
-    cache_key = (event['id'], book, tuple(sorted(targets.items())), tuple(frame.columns),
+    # Single-team previews also depend on the opposing rotation.
+    lineup_key = None if lineup_shares is None else tuple(sorted(lineup_shares.items()))
+    cache_key = (POLICY_VERSION, lineup_key, event['id'], book, tuple(sorted(targets.items())), tuple(frame.columns),
                  hashlib.sha256(values).digest())
     if cache_key not in cache:
         notes = ProjectionNotes()
-        adjusted = calculate_team_adjustments(notes, frame, targets, event, team_rates)
+        adjusted = calculate_team_adjustments(notes, frame, targets, event, team_rates, lineup_shares)
         if len(cache) >= 32:
             del cache[next(iter(cache))]
         cache[cache_key] = adjusted, notes.messages
@@ -561,7 +563,7 @@ def team_projection_from_lines(ui, frame, event, book, team_rates, game_lines):
     return result
 
 
-def calculate_team_adjustments(ui, frame, targets, event, team_rates):
+def calculate_team_adjustments(ui, frame, targets, event, team_rates, lineup_shares=None):
     adjusted,summary,issues = apply_market_points(frame,targets)
     coverage = team_rates['coverage']
     home,away = TEAM_NAMES[event['home_team']],TEAM_NAMES[event['away_team']]
@@ -613,10 +615,13 @@ def calculate_team_adjustments(ui, frame, targets, event, team_rates):
     try:
         home,away = TEAM_NAMES[event['home_team']],TEAM_NAMES[event['away_team']]
         own,allowed = team_rates['rebounds_own'],team_rates['rebounds_allowed']
-        adjusted,rebound_summary,rebound_issues = apply_team_rebounds(adjusted,targets,own,allowed,{home:away,away:home})
+        adjusted,rebound_summary,rebound_issues = apply_team_rebounds(
+            adjusted, targets, own, allowed, opponents, lineup_shares=lineup_shares)
         if not rebound_summary.empty:
             details = [f"{r.Team}: {r['Original REB']:.2f} → {r['Team REB target']:.2f} rebounds ({(r['Team REB target']/r['Original REB']-1)*100:+.2f}%)" for _,r in rebound_summary.iterrows()]
-            ui.caption('Team rebound adjustment · '+'; '.join(details)+'. Expected missed shots and historical rebound rates set the team targets. Offensive and defensive rebounds use separate normalized archetype shares.')
+            split = ('50% matchup rates and 50% lineup rebounding' if rebound_summary['Lineup weight'].gt(0).all()
+                     else 'Matchup rates only because complete rebound estimates for both rotations are unavailable')
+            ui.caption('Team rebound adjustment · '+'; '.join(details)+'. '+split+'.')
         if rebound_issues:
             ui.caption('Rebounds kept at model estimates: '+'; '.join(rebound_issues))
     except (ValueError,KeyError,TypeError,OSError):
@@ -977,7 +982,7 @@ def _render_team_projections(ui, team_rates, game_frames, approved_bundle=None, 
             ui.dataframe(rebound_inputs.style.format({field: '{:.1%}' if field in ['Player credited fraction', 'Offensive rebound share'] else '{:.2f}' for field in fields}, na_rep='—'),
                          hide_index=True, width='stretch')
         ui.write('Each row’s misses belong to that shooting team. Its credited rebound pool splits into its own offensive rebounds and the opponent’s defensive rebounds. A team’s defensive target therefore comes from the other team’s missed-shot pool.')
-        ui.write('Misses per made basket, the fraction producing credited player rebounds, and offensive capture shares use progressively blended seasons, then mix team and opponent rates equally. The credited fraction accounts approximately for non-reboundable free throws and dead-ball/team rebounds. Offensive and defensive targets are allocated separately using normalized player archetype shares. REB is their sum; PRA uses the updated rebounds.')
+        ui.write('Each rebound pool uses the same expected misses and credited fraction as before. With two complete rotations, the offensive share weights historical matchup rates and lineup rebounding equally. The lineup compares the offense’s baseline OREB with the defense’s baseline DREB at projected minutes. Player shares still use separate offensive and defensive archetype adjustments.')
     ui.download_button('Download team projections', totals.to_csv(index=False),
                        f"{game['Away']}_{game['Home']}_team_projections.csv", 'text/csv', key='team_projection_download')
     ui.download_button('Download team adjustment breakdown', breakdown.to_csv(index=False),
@@ -1473,7 +1478,8 @@ def render_live_dashboard(ui, roster):
                     replacement = adjusted if adjusted_on else baseline
                     full_team = pd.concat([full_team.iloc[:position], replacement, full_team.iloc[position+1:]],
                                           ignore_index=True)
-                market_team = team_projection_from_lines(ui, full_team, event, book_key, team_rates, game_lines)
+                market_team = team_projection_from_lines(ui, full_team, event, book_key, team_rates, game_lines,
+                                                         lineup_shares=player_lineup_shares)
                 recent_source = market_team
                 market_player = market_team[market_team.PLAYER_ID.eq(player_id)].iloc[0]
                 updated_stats = ['PTS','AST','FG3M','FG3A','OREB','DREB','REB','PRA']
@@ -1566,7 +1572,7 @@ def render_live_dashboard(ui, roster):
                 ui.write('Minutes use your workbook for team games 1–3, then observed season minutes per appearance from game 4. Approved game minutes take priority. Rookies and other players using estimates switch to actual rates after their first verified appearance. Historical player rates start blending after four completed team games. The starting prior is 200 minutes, or 1,000 for steals/blocks when a player logged at least 500 actual minutes last season. These priors stay intact through eight player appearances, then decrease linearly to zero at 20 appearances. Current weight is actual season minutes divided by actual minutes plus the remaining prior. Missed team games do not advance this transition. Missing actual categories retain labeled fallbacks. Career three-point accuracy keeps its 200-attempt prior and 50% career minimum.')
                 ui.write('Team assists keep a 10-game prior for own rates and points-to-field-goals conversion. The opponent’s assisted-basket rate uses a 5-game prior through eight completed games, then tapers to zero prior games at 20. Team and opponent rates still combine equally. The team assist total is allocated in proportion to existing archetype-adjusted player assists, so shared defensive penalties cancel while relative archetype differences remain. No second assist multiplier is applied. PRA combines the final points, rebounds and assists.')
                 ui.write('Team threes use expected FGA times a 50/50 mix of progressively blended team and opponent 3PA/FGA. Team attempts are allocated using normalized archetype-adjusted player attempt shares. Makes scale equally to preserve each player’s expected shooting percentage. Points and PRA already include the threes; no extra points are added. The player slider recalculates this preview, while game edges use the saved automatic team minutes. Changes to an external workbook must be imported and published before the app can use them.')
-                ui.write('Team rebounds use both teams’ expected misses, derived from market points and conversion rates with a 10-game prior. The opponent’s allowed offensive-rebound share uses the faster 5-game prior, phased out by 20 completed games; own rebound shares retain 10. Credited-player-rebound fractions account approximately for dead-ball/team rebounds and non-reboundable free throws. Each pool splits into offensive rebounds and opposing defensive rebounds. The two components are allocated separately using normalized archetype shares, then added for REB. PRA includes updated rebounds. Player matchup ratings retain the original archetype effect.')
+                ui.write('Team rebounds use both teams’ expected misses, derived from market points and conversion rates with a 10-game prior. The opponent’s allowed offensive-rebound share uses the faster 5-game prior, phased out by 20 completed games. Own rebound shares retain 10. When both rotations are complete, matchup rates and lineup rebounding each carry 50% of the split between offensive rebounds and opposing defensive rebounds. The minutes slider changes individual shares within those targets. PRA includes updated rebounds. Player matchup ratings retain the original archetype effect.')
                 ui.write('These are matchup estimates, not confirmed lineups or availability. The model does not adjust for pace, injuries, starters or home court. Last season’s box scores are assigned the approved current archetypes, preserving manual overrides. Only players with matched archetype labels contribute to the matchup samples; sample counts show that coverage.')
             render_probability_tracking(ui, probability_observations, logs, 'player')
 
@@ -1574,6 +1580,7 @@ def render_live_dashboard(ui, roster):
             ui.info('Choose an opponent to view this player’s projection.')
             render_probability_tracking(ui, [], logs, 'player')
         else:
+            matched_projections = projections.loc[projections.Team.isin((team, opponent))]
             if upcoming and upcoming['Opponent'] == opponent:
                 blocked = blocked_matchup_message(approved_bundle, team, opponent, upcoming['GameTimeUTC'])
                 if blocked:
@@ -1584,6 +1591,10 @@ def render_live_dashboard(ui, roster):
                 notice = unmatched_minutes_message(approved_bundle, team, opponent, upcoming['GameTimeUTC'])
                 if notice:
                     ui.warning(notice)
+            # Use the same two full game rotations as the slate. A one-player
+            # slider edit changes allocation within the targets, not the rotation.
+            player_lineup_shares = lineup_rebound_shares(
+                matched_projections, {team: opponent, opponent: team}, raw=True)
             adjusted_on = ui.toggle('Apply opponent matchup adjustments',value=True,key='opponent_adjustments')
             book_name = sportsbook_selector(ui, 'Sportsbook', key='projection_sportsbook')
             book_key = BOOKS[book_name]

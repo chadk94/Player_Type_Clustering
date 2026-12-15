@@ -3,7 +3,8 @@ import unittest
 import numpy as np
 import pandas as pd
 
-from team_rebounds import historical_rebound_rates, game_rebound_targets, apply_team_rebounds
+from team_rebounds import (historical_rebound_rates, game_rebound_targets,
+                           apply_team_rebounds, lineup_rebound_shares)
 
 
 class TeamReboundTests(unittest.TestCase):
@@ -50,6 +51,66 @@ class TeamReboundTests(unittest.TestCase):
         changed, _, _ = self.apply(targets={'BOS': 100., 'DET': 120.})
         np.testing.assert_allclose(result.OREB, changed.OREB)
         self.assertGreater(changed.DREB.sum(), result.DREB.sum())
+
+    def paired_rotations(self):
+        # Baselines already include minutes. Intentionally give the players
+        # different shares after the matchup calculation.
+        one = pd.concat([self.frame]*4, ignore_index=True)
+        one['Projected minutes'] = [34., 26., 0.] * 4
+        one['Baseline OREB'] = [2., 1., np.nan] * 4
+        one['Baseline DREB'] = [3., 5., np.nan] * 4
+        other = one.assign(Team='DET', Opponent='BOS')
+        other['Baseline OREB'] = [1., 1., np.nan] * 4
+        other['Baseline DREB'] = [4., 2., np.nan] * 4
+        frame = pd.concat([one, other], ignore_index=True)
+        frame['PLAYER_ID'] = range(len(frame))
+        return frame
+
+    def test_half_lineup_on_each_end_preserves_allocations_and_missed_shots(self):
+        frame = self.paired_rotations()
+        final, summary, issues = self.apply(frame)
+        self.assertFalse(issues)
+        base, _, _ = self.apply(frame.drop(columns=['Baseline OREB', 'Baseline DREB']))
+        expected = {'BOS': (.25 + 12 / (12 + 24)) / 2, 'DET': (.25 + 8 / (8 + 32)) / 2}
+        for team, opponent in self.opponents.items():
+            players = final.loc[final.Team.eq(team)]
+            pool = players['Player rebound pool'].iloc[0]
+            self.assertAlmostEqual(players.OREB.sum(), pool * expected[team])
+            self.assertAlmostEqual(players.OREB.sum() + final.loc[final.Team.eq(opponent),'DREB'].sum(), pool)
+        self.assertTrue(summary['Lineup weight'].eq(.5).all())
+        changed = ['OREB','DREB','REB','PRA','Team OREB target','Team DREB target','Team REB target',
+                   'Team OREB factor','Team DREB factor','Offensive rebound share']
+        pd.testing.assert_frame_equal(final[base.columns].drop(columns=changed), base.drop(columns=changed),
+                                      check_exact=True)
+        np.testing.assert_allclose(final.REB, final.OREB + final.DREB)
+        np.testing.assert_allclose(final.PRA - base.PRA, final.REB - base.REB)
+        self.assertTrue(final.loc[final['Projected minutes'].eq(0), 'REB'].eq(0).all())
+
+    def test_single_team_preview_uses_both_baselines_and_reacts_to_replacement(self):
+        frame = self.paired_rotations()
+        selected = frame.loc[frame.Team.eq('BOS')]
+        def preview():
+            raw = frame.assign(OREB=frame['Baseline OREB'], DREB=frame['Baseline DREB'])
+            shares = lineup_rebound_shares(raw, self.opponents, raw=True)
+            return apply_team_rebounds(selected, self.targets, self.rates, self.rates,
+                                        self.opponents, lineup_shares=shares)[0]
+        old = preview()
+        pd.testing.assert_frame_equal(old, self.apply(frame)[0].loc[selected.index])
+        frame.loc[12, ['Baseline OREB','Baseline DREB']] = [.1, 1.]
+        new = preview()
+        self.assertGreater(new.OREB.sum(), old.OREB.sum())
+        self.assertGreater(new.DREB.sum(), old.DREB.sum())
+        pd.testing.assert_frame_equal(new, self.apply(frame)[0].loc[selected.index])
+
+    def test_incomplete_rotation_retains_matchup_split_on_both_ends(self):
+        for field,value in [('Baseline DREB',np.nan), ('Baseline OREB',-1.), ('Projected minutes',0.),
+                            ('PLAYER_ID',13)]:
+            frame = self.paired_rotations()
+            frame.loc[12,field] = value
+            self.assertEqual(lineup_rebound_shares(frame,self.opponents), {})
+            _, summary, issues = self.apply(frame)
+            self.assertFalse(issues)
+            self.assertTrue(summary['Offensive rebound share'].eq(.25).all())
 
     def test_separate_normalization_cancels_common_effects_and_preserves_relative_shares(self):
         original = self.frame.copy(deep=True)
