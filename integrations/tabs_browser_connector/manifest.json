@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Tabs minutes comparison",
-  "version": "0.5.4",
+  "version": "0.5.5",
   "minimum_chrome_version": "116",
   "description": "Check TabsNBA projections and early injury alerts in the background while the props dashboard is open.",
   "permissions": ["storage", "offscreen"],

@@ -75,7 +75,7 @@ function tabsSnapshot(doc, now = new Date(), allowSaved = false) {
     }
     if (!rows.length || rows.length>600) throw Error('No usable players are displayed in Tabs. Clear its player/team filters.');
     const scope=doc.querySelector('#game');
-    return {schema:1,source:'TabsNBA',source_url:'https://app.tabsnba.com/projections',connector_version:'0.5.4',
+    return {schema:1,source:'TabsNBA',source_url:'https://app.tabsnba.com/projections',connector_version:'0.5.5',
         ...(savedOnly?{saved_only:true}:{}),
         slate_date:slateDate,scenario,source_updated_at:new Date(updated).toISOString(),
         observed_at:now.toISOString(),manual_edits:false,

@@ -61,11 +61,13 @@ function makeReader(path, readyType) {
     return () => pending ??= read().finally(()=>{ pending=null; });
 }
 const projections=makeReader('/projections','tabs-frame-ready-v1');
+const lineups=makeReader('/#lineups','tabs-lineups-ready-v1');
 const news=makeReader('/#alerts','tabs-news-ready-v1');
 chrome.runtime.onMessage.addListener((msg,sender,reply)=>{
     if (sender.id!==chrome.runtime.id || sender.tab ||
         (sender.url && sender.url!==chrome.runtime.getURL('background.js'))) return;
-    const capture=msg?.type==='tabs-offscreen-news-v1' ? news :
+    const capture=msg?.type==='tabs-offscreen-lineups-v1' ? lineups :
+        msg?.type==='tabs-offscreen-news-v1' ? news :
         msg?.type==='tabs-offscreen-read-v1' ? projections : null;
     if (!capture) return;
     capture().then(reply,()=>reply({ok:false,frameUnavailable:true}));

@@ -13,7 +13,7 @@ from tabs_minutes import ALIASES
 
 @lru_cache(maxsize=1)
 def _reader(runtime):
-    return st.components.v2.component('tabs_starting_fives',
+    return st.components.v2.component('tabs_starting_fives_v2',
         js=Path(__file__).with_suffix('.mjs').read_text())
 
 
@@ -96,5 +96,5 @@ def show_starters(ui, games, bundle, matches, now):
             ui.caption('Lineup checks use the five starters below. Approved minutes stay unchanged.')
             if count < len(rows):
                 ui.caption('Teams without five matching TabsNBA starters use the approved rotation. '
-                           'Live lineups require the Chrome connector v0.5.4 or later.')
+                           'Live lineups require the Chrome connector v0.5.5 or later.')
             ui.dataframe(pd.DataFrame(rows).sort_values('Team'), hide_index=True, width='stretch')

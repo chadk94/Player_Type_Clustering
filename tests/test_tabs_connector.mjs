@@ -239,6 +239,7 @@ function worker({embedded=true,tabs=[],tableResult}={}){
             sendMessage:async request=>{
                 calls.push(request.type);
                 if (embedded && request.type==='tabs-offscreen-news-v1') return {ok:true,events:[]};
+                if (embedded && request.type==='tabs-offscreen-lineups-v1') return {ok:true,lineups:[{team:'NOP'}]};
                 return embedded?(tableResult??{ok:true,snapshot:capture(doc({scenario:''}))}):{ok:false,frameUnavailable:true};
             }},
         offscreen:{createDocument:async opts=>{calls.push(opts.url);contexts=[{}];}},
@@ -408,6 +409,22 @@ test('offscreen waits for a trusted reader, reuses its port, and never posts to 
     assert.equal((await read(sender)).ok,true);
     assert.equal(loads,2);
     expire();assert.equal(removed,2);
+});
+
+test('lineups share a single read without waiting on news or minutes and never use an Alerts tab',async()=>{
+    const w=worker();
+    const request='tabs-lineups-read-v1';
+    assert.equal(await w.ask({id:'other'},request),null);
+    const [a,b,feed]=await Promise.all([w.ask({},request),w.ask({},request),w.ask({},'tabs-news-read-v1')]);
+    assert.deepEqual(a,{ok:true,lineups:[{team:'NOP'}]});
+    assert.deepEqual(b,a);
+    assert.deepEqual(feed,{ok:true,events:[]});
+    assert.equal(w.calls.filter(x=>x==='tabs-offscreen-lineups-v1').length,1);
+    assert.equal(w.calls.filter(x=>x==='offscreen.html').length,1);
+    const fallback=worker({embedded:false,tabs:[{id:6,url:'https://app.tabsnba.com/#alerts'},
+        {id:7,url:'https://app.tabsnba.com/#lineups'}],tableResult:{ok:true,lineups:[{team:'NOP'}]}});
+    assert.equal((await fallback.ask({},request)).lineups[0].team,'NOP');
+    assert.deepEqual(fallback.calls,['offscreen.html','tabs-offscreen-lineups-v1',7]);
 });
 
 test('news and projections share one Chrome document with isolated requests and sender checks',async()=>{

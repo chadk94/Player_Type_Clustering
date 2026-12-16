@@ -10,6 +10,8 @@ function resetRead(){
     generation++;
     pending=null;
     retryAfter=0;
+    newsRetryAfter=0;
+    lineupRetryAfter=0;
 }
 chrome.action.onClicked.addListener(async tab=>{
     if (!isSource(tab.url) && !isModel(tab.url)) return;
@@ -59,7 +61,7 @@ async function ensureDocument(){
     });
     if (!contexts.length) {
         await chrome.offscreen.createDocument({url,reasons:['DOM_SCRAPING'],
-            justification:'Read the signed-in TabsNBA projections or injury updates while your props dashboard is open.'});
+            justification:'Read signed-in TabsNBA projections, starting lineups or injury updates while your props dashboard is open.'});
     }
 }
 let creating;
@@ -86,6 +88,27 @@ async function readNews(){
             const result=await chrome.tabs.sendMessage(tab.id,{type:'tabs-news-capture-v1'},{frameId:0});
             if (result?.ok) return result;
         } catch { /* page was closed or extension was reloaded */ }
+    }
+    return {ok:false};
+}
+
+// Keep the 30-second lineup check separate from the 5-second injury feed.
+let pendingLineups, lineupRetryAfter=0;
+async function readLineups(){
+    const valid=r=>r?.ok && Array.isArray(r.lineups) && r.lineups.length>0 && r.lineups.length<=30;
+    if (Date.now()>=lineupRetryAfter) {
+        try {
+            const result=await captureBackground('tabs-offscreen-lineups-v1');
+            if (valid(result)) return result;
+        } catch { /* use an open lineup page if embedding fails */ }
+        lineupRetryAfter=Date.now()+60000;
+    }
+    for (const tab of await chrome.tabs.query({url:'https://app.tabsnba.com/*'})) {
+        if (tab.url!=='https://app.tabsnba.com/#lineups') continue;
+        try {
+            const result=await chrome.tabs.sendMessage(tab.id,{type:'tabs-lineups-capture-v1'},{frameId:0});
+            if (valid(result)) return {...result,connection:'open'};
+        } catch { /* stale page after an extension reload */ }
     }
     return {ok:false};
 }
@@ -162,7 +185,10 @@ function readOnce(){
 chrome.runtime.onMessage.addListener((message,sender,reply)=>{
     if (sender.id!==chrome.runtime.id || !isModel(sender.url) ||
         (sender.tab?.url && !isModel(sender.tab.url))) return;
-    if (message?.type==='tabs-news-read-v1') {
+    if (message?.type==='tabs-lineups-read-v1') {
+        pendingLineups ??= readLineups().catch(()=>({ok:false})).finally(()=>{pendingLineups=null;});
+        pendingLineups.then(reply);
+    } else if (message?.type==='tabs-news-read-v1') {
         pendingNews ??= readNews().catch(()=>({ok:false})).finally(()=>{pendingNews=null;});
         pendingNews.then(reply);
     } else if (message?.type==='tabs-minutes-read-v1') readOnce().then(reply);

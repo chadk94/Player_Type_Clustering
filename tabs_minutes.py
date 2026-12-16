@@ -216,7 +216,7 @@ def render_tabs_comparison(ui,roster,games):
             key='tabs_minutes_browser',on_result_change=lambda:_remember_browser_result(roster,games))
         value=result.result
         refs,details,error=_apply_browser_result(value,roster,games)
-        ui.caption('Connector 0.5.4 checks starting lineups and projections every 30 seconds, plus The Feed every 5 seconds when injury alerts are on. Stay signed in to TabsNBA in the same Chrome profile. For a specific If/Then scenario, click the connector on that TabsNBA tab. Click it on this dashboard to resume automatic sync.')
+        ui.caption('Connector 0.5.5 checks Lineups and Projections independently every 30 seconds, plus The Feed every 5 seconds when injury alerts are on. Stay signed in to TabsNBA in the same Chrome profile. For a specific If/Then scenario, click the connector on that TabsNBA tab. Click it on this dashboard to resume automatic sync.')
         snapshot=value.get('snapshot') if isinstance(value,dict) and value.get('ok') else None
         if isinstance(snapshot,dict) and snapshot.get('saved_only') is True:
             preview,_,_,reason=resolve_browser_result({'ok':True,'snapshot':snapshot},None,roster,games,accept_older=True)

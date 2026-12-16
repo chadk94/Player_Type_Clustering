@@ -5,7 +5,7 @@ import vm from 'node:vm';
 import render from '../tabs_news_bridge.mjs';
 
 const script=readFileSync(new URL('../integrations/tabs_browser_connector/news.js',import.meta.url),'utf8');
-const {newsSnapshot,newsStatus,newsTime}=vm.runInNewContext(script+'\n;({newsSnapshot,newsStatus,newsTime})',{Date});
+const {newsSnapshot,newsStatus,newsTime,lineupSnapshot}=vm.runInNewContext(script+'\n;({newsSnapshot,newsStatus,newsTime,lineupSnapshot})',{Date});
 const now=new Date('2026-12-15T20:07:00Z');
 function clock(when) {
     return when.toLocaleDateString('en-US',{month:'short',day:'numeric',year:'numeric'}).replace(',','').toUpperCase()+
@@ -50,30 +50,34 @@ test('past, ambiguous, stale, wrong day and unrelated comments cannot set a stat
     assert.equal(newsStatus('Jo Smith — Available.','Jo Smith'),'Available');
 });
 
-test('hidden Alerts frame delivers tagged statuses through its own trusted port', {timeout:2000}, async()=>{
+async function hiddenCapture(kind,hash,view,clock=now) {
     const origin='chrome-extension://test', site='https://app.tabsnba.com';
     const offscreen=readFileSync(new URL('../integrations/tabs_browser_connector/offscreen.js',import.meta.url),'utf8');
     const listeners=[];
     let handler,expiry;
     const chrome={runtime:{id:'test',getURL:path=>origin+'/'+path,onMessage:{addListener:cb=>handler=cb}}};
     const parent={postMessage:(data,target,ports)=>{
-        assert.equal(data.type,'tabs-news-ready-v1');
+        assert.equal(data.type,'tabs-'+kind+'-ready-v1');
         assert.equal(target,origin);
         for (const fn of listeners) fn({source:child,origin:site,data,ports});
     }};
     const child={top:parent,parent};
     const doc={createElement:()=>({contentWindow:child,remove:()=>{}}),
-        body:{appendChild:frame=>assert.equal(frame.src,site+'/#alerts')}};
+        body:{appendChild:frame=>assert.equal(frame.src,site+'/'+hash)}};
     vm.runInNewContext(offscreen,{chrome,crypto,document:doc,window:{addEventListener:(_,cb)=>listeners.push(cb)},
         clearTimeout,setTimeout:(cb,ms)=>ms===120000?(expiry=cb):setTimeout(cb,Math.min(ms,1000))});
-    const waiting=new Promise(resolve=>handler({type:'tabs-offscreen-news-v1'},
+    const waiting=new Promise(resolve=>handler({type:'tabs-offscreen-'+kind+'-v1'},
         {id:'test',url:origin+'/background.js'},resolve));
-    class Clock extends Date {constructor(...args){super(...(args.length?args:[now]));}}
-    const env={chrome,window:child,document:page([card('Jo Smith questionable Tuesday.',['Jo Smith'])]),
-        location:{pathname:'/',hash:'#alerts',ancestorOrigins:[origin]},MessageChannel,Date:Clock};
+    class Clock extends Date {constructor(...args){super(...(args.length?args:[clock]));}}
+    const env={chrome,window:child,document:view,
+        location:{pathname:'/',hash,ancestorOrigins:[origin]},MessageChannel,Date:Clock};
     vm.runInNewContext(script,env);
     const response=await waiting;
     expiry();
+    return response;
+}
+test('hidden Alerts frame delivers tagged statuses through its own trusted port', {timeout:2000}, async()=>{
+    const response=await hiddenCapture('news','#alerts',page([card('Jo Smith questionable Tuesday.',['Jo Smith'])]));
     assert.equal(response.ok,true);
     assert.equal(response.events[0].status,'Questionable');
     assert.equal(response.events[0].opponent,'DET');
@@ -103,26 +107,28 @@ test('bridge ignores unrelated replies, strips non-status details, suppresses re
     cleanup();poll();assert.equal(sent.length,3);assert.deepEqual(listeners,{});
 });
 
-test('Lineups uses the explicit starting five for each side and stays independent of alerts',()=>{
-    const doc=page([card('Jo Smith out Tuesday.',['Jo Smith'])]);
-    const get=doc.querySelector, all=doc.querySelectorAll;
+test('a cold Lineups page delivers its five with no Feed or minutes data', {timeout:2500},async()=>{
+    const doc={}, clock=new Date('2026-12-16T18:27Z');
     const pelicans=['Jeremiah Fears','Jalen Green','Michael Porter Jr.','Zion Williamson','Yves Missi'];
-    const nodes={'#ldate':{textContent:'Tue, Dec 15 · 12 games'},'#lineups-live':{textContent:'● LIVE · 3:07 PM ET'}};
+    const nodes={'#ldate':{textContent:'WED, DEC 16 · 13 GAMES'},'#lineups-live':{textContent:'● LIVE · 1:27 PM ET'}};
     const side={id:'lt-NOP',querySelector:()=>({textContent:'Projected'}),
         querySelectorAll:s=>s==='.lineup-starters .lineup-starter > b'?pelicans.map(textContent=>({textContent})):[]};
     const game={querySelector:()=>({textContent:'NYK @ NOP'}),querySelectorAll:()=>[side]};
-    doc.querySelector=s=>nodes[s]||get(s);
-    doc.querySelectorAll=s=>s==='article.lineup-game'?[game]:all(s);
-    const read=()=>JSON.parse(JSON.stringify(newsSnapshot(doc,now)));
-    assert.deepEqual(read().lineups,[{team:'NOP',opponent:'NYK',day:'2026-12-15',status:'projected',names:pelicans}]);
+    doc.querySelector=s=>nodes[s];
+    doc.querySelectorAll=s=>s==='article.lineup-game'?[game]:[];
+    const read=()=>JSON.parse(JSON.stringify(lineupSnapshot(doc,clock)));
+    const response=await hiddenCapture('lineups','#lineups',doc,clock);
+    assert.deepEqual(response,{ok:true,lineups:[{team:'NOP',opponent:'NYK',day:'2026-12-16',status:'projected',names:pelicans}]});
+    assert.equal(newsSnapshot(doc,clock).ok,false);
+    assert.equal(lineupSnapshot(page([]),clock).loading,true);
     side.querySelector=()=>({textContent:'Confirmed'});
     assert.equal(read().lineups[0].status,'confirmed');
     nodes['#ldate'].textContent='Mon, Dec 14 · 12 games';
     assert.equal(read().lineups,undefined);
-    nodes['#ldate'].textContent='Tue, Dec 15 · 12 games';
+    nodes['#ldate'].textContent='Wed, Dec 16 · 13 games';
     pelicans.pop();
     assert.equal(read().lineups,undefined);
-    assert.equal(read().events[0].status,'Out');
+    assert.equal(read().loading,true);
 });
 
 import readLineups from '../tabs_lineups.mjs';
@@ -135,6 +141,7 @@ test('the separate lineup listener drops unrelated messages, deduplicates update
     const bridge=vm.runInNewContext('('+readLineups.toString()+')',{window,location:{origin:'https://cktest2.streamlit.app'},
         crypto,clearTimeout,setTimeout,clearInterval,setInterval:(f,ms)=>{assert.equal(ms,30000);poll=f;}});
     const cleanup=bridge({data:{previous:[]},setStateValue:(key,payload)=>changes.push([key,payload])});
+    assert.equal(sent[0].channel,'nba-tabs-lineups-v1');
     const cards=[{day:'2026-12-16',team:'NOP',opponent:'NYK',status:'projected',names:['A','B','C','D','E'],extra:'ignore'}];
     const reply=(lineups,origin='https://cktest2.streamlit.app')=>listeners.message({source:window,origin,
         data:{...sent.at(-1),type:'response',result:{ok:true,lineups}}});

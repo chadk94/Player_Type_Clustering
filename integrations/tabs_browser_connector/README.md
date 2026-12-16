@@ -1,4 +1,4 @@
-# Tabs minutes comparison 0.5.4
+# Tabs minutes comparison 0.5.5
 
 The connector reads the signed-in TabsNBA projections page in the background while
 the props dashboard is open in Chrome. It reads the displayed rotation, OUT labels,
@@ -26,8 +26,9 @@ the current table. Only TabsNBA can publish newer numbers.
 ## Projected starters
 
 The dashboard also checks the five starters listed for each team on the
-current Eastern slate in TabsNBA Lineups. It reuses The Feed connection, even
-when spoken alerts are off. Confirmed groups take priority. An incomplete or
+current Eastern slate. It reads [Lineups](https://app.tabsnba.com/#lineups) directly
+every 30 seconds, independently of The Feed and the minutes release. Check
+**Role Changes → Starting lineups** for the source of each starting five. Confirmed groups take priority. An incomplete or
 unmatched group leaves the approved rotation in place. Only names, matchup,
 slate date and lineup status are used. Minutes and saved picks stay intact.
 
@@ -76,7 +77,7 @@ Tabs and the release time, if shown. No minutes or stats are inferred.
 - If your first read comes late, you can explicitly use a complete same-day
   publication up to 12 hours old as saved minutes. The original timestamp stays
   visible. Live checks remain pending until a fresh publication arrives.
-- Access is limited to Projections and Alerts on app.tabsnba.com and the dashboard
+- Access is limited to Projections, Lineups and Alerts on app.tabsnba.com and the dashboard
   at cktest2.streamlit.app. Chrome's offscreen document loads the normal site.
   No cookies, credentials, hidden data, downloads or browsing history are read.
 - The extension keeps the chosen tab ID and custom scenario slate date in

@@ -28,8 +28,8 @@ function newsStatus(text,player) {
     if (value==='will play') return 'Available';
     return value[0].toUpperCase()+value.slice(1);
 }
-// The Lineups view and The Feed share one TabsNBA document. Read the actual
-// five names on each lineup card even before the stats page publishes a slate.
+// A new Alerts document has no starting fives. Read the separate Lineups page
+// even before the stats page publishes a slate.
 function lineupCards(doc, now) {
     const day=easternDate.format(now);
     const heading=doc.querySelector('#ldate')?.textContent?.trim().toUpperCase()||'';
@@ -89,23 +89,25 @@ function newsSnapshot(doc,now=new Date()) {
     }
     // The Feed has multiple columns. Do not rely on DOM order.
     events.sort((a,b)=>b.at.localeCompare(a.at) || a.player.localeCompare(b.player));
-    const result={ok:true,events:events.slice(0,60)};
-    try {
-        const lineups=lineupCards(doc,now);
-        if (lineups.length) result.lineups=lineups;
-    } catch { /* Lineup layout changes must never interrupt alerts. */ }
-    return result;
+    return {ok:true,events:events.slice(0,60)};
+}
+
+function lineupSnapshot(doc,now=new Date()) {
+    const lineups=lineupCards(doc,now);
+    return lineups.length ? {ok:true,lineups} : {ok:false,loading:true};
 }
 
 if (typeof chrome!=='undefined' && chrome.runtime && location.pathname==='/') {
     const origin=chrome.runtime.getURL('').slice(0,-1);
+    const kind=location.hash==='#lineups'?'lineups':'news';
     const capture=()=>{
-        if (location.hash!=='#alerts') return {ok:false,loading:true};
-        try {return newsSnapshot(document);} catch {return {ok:false};}
+        if (location.hash!==(kind==='lineups'?'#lineups':'#alerts')) return {ok:false,loading:true};
+        try {return kind==='lineups' ? lineupSnapshot(document) : newsSnapshot(document);}
+        catch {return {ok:false};}
     };
     if (window.top===window) {
         chrome.runtime.onMessage.addListener((message,sender,reply)=>{
-            if (message?.type==='tabs-news-capture-v1' && sender.id===chrome.runtime.id) reply(capture());
+            if (message?.type==='tabs-'+kind+'-capture-v1' && sender.id===chrome.runtime.id) reply(capture());
         });
     } else if (location.ancestorOrigins[0]===origin) {
         const {port1,port2}=new MessageChannel();
@@ -113,6 +115,6 @@ if (typeof chrome!=='undefined' && chrome.runtime && location.pathname==='/') {
             if (data?.type==='tabs-frame-capture-v1' && typeof data.id==='string')
                 port1.postMessage({type:'tabs-frame-result-v1',id:data.id,result:capture()});
         };
-        window.parent.postMessage({type:'tabs-news-ready-v1'},origin,[port2]);
+        window.parent.postMessage({type:'tabs-'+kind+'-ready-v1'},origin,[port2]);
     }
 }

@@ -1,7 +1,7 @@
-// Share the existing signed-in Feed reader, including when projections are unpublished.
+// The dedicated Lineups reader works even when minutes are unpublished.
 // Only a change to the starting groups wakes the full dashboard.
 export default function({data,setStateValue}) {
-    const channel='nba-tabs-news-v1';
+    const channel='nba-tabs-lineups-v1';
     const fingerprint=rows=>JSON.stringify(rows,['team','opponent','day','status','names']);
     let previous=fingerprint(data.previous), waiting, timer, failures=0, closed=false;
     function publish(rows) {
