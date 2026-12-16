@@ -8,6 +8,7 @@ import pandas as pd
 import streamlit as st
 
 from edge_calculation_cache import GameCalculationCache
+from edge_minutes_flags import forecast_index, minute_context, minutes_badges
 from matchup_projections import RECENT_OPPONENT_GAMES
 from matchup_evidence import peer_panels
 from points_probability import PROBABILITY_COLUMNS
@@ -15,7 +16,7 @@ from projection_presentation import PROJECTION_GAP_LABEL, PROJECTION_GAP_HELP, n
 from sportsbook_lines import comparison_style, PLAY_THRESHOLD_PCT, OVER_ONLY_QUOTE_BASES, MILESTONE_UNITS
 from todays_plays import edge_pick
 
-EDGE_TABLE_UI_VERSION = 'matchup_history_status_v1'
+EDGE_TABLE_UI_VERSION = 'minutes_review_v1'
 
 PLAYER_PREVIEW_STATS = {'PTS': 'PTS', 'REB': 'REB', 'AST': 'AST', '3PM': 'FG3M',
                         'STL': 'STL', 'BLK': 'BLK', 'TOV': 'TOV', 'PF': 'PF', 'PRA': 'PRA'}
@@ -44,7 +45,7 @@ HEADER_HELP = {
     'EV %':'Expected net profit per $100 risked at the quoted odds, using the current modeled win/loss probabilities. Pushes return the stake. Positive EV qualifies; highest EV first within each player group.',
     'Good-to minutes':'Minutes at which this side still clears 5% projection gap: lower limit for an Over, upper limit for an Under. Tested in half-minute steps through 48.',
     'Matchup rating':'1 = poor, 3 = average, 5 = excellent. Hover for 3 recent similar-player performances; click for up to 10.',
-    'Review flags':'Negative EV = modeled probabilities and this side’s price imply a negative expected return, excluded by the positive-EV filter; Minutes unverified = no completed minutes check; Minutes risk = playing time could weaken the bet; ROLE = recent-role risk; Q = availability risk; Tabs agrees = more than 5% price-adjusted projection gap on our side; Tabs disagrees = more than 5% against; Tabs neutral = within ±5%; green History + supports this pick, red History − opposes it (informational); ? = unchecked. Click a badge for details.',
+    'Review flags':'Blowout risk covers Overs at 30+ minutes with a 10+ point spread. Forecast volatility marks a 5+ minute standard deviation in past forecast errors. Both are informational. Negative EV means a negative expected return. Minutes risk, ROLE and Q flag playing time, recent role and availability. Tabs agrees or disagrees beyond a 5% price-adjusted gap. History + supports the pick and History − opposes it. Click a badge for details.',
     'Book line (Over)':'Sportsbook line followed by the Over price. Under prices appear in the next column.',
     'Exp. P(over)':'Experimental probability of going Over, conditional on playing. Whole-number lines can push.',
     'Exp. P(under)':'Experimental probability of going Under, conditional on playing. Whole-number lines can push.',
@@ -254,9 +255,12 @@ def player_projection_cards(projections):
     return cards
 
 
-def table_payload(edges, columns, roster, effects, team, game, book, day, projections=None, games=None):
+def table_payload(edges, columns, roster, effects, team, game, book, day, projections=None, games=None,
+                  forecast_review=None):
     players = roster.set_index('PLAYER_ID')
     cards = player_projection_cards(projections)
+    context = minute_context(projections)
+    forecasts = forecast_index(forecast_review, day)
     output = []
     grouped = group_player_edges(edges)
     counts = grouped['Rank'].value_counts()
@@ -315,6 +319,7 @@ def table_payload(edges, columns, roster, effects, team, game, book, day, projec
                                detail=row.get('History detail',''), technical=row.get('History technical','')))
         if not badges and 'Review group' in row:
             badges.append(dict(label='✓' if row.get('Robust play') else 'Review',color='clear' if row.get('Robust play') else 'unchecked',detail=row.get('Review detail','')))
+        badges.extend(minutes_badges(row, context, forecasts, book))
         output.append(dict(pick=edge_pick(row, event, book, day),
                            reversePick=edge_pick(row, event, book, day, reverse=True),
                            values=values, labels=labels, styles=comparison_style(raw),
@@ -350,7 +355,8 @@ def render_edge_table(edges, columns, roster, effects, team, game, book, day, pr
         memo = (roster, effects, GameCalculationCache())
         st.session_state['edge_table_payload_cache'] = memo
     display_edges = edges.drop(columns='Review captured UTC', errors='ignore')
-    payload = memo[2].get((display_edges, columns, team, game, book, day, projections, games),
-        pd.Timestamp(0), lambda: table_payload(display_edges, columns, roster, effects, team, game, book, day, projections, games))
+    review = st.session_state.get('nba_minutes_link', {}).get('forecast_review')
+    payload = memo[2].get((EDGE_TABLE_UI_VERSION, display_edges, columns, team, game, book, day, projections, games, review),
+        pd.Timestamp(0), lambda: table_payload(display_edges, columns, roster, effects, team, game, book, day, projections, games, review))
     _component(st.runtime.get_instance(), EDGE_TABLE_UI_VERSION)(data=payload,
                                           key='sportsbook_edge_table_' + team)

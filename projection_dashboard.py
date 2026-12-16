@@ -29,6 +29,7 @@ from market_points import market_targets, apply_market_points
 from saved_sportsbook_lines import (read_saved_feed, cached_feed, render_source, uses_saved_lines, edge_price_summary,
                                     source_notice, SOURCE, SAVED)
 from edge_minutes import add_minutes_cushion
+from edge_minutes_flags import forecast_index
 from team_assists import apply_team_assists
 from assist_opportunities import adjusted_assist_samples, DailyPassingFeed, POLICY_VERSION as ASSIST_POLICY_VERSION
 from team_threes import apply_team_threes
@@ -1909,6 +1910,12 @@ def render_live_dashboard(ui, roster):
                 ui.caption('Positive EV qualifies a play. We compare both quoted sides and rank players by their highest expected return per $100 risked. Pushes return the stake. Projection gap is under Show extra columns. More robust plays retains the minutes, role, injury and Tabs checks across all games. Steals and blocks Unders still require −160 or better.')
                 ui.caption('🔴 Negative EV: the modeled win/loss probabilities and quoted price imply a negative expected return. Excluded by the positive-EV filter; visible when showing all plays.')
                 ui.caption('🟠 Minutes risk: the play fails with your minutes or TabsNBA’s · Gray Minutes unverified: a full source rotation is missing · 🟣 ROLE: recent role works against the bet · 🔵 Q: availability could hurt this bet. Click a badge for details. More robust requires more than 5% projection gap under both sources and the role checks.')
+                ui.caption('Blowout risk · Overs with 30+ minutes and a 10+ point spread. Forecast volatility · past minutes errors have a standard deviation of 5+ minutes. Both are informational and leave EV, rankings and More robust unchanged.')
+                forecast_history = forecast_index(st.session_state.get('nba_minutes_link', {}).get('forecast_review'), edge_date)
+                if any(forecast_history.values()):
+                    ui.caption(f'Forecast history · {sum(x is not None for x in forecast_history.values())} players with at least 5 matched forecasts in their last 10 appearances.')
+                else:
+                    ui.caption('Volatility flags are unavailable until the private NBA minutes connection supplies recent forecast history.')
                 ui.caption('🟢 History +: recent results support the pick · 🔴 History −: recent results oppose it. Informational only; projections and filters are unchanged.')
                 ui.caption('🟢 Tabs agrees: more than 5% projection gap on our side · 🟡 Tabs disagrees: more than 5% against · Gray Tabs neutral: within ±5%. Tabs checks use the price-adjusted market projection. More robust requires green plus the existing checks. Missing data shows no Tabs flag; our projections and rankings stay unchanged.')
                 if ui.button('Refresh review checks',key='edges_review_refresh',help='Read any completed background minutes and passing updates. Your model projections stay unchanged.'):

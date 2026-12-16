@@ -197,6 +197,25 @@ test('negative EV warning opens its explanation without saving a play', () => {
     } finally { f.cleanup(); }
 });
 
+test('both minutes alerts open separate details without saving a play', () => {
+    const f = fixture(false, true, {reviewBadges:[
+        {label:'Blowout risk',color:'blowout',detail:'MEM +10',technical:'Overs only'},
+        {label:'Forecast volatility',color:'volatility',detail:'5.9 min',technical:'9 matched forecasts'}
+    ]});
+    try {
+        for (const [label,text,detail] of [['Blowout risk','MEM +10','Overs only'],
+                                           ['Forecast volatility','5.9 min','9 matched forecasts']]) {
+            const button = f.root.find(el => el.tag === 'button' && el.textContent === label);
+            f.hover(button);
+            assert.ok(f.tip.textContent.includes(text));
+            button.onclick();
+            assert.ok(f.tip.textContent.includes(detail));
+            assert.equal(document.activeElement.textContent, 'Technical details');
+            assert.equal(f.root.find(el => el.className === 'reverse-pick'), undefined);
+        }
+    } finally { f.cleanup(); }
+});
+
 test('both history colors use compact popups and reset style for other details', () => {
     const f = fixture(false, true);
     try {

@@ -139,6 +139,7 @@ def render_sync(roster, season):
     first_restore = not state.get('ready')
     changed = state.get('connection') != connection
     previous_id = (state.get('bundle') or {}).get('bundle_id')
+    previous_review = state.get('forecast_review')
     waiting_for_first_result = state.get('pending') and not state.get('bundle')
     now = datetime.now(timezone.utc)
     if changed:
@@ -163,6 +164,8 @@ def render_sync(roster, season):
                 raise ValueError(message)
             data = snapshot.value
             state['bundle'] = validate_feed(data, roster, season)
+            # The optional review is separate from approval IDs and model cache keys.
+            state['forecast_review'] = data.get('forecast_review')
             state['published_at'] = data.get('published_at')
             state['error'] = None
             state['success_at'] = snapshot.checked_at.strftime('%b %d, %I:%M %p UTC')
@@ -201,4 +204,6 @@ def render_sync(roster, season):
         apply_bundle_change(st.session_state, state.get('bundle'))
         if previous_id and current_id and previous_id != current_id and not changed:
             st.toast('New approved minutes received. Refreshing projections.', icon='✅')
+        st.rerun()
+    elif previous_review != state.get('forecast_review'):
         st.rerun()

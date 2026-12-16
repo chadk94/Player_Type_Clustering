@@ -116,6 +116,32 @@ st.success('Verified minutes still available')
         self.assertEqual(app.session_state['nba_minutes_link']['bundle'], original)
         self.assertEqual(app.session_state['custom_minutes_2'], 37)
 
+    def test_private_review_refresh_does_not_replace_rotations_or_manual_edits(self):
+        from streamlit.testing.v1 import AppTest
+        app = AppTest.from_string('''
+import streamlit as st
+from types import SimpleNamespace
+from unittest.mock import patch
+from minutes_sync import render_sync, validate_feed
+from test_approved_minutes import example
+bundle,roster=example()
+feed={'bundles':[bundle],'forecast_review':{'through':'2026-12-15','rows':[[1610612738,1,7,5.2,31.]]}}
+connection='https://script.google.com/macros/s/example/exec#'+'a'*64
+linked=validate_feed(feed,roster,'2026-27')
+if 'nba_minutes_link' not in st.session_state:
+    st.session_state['nba_minutes_link']=dict(ready=True, connection=connection, bundle=linked)
+    st.session_state['approved_minutes_bundle']=linked['bundle_id']
+    st.session_state['custom_minutes_2']=33
+    st.session_state['visits']=0
+st.session_state['visits']+=1
+with patch('minutes_sync.connection_component',return_value=lambda **kw: SimpleNamespace(connection={'ready':True,'connection':connection})), patch('minutes_sync.read_feed',return_value=feed):
+    render_sync(roster,'2026-27')
+''').run(timeout=10)
+        self.assertFalse(app.exception)
+        self.assertEqual(app.session_state['visits'],2)
+        self.assertEqual(app.session_state['custom_minutes_2'],33)
+        self.assertEqual(app.session_state['nba_minutes_link']['forecast_review']['rows'][0][3],5.2)
+
     def test_approved_dates_revisions_and_zero_minutes_reach_projections(self):
         first, roster = example()
         second = deepcopy(first)

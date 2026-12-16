@@ -75,6 +75,10 @@ button:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; bor
 
 td .review-badge { display:inline-block; width:auto; margin:.1rem .12rem; padding:.2rem .4rem; border-radius:.3rem; font-size:.875rem; font-weight:700; text-decoration:none; }
 .review-minutes { color:#713a00; background:#ffdfad; }
+td[data-column="Review flags"] { white-space:normal; min-width:13rem; max-width:25rem; }
+td .review-badge { white-space:nowrap; }
+.review-blowout { color:#842815; background:#ffded2; }
+.review-volatility { color:#694000; background:#ffe8af; }
 .review-negative-ev { color:#8c2037; background:#ffe0e7; border:1px solid #d78a9a; }
 .review-role { color:#56249b; background:#eadcff; }
 .review-injury { color:#134f91; background:#d4eaff; }
