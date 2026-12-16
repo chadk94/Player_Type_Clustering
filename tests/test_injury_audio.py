@@ -10,6 +10,14 @@ from injury_audio import voice_clip
 
 
 class BackupAudioTests(TestCase):
+    @patch('injury_audio.sys.platform', 'darwin')
+    @patch('injury_audio.shutil.which', return_value=None)
+    def test_mac_fallback_allows_time_for_a_full_sentence(self, _engine):
+        with patch('injury_audio.subprocess.run', side_effect=OSError()) as render:
+            self.assertEqual(voice_clip('Test player is now questionable.'), '')
+            self.assertEqual(render.call_args.args[0][0], '/usr/bin/say')
+            self.assertGreaterEqual(render.call_args.kwargs['timeout'], 5)
+
     @patch('injury_audio.shutil.which', return_value='/usr/bin/espeak-ng')
     def test_short_clip_and_private_temporary_file(self, _engine):
         def render(command, **kwargs):

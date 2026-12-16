@@ -22,7 +22,9 @@ def voice_clip(text):
                        if engine else ['/usr/bin/say', '-v', 'Samantha', '-o', str(path),
                                        '--file-format=WAVE', '--data-format=LEI16@22050'])
             words = text[:240].replace('[', ' ').replace(']', ' ')
-            subprocess.run(command, input=words.encode('utf-8'), timeout=2, check=True,
+            # macOS can render at speaking speed. The hosted Linux engine
+            # renders offline in a fraction of a second.
+            subprocess.run(command, input=words.encode('utf-8'), timeout=2 if engine else 10, check=True,
                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
             if path.stat().st_size > 1_000_000:
                 return ''
