@@ -1054,7 +1054,11 @@ def render_live_dashboard(ui, roster):
     today = datetime.now(ZoneInfo('America/New_York')).date()
     roster = roster_on_date(source_roster, SEASON, today).copy()
     roster['PROJECTED_MIN'] = roster.PROJECTED_MIN.map(round_projected_minutes)
-    # Reserve the top for the tabs, but build their inputs first. The footer
+    ui.html('<style>.st-key-props_banner h1 {font-size: clamp(1.1rem, 2vw, 1.5rem); '
+            'line-height: 1.25; margin: 0; padding: 0;}</style>')
+    with ui.container(key='props_banner'):
+        ui.title(f'🏀 Player Stat Projections ({SEASON})', anchor=False)
+    # Reserve the space under the banner for the tabs, but build their inputs first. The footer
     # stays mounted while collapsed so both minutes connections keep running.
     pages_panel = ui.container()
     with ui.expander('Data & connections', expanded=False):

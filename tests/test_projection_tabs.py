@@ -4,6 +4,7 @@ from unittest.mock import patch
 import pandas as pd
 
 from projection_tabs import LABELS, PAGE_KEY, preserve_page_inputs
+from season_pipeline import SEASON
 import test_dashboard_fragments as fixtures
 
 
@@ -28,7 +29,8 @@ class ProjectionTabsTests(unittest.TestCase):
         self.assertEqual(len(case.app.tabs), 8)
         footer = next(e for e in case.app.expander if e.label == 'Data & connections')
         self.assertFalse(footer.proto.expanded)
-        self.assertFalse(case.app.title)
+        self.assertEqual([t.value for t in case.app.title], [f'🏀 Player Stat Projections ({SEASON})'])
+        self.assertLess(list(case.app.main).index(case.app.title[0]), list(case.app.main).index(case.app.tabs[0]))
         self.assertTrue(any(b.label == 'Refresh live data' for b in footer.button))
         self.assertFalse(footer.tabs)
         self.assertLess(list(case.app.main).index(case.app.tabs[0]), list(case.app.main).index(footer))
