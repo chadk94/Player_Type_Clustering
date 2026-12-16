@@ -1283,17 +1283,9 @@ def render_live_dashboard(ui, roster):
             game = roles.fixture(approved_bundle, away, home, start)
             if not game:
                 return {}
-            try:
-                reviews = role_reviews(game, edge_injury_report())
-            except (KeyError, TypeError, ValueError, IndexError):
-                return {}
-            active = {}
-            for rule in applicable:
-                changes, _ = roles.resolve(rule, reviews[rule['team']])
-                if changes:
-                    active.setdefault(rule['team'], []).append(changes)
-            # Multiple simultaneous approvals can conflict. Do not stack them.
-            return {p:r for options in active.values() if len(options)==1 for p,r in options[0].items()}
+            day = game['GameTimeUTC'].tz_convert(roles.EAST).date()
+            return roles.game_roles(applicable, game, approved_bundle, game_roster_on(day),
+                                    edge_injury_report(), role_reviews)
 
         matchup_frame_cache = {}
         def game_frames(away, home, start, mode='blended', *, preview=None):
@@ -2074,11 +2066,16 @@ def render_live_dashboard(ui, roster):
                     if game and game['Away'] == row.Opponent:
                         games.append(game)
 
+        report = edge_injury_report() if games else None
+
         def preview(game, team, selection):
             a,h,start = game['Away'],game['Home'],game['GameTimeUTC']
             current = game_roster_on(day)
             same_team = set(current.loc[current.TEAM_ABBREVIATION.eq(team),'PLAYER_ID'])
             other = {p:r for p,r in approved_roles(a,h,start).items() if p not in same_team}
+            for rule in role_state['rules']:
+                if rule['scope'] == roles.STARTERS and rule['team'] == team:
+                    other.update(roles.resolve_starters(rule, game, approved_bundle, current, report)[0])
             pair = [game_frames(a,h,start,preview=changes)[1] for changes in (other,{**other,**selection})]
             basis = 'Matchup projections before team targets'
             api_key = get_odds_api_key()
@@ -2100,7 +2097,7 @@ def render_live_dashboard(ui, roster):
                     pass
             return pair[0].set_index('PLAYER_ID'), pair[1].set_index('PLAYER_ID'), basis
         render_roles(ui, role_state, game_roster_on(day), games, role_reviews, preview,
-                     edge_injury_report() if games else None, injury_report_feed().invalidate)
+                     report, injury_report_feed().invalidate, bundle=approved_bundle)
 
     with pages_panel:
         render_projection_pages(ui, roster, [

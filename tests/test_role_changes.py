@@ -131,6 +131,26 @@ class RoleTests(unittest.TestCase):
 
 
 class RoleControlTests(unittest.TestCase):
+    def test_starter_approval_is_opt_in_and_removable_even_without_a_slate(self):
+        from streamlit.testing.v1 import AppTest
+        from role_changes import FEARS_GROUP
+        app=AppTest.from_string("""
+import streamlit as st
+import pandas as pd
+from role_changes_view import render_roles, STATE
+s=st.session_state.setdefault(STATE,dict(season='2026-27',rules=[],error=False))
+s['pending']=False
+render_roles(st,s,pd.DataFrame(),[],None,None,None,lambda:None)
+""",default_timeout=12).run()
+        self.assertFalse(app.exception)
+        self.assertEqual(app.session_state.role_change_storage['rules'],[])
+        next(b for b in app.button if b.label.startswith('Approve Fears')).click().run()
+        self.assertFalse(app.exception)
+        self.assertEqual(app.session_state.role_change_storage['rules'],[FEARS_GROUP])
+        self.assertTrue(any('Waiting for an approved game' in c.value for c in app.caption))
+        next(b for b in app.button if b.label=='Remove Fears approval').click().run()
+        self.assertEqual(app.session_state.role_change_storage['rules'],[])
+
     def test_default_scope_single_approval_reopen_and_undo(self):
         from streamlit.testing.v1 import AppTest
         app=AppTest.from_string("""
@@ -173,3 +193,75 @@ render_roles(st,s,roster,[game],lambda g,r:{'ATL':v},preview,(now,'',{}),lambda:
         next(b for b in app.button if b.label=='Approve selected').click().run()
         self.assertFalse(app.exception)
         self.assertEqual(app.session_state.role_change_storage['rules'][0]['scope'],ABSENCE)
+
+
+class StarterGroupTests(unittest.TestCase):
+    def setUp(self):
+        from unittest.mock import patch
+        from season_pipeline import ROOT, apply_roster_rules
+        from roster_membership import roster_for_approved_games
+        from minutes_sync import validate_feed
+        from test_linked_minutes_resilience import slate, seal
+        from role_changes import FEARS_GROUP
+        source = apply_roster_rules(pd.read_csv(ROOT / 'preseason_archetypes.csv'))
+        with patch('test_linked_minutes_resilience.DAY', '2026-12-16'):
+            raw = slate(source, ('NOP','LAL'), None)
+        names = source.set_index('PLAYER_ID').PLAYER_NAME
+        ids = [1642847,1630224,1629008,1629627,1642274,1642852]
+        for player, pid in zip(raw['approvals'][0]['players'], ids):
+            player.update(player_id=pid, player_name=names[pid])
+        self.bundle = validate_feed(dict(bundles=[seal(raw)]),source,'2026-27')
+        self.roster = roster_for_approved_games(source,'2026-27',date(2026,12,16),self.bundle)
+        self.game = fixture(self.bundle,'LAL','NOP','2026-12-17T03:00Z')
+        self.rules = decode_rules(json.dumps([FEARS_GROUP]),'2026-27')
+        self.rotation = self.bundle['approvals'][0]['players']
+
+    def changes(self, report=None):
+        from role_changes import game_roles
+        return game_roles(self.rules,self.game,self.bundle,self.roster,report,
+                          lambda *args: self.fail('No absence needed'))
+
+    def test_only_fears_offense_changes_in_matched_rotation(self):
+        from matchup_projections import apply_matchup
+        self.assertEqual(self.changes(),{1642847:6})
+        frame = self.roster[['PLAYER_ID','OffArchetype']].rename(columns={'OffArchetype':'Offensive archetype'})
+        frame['Projected minutes'] = 27.
+        frame['AST'] = 4.
+        labeled, effective = apply_roles(frame, self.roster, self.changes())
+        mask = frame.PLAYER_ID.eq(1642847)
+        self.assertEqual(labeled.loc[mask,'Offensive archetype'].item(),'Secondary Playmaker')
+        self.assertEqual(frame.loc[mask,'Offensive archetype'].item(),'Primary Ball Handler')
+        pd.testing.assert_frame_equal(effective[~mask], self.roster[~mask])
+        pd.testing.assert_series_equal(effective.DefCluster,self.roster.DefCluster)
+        pd.testing.assert_series_equal(labeled['Projected minutes'],frame['Projected minutes'])
+        effects = {('Off',6,'LAL'):{'AST':10},('Off',2,'LAL'):{'AST':-10}}
+        result = apply_matchup(labeled[mask],effective,pd.DataFrame(),effects,{},'LAL')
+        self.assertAlmostEqual(result.AST.item(),4.4)
+        self.rotation[4]['starter'], self.rotation[5]['starter'] = False, True
+        self.assertEqual(self.changes(),{1642847:6})
+
+    def test_missing_starters_conflicts_and_wrong_games_fall_back(self):
+        for p in self.rotation[:4]:
+            p['starter'], self.rotation[5]['starter'] = False, True
+            self.assertEqual(self.changes(),{})
+            p['starter'], self.rotation[5]['starter'] = True, False
+        report = (None,'',{(date(2026,12,16),'NOP@LAL','NOP'):{'players':{'Jalen Green':'Out'}}})
+        self.assertEqual(self.changes(report),{})
+        self.roster.loc[self.roster.PLAYER_ID.eq(1642847),'OffCluster'] = 5
+        self.assertEqual(self.changes(),{})
+        self.roster.loc[self.roster.PLAYER_ID.eq(1642847),'OffCluster'] = 2
+        self.game['GameTimeUTC'] += pd.Timedelta(days=1)
+        self.assertEqual(self.changes(),{})
+
+    def test_preserves_injury_rules_and_rejects_other_starter_selections(self):
+        from role_changes import FEARS_GROUP
+        other = dict(scope=LINEUP,team='ATL',day='2026-12-16',star=1,guards=[],
+                     changes=[dict(pid=2,old=6,new=2,starter=True)])
+        raw = json.dumps([other, FEARS_GROUP])
+        self.assertEqual(decode_rules(raw,'2026-27'),[other, FEARS_GROUP])
+        self.assertFalse(decode_rules(raw,'2027-28'))
+        for bad in [dict(FEARS_GROUP,pid=1630224), dict(FEARS_GROUP,teammates=[]),
+                    dict(FEARS_GROUP,new=5)]:
+            self.assertFalse(decode_rules(json.dumps([bad]),'2026-27'))
+        self.rules = [other]
+        self.assertEqual(self.changes(),{})
