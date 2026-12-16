@@ -102,3 +102,52 @@ test('bridge ignores unrelated replies, strips non-status details, suppresses re
     assert.equal(sent.length,3);
     cleanup();poll();assert.equal(sent.length,3);assert.deepEqual(listeners,{});
 });
+
+test('Lineups uses the explicit starting five for each side and stays independent of alerts',()=>{
+    const doc=page([card('Jo Smith out Tuesday.',['Jo Smith'])]);
+    const get=doc.querySelector, all=doc.querySelectorAll;
+    const pelicans=['Jeremiah Fears','Jalen Green','Michael Porter Jr.','Zion Williamson','Yves Missi'];
+    const nodes={'#ldate':{textContent:'Tue, Dec 15 · 12 games'},'#lineups-live':{textContent:'● LIVE · 3:07 PM ET'}};
+    const side={id:'lt-NOP',querySelector:()=>({textContent:'Projected'}),
+        querySelectorAll:s=>s==='.lineup-starters .lineup-starter > b'?pelicans.map(textContent=>({textContent})):[]};
+    const game={querySelector:()=>({textContent:'NYK @ NOP'}),querySelectorAll:()=>[side]};
+    doc.querySelector=s=>nodes[s]||get(s);
+    doc.querySelectorAll=s=>s==='article.lineup-game'?[game]:all(s);
+    const read=()=>JSON.parse(JSON.stringify(newsSnapshot(doc,now)));
+    assert.deepEqual(read().lineups,[{team:'NOP',opponent:'NYK',day:'2026-12-15',status:'projected',names:pelicans}]);
+    side.querySelector=()=>({textContent:'Confirmed'});
+    assert.equal(read().lineups[0].status,'confirmed');
+    nodes['#ldate'].textContent='Mon, Dec 14 · 12 games';
+    assert.equal(read().lineups,undefined);
+    nodes['#ldate'].textContent='Tue, Dec 15 · 12 games';
+    pelicans.pop();
+    assert.equal(read().lineups,undefined);
+    assert.equal(read().events[0].status,'Out');
+});
+
+import readLineups from '../tabs_lineups.mjs';
+
+test('the separate lineup listener drops unrelated messages, deduplicates updates and retires stale cards',()=>{
+    const listeners={},sent=[],changes=[];
+    let poll;
+    const window={addEventListener:(k,v)=>listeners[k]=v,removeEventListener:k=>delete listeners[k],
+        postMessage:msg=>sent.push(msg)};
+    const bridge=vm.runInNewContext('('+readLineups.toString()+')',{window,location:{origin:'https://cktest2.streamlit.app'},
+        crypto,clearTimeout,setTimeout,clearInterval,setInterval:(f,ms)=>{assert.equal(ms,30000);poll=f;}});
+    const cleanup=bridge({data:{previous:[]},setStateValue:(key,payload)=>changes.push([key,payload])});
+    const cards=[{day:'2026-12-16',team:'NOP',opponent:'NYK',status:'projected',names:['A','B','C','D','E'],extra:'ignore'}];
+    const reply=(lineups,origin='https://cktest2.streamlit.app')=>listeners.message({source:window,origin,
+        data:{...sent.at(-1),type:'response',result:{ok:true,lineups}}});
+    reply(cards,'https://other.example');
+    assert.equal(changes.length,0);
+    reply(cards);poll();reply(cards);
+    assert.equal(changes.length,1);
+    assert.equal(changes[0][1][0].names.length,5);
+    assert.equal(changes[0][1][0].extra,undefined);
+    poll();reply(null);poll();reply(null);
+    assert.equal(changes.length,1);
+    poll();reply(null);
+    assert.equal(changes[1][1].length,0);
+    cleanup();
+    assert.deepEqual(listeners,{});
+});

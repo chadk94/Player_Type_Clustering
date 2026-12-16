@@ -16,10 +16,12 @@ from projection_presentation import PROJECTION_GAP_LABEL, PROJECTION_GAP_HELP, n
 from sportsbook_lines import comparison_style, PLAY_THRESHOLD_PCT, OVER_ONLY_QUOTE_BASES, MILESTONE_UNITS
 from todays_plays import edge_pick
 
-EDGE_TABLE_UI_VERSION = 'news_watch_v1'
+EDGE_TABLE_UI_VERSION = 'full_play_cards_v2'
 
 PLAYER_PREVIEW_STATS = {'PTS': 'PTS', 'REB': 'REB', 'AST': 'AST', '3PM': 'FG3M',
                         'STL': 'STL', 'BLK': 'BLK', 'TOV': 'TOV', 'PF': 'PF', 'PRA': 'PRA'}
+PLAY_DETAILS = {'3PA':'FG3A', 'OREB':'OREB', 'DREB':'DREB',
+                'FGM':'FGM', 'FGA':'FGA', 'FTM':'FTM', 'FTA':'FTA'}
 
 # Match the component statistics used by apply_matchup, including the attempts
 # effect on made threes. Keep the two rebound populations separate.
@@ -251,6 +253,16 @@ def player_projection_cards(projections):
                           minutesDetail=minutes_source_detail(row),
                           stats=[dict(stat=label, value=number(row.get(field)))
                                  for label, field in PLAYER_PREVIEW_STATS.items()])
+        # Combine final, unrounded components. Never substitute zero for a missing projection.
+        details = []
+        for label, left, right in [('P+R','PTS','REB'), ('P+A','PTS','AST'), ('R+A','REB','AST')]:
+            a, b = row.get(left), row.get(right)
+            value = '—' if '—' in (number(a), number(b)) else number(float(a) + float(b))
+            details.append(dict(stat=label, value=value))
+        details.extend(dict(stat=label, value=number(row.get(field))) for label, field in PLAY_DETAILS.items())
+        cards[key]['details'] = details
+        if pd.notna(row.get('Offensive archetype')):
+            cards[key]['role'] = str(row['Offensive archetype'])
         if pd.notna(row.get('Approved role')):
             cards[key]['approvedRole'] = int(row['Approved role'])
     return cards

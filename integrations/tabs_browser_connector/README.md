@@ -1,4 +1,4 @@
-# Tabs minutes comparison 0.5.0
+# Tabs minutes comparison 0.5.4
 
 The connector reads the signed-in TabsNBA projections page in the background while
 the props dashboard is open in Chrome. It reads the displayed rotation, OUT labels,
@@ -22,6 +22,14 @@ or minutes.
 The dashboard checks projections every 30 seconds. The hidden page is reused for up to five
 minutes and released after two minutes without requests. A manual refresh checks
 the current table. Only TabsNBA can publish newer numbers.
+
+## Projected starters
+
+The dashboard also checks the five starters listed for each team on the
+current Eastern slate in TabsNBA Lineups. It reuses The Feed connection, even
+when spoken alerts are off. Confirmed groups take priority. An incomplete or
+unmatched group leaves the approved rotation in place. Only names, matchup,
+slate date and lineup status are used. Minutes and saved picks stay intact.
 
 ## Early injury alerts
 

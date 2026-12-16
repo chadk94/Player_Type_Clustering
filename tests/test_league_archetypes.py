@@ -22,7 +22,8 @@ class LeagueArchetypeTests(unittest.TestCase):
         missing = before.OffCluster.isna() | before.DefCluster.isna()
         self.assertEqual(set(before.loc[missing, 'PLAYER_ID']), set(review.PLAYER_ID))
         self.assertTrue(before.loc[missing, 'PROJECTED_MIN'].eq(0).all())
-        december = pd.read_csv(ROOT/'data/audit/roles_approved_2026-12-13.csv')
+        december = pd.concat([pd.read_csv(ROOT/'data/audit'/f'roles_approved_2026-12-{day}.csv')
+                              for day in (13, 16)])
         for kind in ['Off','Def']:
             self.assertTrue(after[kind+'Cluster'].isin(named_roles(load_rules(), kind.lower())).all())
             # Only the explicitly approved side may differ from an existing October assignment.

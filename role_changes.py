@@ -7,48 +7,17 @@ import math
 import pandas as pd
 
 from import_minutes import TEAM_IDS
-from sportsbook_injuries import compact, game_injuries, _approved_rotations
+from sportsbook_injuries import game_injuries, _approved_rotations
 
-ROLES = {2: 'Primary Ball Handler', 5: 'High Usage Wing', 6: 'Secondary Playmaker'}
+ROLES = {2: 'Primary Ball Handler', 5: 'High Usage Wing'}
 WINGS = (0, 2, 4, 5, 6)
 LINEUP = 'Matching lineups'
 ABSENCE = 'This absence'
 EAST = 'America/New_York'
 
-# A reviewed option, never a default. Store the full condition in the browser
-# so editing the proposal later cannot silently expand a previous approval.
-STARTERS = 'Starting group'
-FEARS_GROUP = dict(scope=STARTERS, team='NOP', day='2026-12-16', season='2026-27',
-                   pid=1642847, old=2, new=6, teammates=[1630224, 1629008, 1629627])
-
-
-def resolve_starters(rule, game, bundle, roster, report):
-    """Match a validated game rotation independently of injury-driven suggestions."""
-    if not game:
-        return {}, 'Waiting for an approved game'
-    day = game['GameTimeUTC'].tz_convert(EAST).date()
-    if day < date.fromisoformat(rule['day']) or day.year - (day.month < 7) != int(rule['season'][:4]):
-        return {}, 'Outside the approved dates'
-    team, pid = rule['team'], rule['pid']
-    rotation = _approved_rotations(game, bundle).get(team)
-    if not rotation:
-        return {}, 'Waiting for an approved rotation'
-    starters = {p['player_id']: p for p in rotation if p['starter'] and p['minutes'] > 0}
-    required = {pid, *rule['teammates']}
-    if len(starters) != 5 or not required.issubset(starters):
-        return {}, 'Paused · starters differ'
-    group = roster[roster.TEAM_ABBREVIATION.eq(team) & roster.PLAYER_ID.isin(required)]
-    if set(group.PLAYER_ID) != required or not group.PLAYER_ID.is_unique:
-        return {}, 'Paused · roster changed'
-    if not group.loc[group.PLAYER_ID.eq(pid), 'OffCluster'].eq(rule['old']).all():
-        return {}, 'Paused · usual role changed'
-    pair = f"{game['Away']}@{game['Home']}"
-    entry = report[2].get((day, pair, team), {}) if report else {}
-    absent = {compact(n) for n,s in entry.get('players', {}).items() if s in ('Out','Doubtful')}
-    if any(starters[p].get('injury_status') in ('Out','Doubtful') for p in required) or any(
-            compact(n) in absent for n in group.PLAYER_NAME):
-        return {}, 'Paused · starter unavailable'
-    return {pid:rule['new']}, 'Active'
+# Recognize the retired starter rule so unrelated browser approvals survive.
+LEGACY_FEARS = dict(scope='Starting group', team='NOP', day='2026-12-16', season='2026-27',
+                    pid=1642847, old=2, new=6, teammates=[1630224, 1629008, 1629627])
 
 
 def fixture(bundle, first, second, start):
@@ -220,13 +189,16 @@ def _review(team, day, rotation, info, base, roster, history, passing):
     return view
 
 
-def review_game(game, bundle, roster, base, history, passing, report, now):
+def review_game(game, bundle, roster, base, history, passing, report, now, *, starters=None):
     day = game['GameTimeUTC'].tz_convert(EAST).date()
     teams = (game['Away'],game['Home'])
     if not fresh(report, now) or game['GameTimeUTC'] <= now:
         reason = 'Game started.' if game['GameTimeUTC'] <= now else 'Waiting for a fresh NBA injury report.'
         return {t: Review(t,day,reason) for t in teams}
     rotations = _approved_rotations(game, bundle)
+    for team, (_, ids) in (starters or {}).items():
+        if team in rotations:
+            rotations[team] = [dict(p, starter=p['player_id'] in ids) for p in rotations[team]]
     injuries = game_injuries(game, report[2], roster, base.set_index('PLAYER_ID')['Projected minutes'].to_dict(), bundle)
     return {t:_review(t, day, rotations.get(t), injuries[t], base, roster, history.get(t), passing)
             for t in teams}
@@ -266,8 +238,7 @@ def decode_rules(raw, season):
             return []
         seen = set()
         for rule in rules:
-            if rule == FEARS_GROUP and season == FEARS_GROUP['season'] and (rule['team'], STARTERS) not in seen:
-                seen.add((rule['team'], STARTERS))
+            if rule == LEGACY_FEARS and season == rule['season']:
                 continue
             if set(rule) != {'team','star','scope','day','guards','changes'} or rule['team'] not in TEAM_IDS:
                 return []
@@ -283,7 +254,7 @@ def decode_rules(raw, season):
             for item in rule['changes']:
                 if set(item) != {'pid','old','new','starter'} or type(item['starter']) is not bool:
                     return []
-                if type(item['old']) is not int or item['old'] not in WINGS or type(item['new']) is not int or item['new'] not in (2,5):
+                if type(item['old']) is not int or item['old'] not in WINGS or type(item['new']) is not int or item['new'] not in ROLES:
                     return []
                 ids.append(item['pid'])
             if any(type(p) is not int or p<=0 for p in ids) or len({rule['star'],*[r['pid'] for r in rule['changes']]})!=1+len(rule['changes']):
@@ -291,32 +262,6 @@ def decode_rules(raw, season):
         return rules
     except (TypeError, KeyError, ValueError, AttributeError, OverflowError):
         return []
-
-
-def game_roles(rules, game, bundle, roster, report, review):
-    """Preserve injury approvals for other players when a starting group matches."""
-    active, starters = {}, {}
-    reviews = None
-    for rule in rules:
-        if rule['team'] not in (game['Away'], game['Home']):
-            continue
-        if rule['scope'] == STARTERS:
-            changes, _ = resolve_starters(rule, game, bundle, roster, report)
-            starters.update(changes)
-            continue
-        if reviews is None:
-            try:
-                reviews = review(game, report)
-            except (KeyError, TypeError, ValueError, IndexError):
-                reviews = {}
-        changes, _ = resolve(rule, reviews.get(rule['team']))
-        if changes:
-            active.setdefault(rule['team'], []).append(changes)
-    # Existing injury rules take precedence. Never stack conflicting injury rules.
-    for options in active.values():
-        if len(options) == 1:
-            starters.update(options[0])
-    return starters
 
 
 def apply_roles(frame, roster, changes):

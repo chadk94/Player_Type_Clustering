@@ -269,7 +269,7 @@ PLAYER_ID,Player,Team,In original 100,Previous offense,Offense,Previous defense,
 1629627,Zion Williamson,NOP,False,Traditional Center,Dominant Big,Big Wing Defender,Big Wing Defender,analyst_review,analyst_review
 1631097,Bennedict Mathurin,NOP,True,Spot-Up Role Player,High Usage Wing,Cluster 2 (unnamed),Non-POA Wing,analyst_review,analyst_review
 1642852,Derik Queen,NOP,False,Dominant Big,Dominant Big,High Stock + D,Turtles,analyst_review,analyst_review
-1642847,Jeremiah Fears,NOP,False,Primary Ball Handler,Primary Ball Handler,Long Wing/Secondary POA,POA Defender,analyst_review,analyst_review
+1642847,Jeremiah Fears,NOP,False,Primary Ball Handler,Secondary Playmaker,Long Wing/Secondary POA,POA Defender,manual_override,analyst_review
 1642358,AJ Johnson,NOP,False,,Spot-Up Role Player,,Non POA Guard,analyst_review,analyst_review
 1631121,Bryce McGowens,NOP,False,,Spot-Up Role Player,,Long Wing/Secondary POA,analyst_review,analyst_review
 1631132,Christian Koloko,NOP,False,,Athletic Roll Man,,Rim Protector,analyst_review,analyst_review

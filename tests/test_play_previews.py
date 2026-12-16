@@ -1,0 +1,73 @@
+from unittest import TestCase
+from unittest.mock import Mock, patch
+
+import pandas as pd
+
+from import_minutes import TEAM_IDS
+from play_previews import preview_game
+
+
+class PreviewTests(TestCase):
+    def setUp(self):
+        self.now = pd.Timestamp('2026-12-01T18:00Z')
+        self.tip = self.now + pd.Timedelta(hours=7)
+        self.query = dict(event='test-game', game='ATL @ CHI', day='2026-12-01', book='FanDuel')
+        self.event = dict(id='test-game', away_team='Atlanta Hawks', home_team='Chicago Bulls',
+                          commence_time=self.tip.isoformat())
+        self.schedule = pd.DataFrame([dict(TEAM_ID=TEAM_IDS['CHI'], Opponent='ATL', Venue='home',
+                                           GameTimeUTC=self.tip, GameStatus='Scheduled')])
+        self.frame = pd.DataFrame([dict(PLAYER_ID=12, Player='Example', Team='ATL', Opponent='CHI',
+                             PTS=16.114, REB=5.214, AST=4.115, FG3M=1.36, OREB=1.8, DREB=3.414,
+                             FG3A=3.73, STL=0., PF=1.74, PRA=25.443,
+                             **{'Offensive archetype':'Secondary Playmaker','Projected minutes':31.5})])
+        self.project = Mock(return_value=(None,self.frame))
+        self.adjust = Mock(return_value=self.frame.assign(**{'Game lines source':'Saved'}))
+
+    def result(self, **changes):
+        return preview_game(dict(self.query, **changes),'test',lambda day:self.schedule,
+                            self.project,self.adjust,now=self.now)
+
+    def test_older_pick_uses_exact_event_and_final_unrounded_stats(self):
+        with patch('play_previews.cached_feed',side_effect=[None,[self.event]]) as cache:
+            card=self.result()['12']
+        self.assertEqual(cache.call_count,2)
+        self.project.assert_called_once_with('ATL','CHI',self.tip)
+        self.assertEqual(self.adjust.call_args.args[2],'fanduel')
+        self.assertEqual(card['role'],'Secondary Playmaker')
+        stats={s['stat']:s['value'] for s in card['stats']+card['details']}
+        self.assertEqual(len(stats),19)
+        self.assertEqual((stats['P+R'],stats['R+A'],stats['PRA']),('21.33','9.33','25.44'))
+        self.assertEqual((stats['STL'],stats['BLK'],stats['3PA']),('0.00','—','3.73'))
+        self.assertEqual(card['basis'],'Current projection')
+
+    def test_other_event_day_and_post_tip_do_not_match(self):
+        with patch('play_previews.cached_feed',return_value=self.event):
+            for change in [dict(event='test-game-2'),dict(game='CHI @ ATL'),dict(day='2026-12-02')]:
+                self.assertEqual(self.result(**change),{})
+            self.now=self.tip
+            self.assertEqual(self.result(),{})
+        self.project.assert_not_called()
+
+    def test_without_cached_targets_show_matchup_only_and_leave_missing_sums_blank(self):
+        self.frame['AST']=float('nan')
+        with patch('play_previews.cached_feed',side_effect=[None,[],None,[self.event]]):
+            card=self.result()['12']
+        self.adjust.assert_not_called()
+        self.assertIn('Matchup only',card['basis'])
+        self.assertEqual([v['value'] for v in card['details'][:3]],['21.33','—','—'])
+
+    def test_conflicting_player_rows_do_not_generate_a_card(self):
+        self.project.return_value=(None,pd.concat([self.frame,self.frame]))
+        with patch('play_previews.cached_feed',side_effect=[None,[],None,[self.event]]):
+            self.assertEqual(self.result(),{})
+
+    def test_empty_prices_get_schedule_only_and_starter_source(self):
+        with patch('play_previews.cached_feed',return_value=None):
+            cards=preview_game(self.query,'test',lambda day:self.schedule,self.project,self.adjust,
+                now=self.now,starters=lambda game:{'ATL':('TabsNBA projected',{12})})
+            self.assertEqual(cards['12']['lineup'],'Starter · TabsNBA projected')
+            self.assertIn('Matchup only',cards['12']['basis'])
+            self.adjust.assert_not_called()
+            self.assertEqual(self.result(game='CHI @ ATL'),{})
+            self.schedule=pd.concat([self.schedule,self.schedule])
+            self.assertEqual(self.result(),{})

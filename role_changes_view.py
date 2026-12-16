@@ -8,8 +8,7 @@ from uuid import uuid4
 import pandas as pd
 import streamlit as st
 
-from role_changes import (ABSENCE, LINEUP, ROLES, STARTERS, FEARS_GROUP, decode_rules,
-                          resolve, resolve_starters, fresh)
+from role_changes import ABSENCE, LEGACY_FEARS, LINEUP, ROLES, decode_rules, resolve, fresh
 
 STATE = 'role_change_storage'
 
@@ -43,7 +42,7 @@ def accept(state, reply):
     rules = decode_rules(raw, state['season'])
     if raw not in (None,'[]') and not rules:
         state['error'] = True
-    state['rules'] = rules
+    state['rules'] = [rule for rule in rules if rule != LEGACY_FEARS]
 
 
 def saved_rules(season):
@@ -52,6 +51,9 @@ def saved_rules(season):
         command(state, 'restore')
         st.session_state[STATE] = state
     state = st.session_state[STATE]
+    # A hot reload can retain the already-decoded approval from the old page.
+    if LEGACY_FEARS in state['rules']:
+        state['rules'] = [r for r in state['rules'] if r != LEGACY_FEARS]
     data = dict(request=state['request'], action=state['action'], pending=state['pending'],
                 storage_key=f'nba-props.roles.v1.{season}', bundle=json.dumps(state['rules']))
     reply = _storage(st.runtime.get_instance())(data=data, key='role_storage_bridge',
@@ -124,34 +126,15 @@ def _review_controls(ui, state, view, game, preview, report, existing):
         save_rules(state, [r for r in state['rules'] if r != existing] + [rule])
 
 
-def _starter_control(ui, state, roster, games, bundle, report):
-    rule = FEARS_GROUP
-    if state.get('season') != rule['season']:
-        return
-    saved = rule in state['rules']
-    game = next((g for g in games if rule['team'] in (g['Home'], g['Away'])), None)
-    with ui.container(border=True):
-        ui.markdown('**NOP · Jeremiah Fears → Secondary Playmaker**')
-        ui.caption('Only when Fears, Jalen Green, Michael Porter Jr. and Zion Williamson '
-                   'start together in your approved rotation. Otherwise Fears keeps his usual role.')
-        if saved:
-            _, status = resolve_starters(rule, game, bundle, roster, report)
-            ui.caption(f"Approved · {rule['season']} · {status}")
-        label = 'Remove Fears approval' if saved else 'Approve Fears for these starters'
-        if ui.button(label, key='starting_group_'+_id(rule)+str(saved),
-                     disabled=state['pending'] or state['error']):
-            remaining = [r for r in state['rules'] if r != rule]
-            save_rules(state, remaining if saved else [*remaining, rule])
-
-
-def render_roles(ui, state, roster, games, review, preview, report, refresh, *, bundle=None):
+def render_roles(ui, state, roster, games, review, preview, report, refresh, *, lineup_summary=None):
     ui.subheader('Role Changes')
     ui.caption('Suggestions change offensive matchups only after approval. Your season archetypes and minutes stay intact.')
+    if lineup_summary:
+        lineup_summary()
     if state['pending']:
         ui.caption('Checking saved approvals…')
     if state['error']:
         ui.warning('Browser storage is unavailable or invalid. Check your approvals before continuing. New changes may last only for this session.')
-    _starter_control(ui, state, roster, games, bundle, report)
     ui.button('Refresh injury report', key='role_report_retry', on_click=refresh)
     now = pd.Timestamp.now(tz='UTC')
     ready = fresh(report, now)
@@ -159,7 +142,7 @@ def render_roles(ui, state, roster, games, review, preview, report, refresh, *, 
         stamp = pd.Timestamp(report[0]).tz_convert('America/Denver')
         ui.caption(f'NBA injury report · {stamp:%b %d at %I:%M %p %Z}')
     elif games:
-        ui.info('Waiting for an NBA report from the last 30 minutes. Injury-based changes are paused.')
+        ui.info('Waiting for an NBA report from the last 30 minutes. Role changes are paused.')
     views = {}
     for game in games:
         if game['GameTimeUTC'] <= now:
@@ -170,11 +153,10 @@ def render_roles(ui, state, roster, games, review, preview, report, refresh, *, 
         except (ValueError, KeyError, TypeError, IndexError):
             ui.caption(f"{game['Away']} @ {game['Home']} · Waiting for verified data.")
     rules = state['rules']
-    injury_rules = [rule for rule in rules if rule['scope'] != STARTERS]
-    if injury_rules:
+    if rules:
         ui.markdown('**Your approvals**')
         names = roster.set_index('PLAYER_ID').PLAYER_NAME.to_dict()
-        for rule in injury_rules:
+        for rule in rules:
             team = rule['team']
             view = views.get(team,(None,None))[0]
             _, status = resolve(rule, view)
@@ -191,7 +173,7 @@ def render_roles(ui, state, roster, games, review, preview, report, refresh, *, 
         if choices:
             team = ui.selectbox('Team to review', sorted(choices), key='role_review_team')
             view, game = choices[team]
-            existing = next((r for r in injury_rules if r['team']==team and r['star']==view.star), None)
+            existing = next((r for r in rules if r['team']==team and r['star']==view.star), None)
             with ui.container(border=True):
                 ui.caption(f"{game['Away']} @ {game['Home']} · {view.day:%b %d}")
                 _review_controls(ui, state, view, game, preview, report, existing)
@@ -201,11 +183,9 @@ def render_roles(ui, state, roster, games, review, preview, report, refresh, *, 
             for team,(view,_) in sorted(views.items()):
                 ui.caption(f"{team} · {view.reason or 'Ready to review'}")
     with ui.expander('How approvals work'):
-        ui.write('An injury suggestion requires a confirmed Out with zero minutes in your approved lineup, at least 25% usage, '
+        ui.write('A suggestion requires a confirmed Out with zero minutes in your approved lineup, at least 25% usage, '
                  'six team appearances, four in the last ten team games and 26 minutes per game over up to ten appearances.')
         ui.write('Guards and wings need 24+ projected minutes and 60+ earlier minutes in completed team games the absent player missed since his team debut. '
                  'The leading creator and shot taker are evaluated using their current rates. Each new opponent gets a fresh matchup calculation.')
-        ui.write('Injury approvals default to matching starter or bench assignments and other key absences. '
-                 'Unverified reports, lineup conflicts or changes to key playmakers pause injury approvals.')
-        ui.write('Starting groups use your approved rotation. The named players must all start, and an Out or Doubtful '
-                 'designation for any of them pauses the change. Approvals are saved privately in this browser for this season.')
+        ui.write('The default matches the selected players’ starter or bench assignments and other key absences. '
+                 'Unverified reports, lineup conflicts or changes to key playmakers pause the rule. Approvals are saved privately in this browser for this season.')

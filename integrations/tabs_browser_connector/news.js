@@ -28,6 +28,34 @@ function newsStatus(text,player) {
     if (value==='will play') return 'Available';
     return value[0].toUpperCase()+value.slice(1);
 }
+// The Lineups view and The Feed share one TabsNBA document. Read the actual
+// five names on each lineup card even before the stats page publishes a slate.
+function lineupCards(doc, now) {
+    const day=easternDate.format(now);
+    const heading=doc.querySelector('#ldate')?.textContent?.trim().toUpperCase()||'';
+    const short=new Intl.DateTimeFormat('en-US',{timeZone:'America/New_York',
+        weekday:'short',month:'short',day:'numeric'}).format(now).toUpperCase();
+    if (heading.split('·')[0].trim()!==short ||
+        !/\bLIVE\b/i.test(doc.querySelector('#lineups-live')?.textContent||'')) return [];
+    const lineups=[];
+    for (const game of doc.querySelectorAll('article.lineup-game')) {
+        const title=game.querySelector('.lineup-game-title h2')?.textContent||'';
+        const match=/^([A-Z]{2,3})\s+(?:@|VS\.?)\s+([A-Z]{2,3})$/.exec(title.trim().toUpperCase());
+        if (!match || match[1]===match[2]) continue;
+        for (const side of game.querySelectorAll('.lineup-team')) {
+            const team=/^lt-([A-Z]{2,3})$/.exec(side.id)?.[1];
+            if (team!==match[1] && team!==match[2]) continue;
+            const status=side.querySelector('.lineup-team-heading strong')?.textContent?.trim().toLowerCase();
+            if (status!=='projected' && status!=='confirmed') continue;
+            const names=Array.from(side.querySelectorAll('.lineup-starters .lineup-starter > b'),
+                node=>node.textContent.trim());
+            if (names.length!==5 || names.some(n=>!n||n.length>80) || new Set(names).size!==5) continue;
+            lineups.push({day,team,opponent:team===match[1]?match[2]:match[1],status,names});
+        }
+    }
+    return lineups.length<=30?lineups:[];
+}
+
 function newsSnapshot(doc,now=new Date()) {
     const feed=doc.querySelector('#afeed');
     const live=doc.querySelector('#v-alerts .alerts-live')?.innerText;
@@ -61,7 +89,12 @@ function newsSnapshot(doc,now=new Date()) {
     }
     // The Feed has multiple columns. Do not rely on DOM order.
     events.sort((a,b)=>b.at.localeCompare(a.at) || a.player.localeCompare(b.player));
-    return {ok:true,events:events.slice(0,60)};
+    const result={ok:true,events:events.slice(0,60)};
+    try {
+        const lineups=lineupCards(doc,now);
+        if (lineups.length) result.lineups=lineups;
+    } catch { /* Lineup layout changes must never interrupt alerts. */ }
+    return result;
 }
 
 if (typeof chrome!=='undefined' && chrome.runtime && location.pathname==='/') {

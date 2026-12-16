@@ -213,25 +213,55 @@ export function projectionName(p) {
     const part=(tag,text,where=tip)=>{
         const el=document.createElement(tag);el.textContent=text;where.append(el);return el;
     };
-    const card=p.projectionCard;
     const timestamp=p.savedAt?new Date(p.savedAt).toLocaleTimeString('en-US',{hour:'numeric',minute:'2-digit',timeZone:'America/Denver'})+' MT':'';
-    part('small',['Saved projection',timestamp].filter(Boolean).join(' · '));
-    part('strong',p.player+' · '+Number(p.projected).toFixed(2)+' '+p.stat);
-    part('small',p.game+(card?.minutes?' · '+card.minutes+' min':''));
-    if(card?.stats?.length) {
-        const grid=part('div','');
-        for(const item of card.stats) {
-            const cell=part('span',item.stat,grid);
-            part('b',item.value,cell);
+    const saved=Number(p.projected).toFixed(2);
+    function paint(current,loading=false) {
+        const card=current || p.projectionCard;
+        tip.replaceChildren();
+        const items=[...(card?.stats || []),...(card?.details || [])];
+        const values=new Map(items.map(x=>[x.stat,x.value]));
+        const value=current?values.get(p.stat) ?? '—':saved;
+        part('small',current?card.basis:['Saved projection',timestamp].filter(Boolean).join(' · '));
+        part('strong',p.player+' · '+value+' '+p.stat);
+        part('small',[p.game,card?.minutes && card.minutes+' min',card?.role].filter(Boolean).join(' · '));
+        if(card?.lineup)part('small',card.lineup);
+        if(items.length) {
+            const grid=part('div','');
+            for(const stat of ['PTS','REB','AST','3PM','P+R','P+A','R+A','PRA','STL','BLK','TOV','PF',
+                              'OREB','DREB','3PA','MIN','FGM','FGA','FTM','FTA']) {
+                if(stat!=='MIN' && !values.has(stat))continue;
+                const cell=part('span',stat,grid);
+                if(stat===p.stat)cell.className='chosen-stat';
+                part('b',stat==='MIN'?card.minutes:values.get(stat),cell);
+            }
         }
+        if(current && saved!==value)part('small','At selection'+(timestamp?' · '+timestamp:'')+' · '+saved+' '+p.stat);
+        if(!items.length)part('small',loading?'Loading full projection…':'Full projection unavailable for this game.');
     }
-    const close=()=>{if(tip.matches(':popover-open'))tip.hidePopover();};
-    const open=()=>{
-        if(!tip.showPopover) return;
-        if(!tip.matches(':popover-open')) tip.showPopover();
+    paint();
+    function position() {
         const r=name.getBoundingClientRect();
         tip.style.left=Math.max(6,Math.min(r.left,innerWidth-tip.offsetWidth-8))+'px';
         tip.style.top=Math.max(6,r.bottom+tip.offsetHeight+10<innerHeight?r.bottom+6:r.top-tip.offsetHeight-6)+'px';
+    }
+    let timer;
+    const close=()=>{clearTimeout(timer);if(tip.showPopover && tip.matches(':popover-open'))tip.hidePopover();};
+    const open=()=>{
+        if(!tip.showPopover || tip.matches(':popover-open')) return;
+        tip.showPopover();
+        position();
+        if(!p.event || !p.player_id)return;
+        // Only request the matchup and book. The selected prop and watch stay private.
+        const show=cards=>{
+            clearTimeout(timer);
+            if(!tip.isConnected || !tip.matches(':popover-open'))return;
+            paint(cards?.[String(p.player_id)]);
+            position();
+        };
+        paint(null,true);
+        timer=setTimeout(()=>show(null),8500);
+        const {event,day,game,book}=p;
+        window.dispatchEvent(new CustomEvent('nba-props:preview-game',{detail:{event,day,game,book,show}}));
     };
     if(!tip.showPopover) {name.title=tip.innerText || tip.textContent;tip.hidden=true;}
     name.onpointerenter=e=>{if(e.pointerType!=='touch') open();};

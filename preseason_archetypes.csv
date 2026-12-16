@@ -330,7 +330,7 @@ PLAYER_ID,PLAYER_NAME,WorkbookPlayerName,TEAM_ABBREVIATION,TEAM_ID,SEASON_ID,PRO
 1629627,Zion Williamson,Zion Williamson,NOP,1610612740,22026,28.0,22025.0,True,True,preseason_historical_prior,7.0,Dominant Big,analyst_review,5.0,Big Wing Defender,analyst_review
 1631097,Bennedict Mathurin,Bennedict Mathurin,NOP,1610612740,22026,24.0,22025.0,True,True,preseason_historical_prior,5.0,High Usage Wing,analyst_review,12.0,Non-POA Wing,analyst_review
 1642852,Derik Queen,Derik Queen,NOP,1610612740,22026,22.0,22025.0,True,True,preseason_historical_prior,7.0,Dominant Big,analyst_review,7.0,Turtles,analyst_review
-1642847,Jeremiah Fears,Jeremiah Fears,NOP,1610612740,22026,22.0,22025.0,True,True,preseason_historical_prior,2.0,Primary Ball Handler,analyst_review,11.0,POA Defender,analyst_review
+1642847,Jeremiah Fears,Jeremiah Fears,NOP,1610612740,22026,22.0,22025.0,True,True,preseason_historical_prior,6.0,Secondary Playmaker,manual_override,11.0,POA Defender,analyst_review
 1630180,Saddiq Bey,Saddiq Bey,NOP,1610612740,22026,22.0,22025.0,True,True,preseason_historical_prior,9.0,Stretch Big,historical_named_role,5.0,Big Wing Defender,manual_override
 1642274,Yves Missi,Yves Missi,NOP,1610612740,22026,20.0,22025.0,True,True,preseason_historical_prior,8.0,Traditional Center,historical_named_role,1.0,Rim Protector,historical_named_role
 1629673,Jordan Poole,Jordan Poole,NOP,1610612740,22026,12.0,22025.0,True,True,preseason_historical_prior,6.0,Secondary Playmaker,historical_named_role,4.0,Pesky Guard,historical_named_role

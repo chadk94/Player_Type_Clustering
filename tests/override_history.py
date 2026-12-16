@@ -15,6 +15,7 @@ def remove_approvals(rules, filename):
 
 def november_rules():
     rules = load_rules()
+    remove_approvals(rules, 'roles_approved_2026-12-16.csv')
     remove_approvals(rules, 'roles_approved_2026-12-13.csv')
     return rules
 

@@ -50,12 +50,14 @@ from edge_review import assess_edges, filter_review, unavailable_review, REVIEW_
 from opponent_history import history_index, add_opponent_history
 from edge_review_sources import MinutesReferenceFeed, parse_minutes, review_passing
 from tabs_minutes import render_tabs_comparison, export_day
+from tabs_lineups import browser_lineups, match_lineups, starting_fives, show_starters
 from tabs_news import render_tabs_news, recent_news, reconcile_news
 from tabs_minutes_status import render_tabs_minutes_status
 from tabs_projection_review import add_tabs_projection_review, tabs_projection_coverage
 from minutes_blend import minutes_plan
 from todays_plays import render_shortlist
 from news_watch import monitor_watches, render_watch_ledger
+from play_previews import preview_game, render_previews
 from projection_tabs import render_projection_pages
 from opinions import render_opinions
 import role_changes as roles
@@ -1122,6 +1124,9 @@ def render_live_dashboard(ui, roster):
             pass
         st.session_state['tabs_minutes_reference'] = render_tabs_comparison(
             ui, roster_for_approved_games(source_roster, SEASON, tabs_day, approved_bundle), tabs_games)
+        lineup_day = pd.Timestamp.now(tz=roles.EAST).date()
+        lineup_matches = match_lineups(browser_lineups(), approved_bundle,
+            roster_for_approved_games(source_roster, SEASON, lineup_day, approved_bundle), lineup_day.isoformat())
         ui.caption('Hourly sportsbook updates run while the app is open. Use Refresh sportsbook lines for an early update on one game. Refresh live data updates stats, injuries and the schedule.')
         if ui.button('Refresh live data'):
             public_team_cache.clear()
@@ -1279,9 +1284,10 @@ def render_live_dashboard(ui, roster):
             away, home, start = game['Away'], game['Home'], game['GameTimeUTC']
             day = start.tz_convert(roles.EAST).date()
             frame = project_for_game(home, away, start)
-            return review_memo.get((game, frame, report, roles.fresh(report, now), start > now), now,
+            starters = starting_fives(game, approved_bundle, lineup_matches)
+            return review_memo.get((game, frame, report, roles.fresh(report, now), start > now, starters), now,
                 lambda: roles.review_game(game, approved_bundle, game_roster_on(day), frame,
-                                          role_history(day), assist_samples, report, now))
+                                          role_history(day), assist_samples, report, now, starters=starters))
 
         def approved_roles(away, home, start):
             applicable = [r for r in role_state['rules'] if r['team'] in (away, home)]
@@ -1290,9 +1296,17 @@ def render_live_dashboard(ui, roster):
             game = roles.fixture(approved_bundle, away, home, start)
             if not game:
                 return {}
-            day = game['GameTimeUTC'].tz_convert(roles.EAST).date()
-            return roles.game_roles(applicable, game, approved_bundle, game_roster_on(day),
-                                    edge_injury_report(), role_reviews)
+            try:
+                reviews = role_reviews(game, edge_injury_report())
+            except (KeyError, TypeError, ValueError, IndexError):
+                return {}
+            active = {}
+            for rule in applicable:
+                changes, _ = roles.resolve(rule, reviews[rule['team']])
+                if changes:
+                    active.setdefault(rule['team'], []).append(changes)
+            # Multiple simultaneous approvals can conflict. Do not stack them.
+            return {p:r for options in active.values() if len(options)==1 for p,r in options[0].items()}
 
         matchup_frame_cache = {}
         def game_frames(away, home, start, mode='blended', *, preview=None):
@@ -2083,9 +2097,6 @@ def render_live_dashboard(ui, roster):
             current = game_roster_on(day)
             same_team = set(current.loc[current.TEAM_ABBREVIATION.eq(team),'PLAYER_ID'])
             other = {p:r for p,r in approved_roles(a,h,start).items() if p not in same_team}
-            for rule in role_state['rules']:
-                if rule['scope'] == roles.STARTERS and rule['team'] == team:
-                    other.update(roles.resolve_starters(rule, game, approved_bundle, current, report)[0])
             pair = [game_frames(a,h,start,preview=changes)[1] for changes in (other,{**other,**selection})]
             basis = 'Matchup projections before team targets'
             api_key = get_odds_api_key()
@@ -2107,9 +2118,17 @@ def render_live_dashboard(ui, roster):
                     pass
             return pair[0].set_index('PLAYER_ID'), pair[1].set_index('PLAYER_ID'), basis
         render_roles(ui, role_state, game_roster_on(day), games, role_reviews, preview,
-                     report, injury_report_feed().invalidate, bundle=approved_bundle)
+                     report, injury_report_feed().invalidate,
+                     lineup_summary=lambda: show_starters(ui, games, approved_bundle, lineup_matches,
+                                                          pd.Timestamp.now(tz='UTC')))
 
     with pages_panel:
+        def load_play_preview(query, now):
+            return preview_game(query, get_odds_api_key(), lambda day: today_schedule(SEASON,day),
+                game_frames, lambda before,event,book,lines: team_projection_from_lines(
+                    ProjectionNotes(),before,event,book,team_rates,lines), now=now,
+                starters=lambda game: starting_fives(game, approved_bundle, lineup_matches))
+        render_previews(load_play_preview, pd.Timestamp.now(tz='UTC').isoformat())
         monitor_watches(tabs_games, game_roster_on, edge_injury_report)
         render_projection_pages(ui, roster, [
             render_player_page, render_best_matchups_page, render_edges_page,
