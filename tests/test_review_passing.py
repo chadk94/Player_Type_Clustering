@@ -15,6 +15,25 @@ from test_edge_review import NOW, GAME, logs, raw_team, finalized, edge, referen
 
 
 class ReviewPassingTests(TestCase):
+    def test_dybantsa_recent_games_clear_without_live_passing(self):
+        archive = archived_review_passing('2026-27')
+        games = archive[archive.PLAYER_ID.eq(1643407) & archive.GAME_DATE.le('2026-12-15')].copy()
+        self.assertEqual(len(games), 22)
+        self.assertEqual(games.tail(4).GAME_ID.tolist(), ['401937099','401937109','401910091','401910107'])
+        self.assertEqual(games.tail(4).POTENTIAL_AST.tolist(), [5,11,3,7])
+        self.assertEqual(games.tail(4).PASSES_MADE.tolist(), [33,40,43,35])
+        boxes = games[['GAME_ID','GAME_DATE','MIN','AST']].assign(
+            ESPN_PLAYER_ID='5142718', GAME_DATE=games.GAME_DATE+'T18:00Z')
+        # The last game tipped off on the following UTC day.
+        boxes.loc[boxes.GAME_ID.eq('401910107'), 'GAME_DATE'] = '2026-12-15T00:30Z'
+        read = Mock(return_value={})
+        result = review_passing('2026-27',boxes,{1643407:pd.Series(dict(ESPN_PLAYER_ID='5142718'))},read)
+        read.assert_not_called()
+        evidence = passing_role_evidence(boxes,1643407,5,result)
+        self.assertIn('5 of 5 recent games',evidence['passing_detail'])
+        self.assertIn('22 of 22 season games',evidence['passing_detail'])
+        self.assertIn('AST',evidence['ratios'])
+
     def test_updated_checkpoint_replaces_a_warm_cached_copy(self):
         with TemporaryDirectory() as folder:
             root=Path(folder);(root/'data').mkdir()
