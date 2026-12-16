@@ -20,7 +20,8 @@ export default function({data,parentElement,setStateValue}) {
     const announce=r=>{
         const subject=r.pick.player+' '+r.pick.side+' '+r.pick.line+' '+r.pick.stat;
         const reason=r.state==='Expired'?'No decision by tipoff.':r.condition.name+' is '+r.latest.status+'.';
-        window.nbaInjuryVoiceV2?.watchAlert?.(subject+'. '+r.state+'. '+reason);
+        window.nbaInjuryVoiceV2?.watchAlert?.(subject+'. '+r.state+'. '+reason,
+            {key:'watch:'+r.pick.id+':'+r.created,status:r.state,at:r.alert});
     };
     function finish(r,action) {
         try {

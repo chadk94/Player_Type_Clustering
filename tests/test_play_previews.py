@@ -71,3 +71,11 @@ class PreviewTests(TestCase):
             self.assertEqual(self.result(game='CHI @ ATL'),{})
             self.schedule=pd.concat([self.schedule,self.schedule])
             self.assertEqual(self.result(),{})
+
+    def test_stale_event_list_from_another_slate_does_not_hide_current_stats(self):
+        stale=dict(self.event, id='old', commence_time='2026-11-30T01:00Z')
+        with patch('play_previews.cached_feed',side_effect=[None,[],None,[stale]]):
+            self.assertIn('Matchup only',self.result()['12']['basis'])
+        self.adjust.side_effect=ValueError('Incomplete totals')
+        with patch('play_previews.cached_feed',side_effect=[self.event]):
+            self.assertIn('Matchup only',self.result()['12']['basis'])

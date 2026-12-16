@@ -215,7 +215,7 @@ export function projectionName(p) {
     };
     const timestamp=p.savedAt?new Date(p.savedAt).toLocaleTimeString('en-US',{hour:'numeric',minute:'2-digit',timeZone:'America/Denver'})+' MT':'';
     const saved=Number(p.projected).toFixed(2);
-    function paint(current,loading=false) {
+    function paint(current,loading=false,issue) {
         const card=current || p.projectionCard;
         tip.replaceChildren();
         const items=[...(card?.stats || []),...(card?.details || [])];
@@ -236,7 +236,7 @@ export function projectionName(p) {
             }
         }
         if(current && saved!==value)part('small','At selection'+(timestamp?' · '+timestamp:'')+' · '+saved+' '+p.stat);
-        if(!items.length)part('small',loading?'Loading full projection…':'Full projection unavailable for this game.');
+        if(!items.length)part('small',loading?'Loading full projection…':issue || 'Full projection unavailable for this game.');
     }
     paint();
     function position() {
@@ -252,14 +252,14 @@ export function projectionName(p) {
         position();
         if(!p.event || !p.player_id)return;
         // Only request the matchup and book. The selected prop and watch stay private.
-        const show=cards=>{
+        const show=(cards,issue)=>{
             clearTimeout(timer);
             if(!tip.isConnected || !tip.matches(':popover-open'))return;
-            paint(cards?.[String(p.player_id)]);
+            paint(cards?.[String(p.player_id)],false,issue || 'No matching player in this game.');
             position();
         };
         paint(null,true);
-        timer=setTimeout(()=>show(null),8500);
+        timer=setTimeout(()=>show(null,'Projection still loading. Hover again to retry.'),12000);
         const {event,day,game,book}=p;
         window.dispatchEvent(new CustomEvent('nba-props:preview-game',{detail:{event,day,game,book,show}}));
     };

@@ -4,8 +4,10 @@ export default function render({data, parentElement}) {
     // The server sends changes, not every player in the initial report.
     // Keep playback and pending retries alive across fragment and tab remounts.
     const voice = window.nbaInjuryVoiceV2 ??= {
-        enabled: true, queue: [], current: null, seen: new Set(), message: '',
+        enabled: true, queue: [], current: null, message: '',
     };
+    voice.last ??= new Map();
+    voice.generation ??= 0;
     const synth = window.speechSynthesis;
     const Utterance = window.SpeechSynthesisUtterance;
     const native = !!(synth && Utterance);
@@ -24,6 +26,7 @@ export default function render({data, parentElement}) {
     voice.refresh = refresh;
 
     function stop() {
+        voice.generation++;
         clearTimeout(voice.timer);
         voice.clearRetry?.();
         voice.queue.length = 0;
@@ -71,7 +74,7 @@ export default function render({data, parentElement}) {
             voice.current = null;
             // Some Chrome voices emit only "end", within milliseconds, with
             // no sound. All announcements are several words long.
-            const silent = Date.now() - requested < 200 || (failed && !started);
+            const silent = blocked || (!started && (failed || Date.now() - requested < 200));
             if (failed) attempt.cancel();
             if (silent && !useClip && item.clip && window.Audio) {
                 voice.preferClip = !blocked;
@@ -110,10 +113,46 @@ export default function render({data, parentElement}) {
             }
         } catch { finish(true); }
     }
-    voice.watchAlert = text => {
+    // The same update can reach different tabs, books, or feeds. Claim it once
+    // per player and fixture, independent of the report or the spoken wording.
+    function enqueue(text, clip, event) {
+        const key = event?.key || text.replace(/^Tabs early alert\. /i,'').toLowerCase();
+        const status = event?.status || key;
+        const at = Number.isFinite(event?.at) ? event.at : Date.now();
+        const generation = voice.generation;
+        const storageKey = 'nba-props.voice.states.v1';
+        function claim() {
+            if (generation !== voice.generation) return;
+            const now = Date.now(), cutoff = now - 86400000;
+            let ledger = {};
+            try {
+                const raw = JSON.parse(window.localStorage?.getItem(storageKey) || '{}');
+                ledger = Object.fromEntries(Object.entries(raw).filter(([,v])=>v?.time >= cutoff));
+            } catch { /* Private browsing may allow only this window's history. */ }
+            const old = ledger[key] || voice.last.get(key);
+            if (old?.time >= cutoff && (old.at > at || (old.status === status &&
+                (event?.key || now - old.time < 60000)))) return;
+            const record = {status, at, time:now};
+            voice.last.set(key,record);
+            if (!voice.enabled || !(native || (window.Audio && clip))) return;
+            ledger[key] = record;
+            try { window.localStorage?.setItem(storageKey,JSON.stringify(ledger)); } catch {}
+            voice.queue.push({text,clip});
+            speakNext();
+        }
+        // Serialize the read and write across Chrome tabs. Hold no lock during playback.
+        function reserve() {
+            const locks = window.navigator?.locks;
+            if (locks?.request) locks.request(storageKey,claim).catch(claim);
+            else claim();
+        }
+        // Prefer the active tab, which is more likely to have audio permission.
+        if (window.document?.visibilityState === 'hidden') setTimeout(reserve,300);
+        else reserve();
+    }
+    voice.watchAlert = (text,event) => {
         if(!voice.enabled || !native || typeof text!=='string') return;
-        voice.queue.push({text});
-        speakNext();
+        enqueue(text,null,event);
     };
     const scope = JSON.stringify(data.games);
     if (scope !== voice.scope) {
@@ -132,17 +171,9 @@ export default function render({data, parentElement}) {
         refresh();
     };
     if (data.games.length && data.messages.length) {
-        if (data.report !== voice.report) {
-            voice.report = data.report;
-            voice.seen.clear();
-        }
         data.messages.forEach((text, index) => {
-            if (voice.seen.has(text)) return;
-            voice.seen.add(text);
-            const clip = data.clips?.[index];
-            if (voice.enabled && (native || (window.Audio && clip))) voice.queue.push({text, clip});
+            enqueue(text,data.clips?.[index],data.events?.[index]);
         });
-        speakNext();
     }
     refresh();
     return () => {

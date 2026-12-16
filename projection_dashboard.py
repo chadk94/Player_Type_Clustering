@@ -147,7 +147,7 @@ def edge_injury_report():
 def injury_voice_component(runtime):
     # Register the generic test clip once. Quiet polls carry no audio.
     preview = voice_clip('Voice test. Spoken alerts are on.')
-    return st.components.v2.component('injury_alert_voice',
+    return st.components.v2.component('injury_alert_voice_v3',
         html=f'<div><button type="button" class="preview" data-clip="{preview}">Test voice</button> '
              '<button type="button" class="mute">Mute voice</button> '
              '<span role="status"></span></div>',
@@ -157,9 +157,9 @@ def injury_voice_component(runtime):
         js=Path(__file__).with_name('injury_alert_voice.mjs').read_text())
 
 
-def render_injury_voice(game_ids, report=None, messages=()):
+def render_injury_voice(game_ids, report=None, messages=(), *, events=()):
     injury_voice_component(st.runtime.get_instance())(key='injury_voice_control',
-        data={'games': sorted(game_ids), 'report': report, 'messages': list(messages),
+        data={'games': sorted(game_ids), 'report': report, 'messages': list(messages), 'events': list(events),
               'clips': [voice_clip(message) for message in messages]},
         height='content' if game_ids else 0)
 
@@ -214,7 +214,12 @@ def render_edge_injuries(ui, game, games, roster, projections, bundle):
     stamp, url, teams_reported = report or (None, None, {})
     automatic = projections.set_index('PLAYER_ID')['Projected minutes'].to_dict()
     selected_teams = {}
-    spoken = []
+    spoken, voice_events = [], []
+    def announce(text, game_key, team, player, status, when):
+        day, away, home = game_key
+        spoken.append(text)
+        voice_events.append(dict(key=f'{day}:{away}@{home}:{team}:{player}',
+                                 status=status, at=int(when.timestamp()*1000)))
     team_names = {code: name for name, code in TEAM_NAMES.items()}
     for fixture in upcoming:
         game_id = fixture['id']
@@ -244,7 +249,8 @@ def render_edge_injuries(ui, game, games, roster, projections, bundle):
                 pending_news.append((at, line))
                 if (team, name, at, status, minutes) in fresh:
                     ui.toast('TabsNBA · Early alert — ' + line, icon='🔔', duration='long')
-                    spoken.append(f"Tabs early alert. {team_names.get(team, team)}. {name} is now {status.lower()}.")
+                    announce(f"Tabs early alert. {team_names.get(team, team)}. {name} is now {status.lower()}.",
+                             key, team, name, status, at)
         if changes:
             updates = [f"{name} ({team}) · {before + ' → ' if before else 'Reported '}{after}"
                      for team, name, before, after in changes]
@@ -253,7 +259,8 @@ def render_edge_injuries(ui, game, games, roster, projections, bundle):
             ui.toast(title + ' — ' + ' / '.join(updates), icon='🏀', duration='long')
             for team, name, _, after in changes:
                 status = 'off the injury report' if after == 'Off report' else after.lower()
-                spoken.append(f"{team_names.get(team, team)}. {name} is now {status}.")
+                announce(f"{team_names.get(team, team)}. {name} is now {status}.",
+                         key, team, name, after, stamp)
     if pending_news:
         with summary_panel:
             ui.warning('**TabsNBA · Awaiting NBA confirmation**\n\n' +
@@ -262,7 +269,7 @@ def render_edge_injuries(ui, game, games, roster, projections, bundle):
     with controls:
         # Switching books or tabs should not cancel a queued announcement.
         voice_games = [f'{day}:{away}@{home}' for day, away, home in active_keys]
-        render_injury_voice(voice_games, voice_stamp.isoformat() if voice_stamp else None, spoken)
+        render_injury_voice(voice_games, voice_stamp.isoformat() if voice_stamp else None, spoken, events=voice_events)
     if report is None:
         with summary_panel:
             ui.warning(f'Current NBA injury status unavailable. [NBA injury reports](https://official.nba.com/nba-injury-report-{SEASON}-season/)')

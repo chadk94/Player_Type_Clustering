@@ -10,14 +10,14 @@ export default function({data,parentElement,setStateValue}) {
     if(ui.waiting && reply?.nonce===ui.waiting.nonce) {
         const pending=ui.waiting;
         ui.waiting=null;
-        ui.cache.set(pending.key,{at:Date.now(),cards:reply.cards});
-        pending.show(reply.cards);
+        ui.cache.set(pending.key,{at:Date.now(),cards:reply.cards,issue:reply.issue});
+        pending.show(reply.cards,reply.issue);
     }
     function request({detail:{event,game,day,book,show}}) {
         const key=JSON.stringify([event,game,day,book]);
         const cached=ui.cache.get(key);
         if(cached && Date.now()-cached.at<(Object.keys(cached.cards).length?60000:5000)) {
-            show(cached.cards);
+            show(cached.cards,cached.issue);
             return;
         }
         if(ui.waiting?.key===key && Date.now()-ui.waiting.at<8000) {

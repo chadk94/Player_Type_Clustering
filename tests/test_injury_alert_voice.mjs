@@ -22,8 +22,8 @@ function fixture(t) {
     });
     const preview = {parentElement: {}, dataset: {clip: 'test clip'}}, mute = {}, status = {};
     const elements = {'.preview': preview, '.mute': mute, '[role=status]': status};
-    const update = (report = null, messages = [], games = ['a', 'b'], clips = []) =>
-        render({parentElement: {querySelector: key => elements[key]}, data: {games, report, messages, clips}});
+    const update = (report = null, messages = [], games = ['a', 'b'], clips = [], events = []) =>
+        render({parentElement: {querySelector: key => elements[key]}, data: {games, report, messages, clips, events}});
     function finish(line) {
         clock.tick(2000);
         if (line.onended) line.onended();
@@ -151,4 +151,60 @@ test('unsupported voice is visible and never throws', t => {
     update('first', ['First']);
     assert.equal(preview.disabled, true);
     assert.match(status.textContent, /unavailable/);
+});
+
+test('different feeds, report times and tab remounts read a status once but allow reversals', t => {
+    const {update, spoken, finish} = fixture(t);
+    function report(status, at, early=false) {
+        const prefix=early?'Tabs early alert. ':'';
+        update(String(at),[prefix+'Pelicans. Player is now '+status+'.'], ['a'], [],
+            [{key:'today:NYK@NOP:NOP:Player',status,at}]);
+    }
+    report('questionable', 10, true);
+    report('questionable', 12);
+    finish(spoken[0]);
+    report('questionable', 14);
+    assert.equal(spoken.length,1);
+    report('out', 16);
+    finish(spoken[1]);
+    report('questionable', 13);
+    assert.equal(spoken.length,2);
+    report('questionable', 17);
+    assert.equal(spoken.length,3);
+});
+
+test('two sessions sharing the same browser speak once, including after reload', async t => {
+    const {update, spoken, finish} = fixture(t);
+    const storage = new Map();
+    window.localStorage={getItem:k=>storage.get(k), setItem:(k,v)=>storage.set(k,v)};
+    let lock=Promise.resolve();
+    window.navigator={locks:{request:(key,fn)=>lock=lock.then(fn)}};
+    function alert(key) {
+        delete window.nbaInjuryVoiceV2;
+        update('report',['Example is now out'],['a'],[],[{key,status:'Out',at:1000}]);
+    }
+    alert('today:player'); alert('today:player');
+    await lock;
+    assert.equal(spoken.length,1);
+    finish(spoken[0]);
+    alert('today:player'); alert('tomorrow:player');
+    await lock;
+    assert.equal(spoken.length,2);
+});
+
+test('fast completion after actual speech start does not play a second audio clip', t => {
+    const {update,spoken,audio}=fixture(t);
+    update('new',['Availability change'],['a'],['backup clip']);
+    spoken[0].onend();
+    assert.equal(audio.length,0);
+});
+
+test('waiting on news is deduplicated separately from injury speech', t => {
+    const {update,spoken,finish}=fixture(t);
+    update('new',['Out']);
+    const alert=window.nbaInjuryVoiceV2.watchAlert;
+    alert('Cleared',{key:'watch:a',status:'Cleared',at:123});
+    alert('Cleared',{key:'watch:a',status:'Cleared',at:124});
+    finish(spoken[0]);finish(spoken[1]);
+    assert.deepEqual(spoken.map(s=>s.text),['Out','Cleared']);
 });
