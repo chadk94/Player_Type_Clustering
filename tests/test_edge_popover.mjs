@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import render from '../edge_rating_table.mjs';
-import {CONFIDENCE_TIERS,saveConfidence,savedPlay,setPick,heldPlay} from '../play_storage.mjs';
+import {CONFIDENCE_TIERS,saveConfidence,savedPlay,setPick,heldPlay,projectionName} from '../play_storage.mjs';
 
 // Minimal DOM for exercising the real component's event handlers without feeds.
 class Element {
@@ -77,6 +77,26 @@ function fixture(shared = false, reviews = false, picks = null) {
     const hover = button => button.onpointerenter({pointerType:'mouse'});
     return {root,tip,guard:button('Guard'),center:button('Center'),cleanup,dispatch,hover};
 }
+
+test('saved names show the exact projection on hover, including older single-stat picks',()=>{
+    const f=fixture();
+    try {
+        for (const card of [undefined,{minutes:'28.5',stats:[{stat:'PTS',value:'18.22'}]}]) {
+            const wrapper=projectionName({player:'Guard',game:'Demo',stat:'AST',projected:6.128,projectionCard:card});
+            const [name,tip]=wrapper.children;
+            assert.equal(tip.open,false);
+            name.onpointerenter({pointerType:'mouse'});
+            assert.equal(tip.open,true);
+            assert.match(tip.textContent,/6\.13 AST/);
+            if(card) assert.match(tip.textContent,/28\.5 min.*18\.22/);
+            name.onpointerleave();
+            assert.equal(tip.open,false);
+            name.onfocus();
+            name.onkeydown({key:'Escape'});
+            assert.equal(tip.open,false);
+        }
+    } finally { f.cleanup(); }
+});
 
 test('reverse control saves the selected side without changing model cells or sending',()=>{
     Object.assign(globalThis,{CONFIDENCE_TIERS,saveConfidence,savedPlay,setPick,heldPlay,notifyPicks:()=>{}});

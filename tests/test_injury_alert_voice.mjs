@@ -49,6 +49,19 @@ test('new reports speak automatically, once each, across fragment remounts', t =
     assert.equal(status.textContent, 'Voice on');
 });
 
+test('watch decisions queue behind injury announcements and respect mute', t => {
+    const {spoken, update, mute, finish} = fixture(t);
+    update('initial', ['Injury alert']);
+    window.nbaInjuryVoiceV2.watchAlert('Watch cleared');
+    assert.equal(spoken.length,1);
+    finish(spoken[0]);
+    assert.equal(spoken[1].text,'Watch cleared');
+    finish(spoken[1]);
+    mute.onclick();
+    window.nbaInjuryVoiceV2.watchAlert('New report');
+    assert.equal(spoken.length,2);
+});
+
 test('changes since approval speak even on the first render', t => {
     const {spoken, update} = fixture(t);
     update('initial', ['First']);
