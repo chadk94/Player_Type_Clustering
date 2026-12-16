@@ -3,12 +3,37 @@ from datetime import date
 
 import pandas as pd
 
-from edge_rating_table import group_player_edges, rating_detail, table_payload
+from edge_rating_table import group_player_edges, rating_detail, review_badges, table_payload
 from todays_plays import edge_pick
 from matchup_projections import matchup_effects
 
 
 class EdgeRatingDetailsTests(unittest.TestCase):
+    def test_nonqualifying_lines_keep_verified_passing_and_minutes_reviews(self):
+        for stat, mean, recent in [('AST', 2.91, 3.42), ('PRA', 26.60, 27.16)]:
+            with self.subTest(stat=stat):
+                row = {'Player':'AJ Dybantsa', 'Stat':stat, 'Play':'', 'EV side':'Under',
+                       'EV %':-2.8, 'Projected':mean, 'Role flag':'ROLE',
+                       'Role detail':'Verified for 5 of 5 recent games.',
+                       'Recent test projection':recent, 'Recent test edge %':-19.1,
+                       'Minutes flag':'MIN', 'Minutes test minutes':38.,
+                       'Minutes test projection':mean+0.2, 'Minutes test edge %':-9.1}
+                badges = {b['label']:b for b in review_badges(row)[0]}
+                self.assertIn('works against this Under', badges['ROLE']['detail'])
+                self.assertIn(f'{recent:.2f}', badges['ROLE']['detail'])
+                self.assertIn(f'{mean:.2f}', badges['ROLE']['detail'])
+                self.assertIn('5 of 5', badges['ROLE']['technical'])
+                self.assertIn('Under projection gap', badges['Minutes risk']['detail'])
+                self.assertEqual(row['Play'], '')
+
+    def test_unverified_passing_still_shows_pending(self):
+        row = {'Stat':'AST', 'Play':'', 'EV side':'Under', 'Role flag':'Unchecked',
+               'Role detail':'Only 1 of 5 recent games verified.'}
+        badges, _ = review_badges(row)
+        self.assertEqual(badges[0]['label'], 'ROLE?')
+        self.assertIn('pending', badges[0]['detail'])
+        self.assertIn('1 of 5', badges[0]['detail'])
+
     def test_gap_label_and_negative_ev_do_not_change_order_values_or_saved_terms(self):
         base = dict(PLAYER_ID=1, Player='Anthony Davis', Team='DAL', Opponent='MEM',
                     Stat='BLK', Play='Over', Projected=1.53,

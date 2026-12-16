@@ -16,7 +16,7 @@ from projection_presentation import PROJECTION_GAP_LABEL, PROJECTION_GAP_HELP, n
 from sportsbook_lines import comparison_style, PLAY_THRESHOLD_PCT, OVER_ONLY_QUOTE_BASES, MILESTONE_UNITS
 from todays_plays import edge_pick
 
-EDGE_TABLE_UI_VERSION = 'saved_play_warnings_v1'
+EDGE_TABLE_UI_VERSION = 'review_direction_v2'
 
 PLAYER_PREVIEW_STATS = {'PTS': 'PTS', 'REB': 'REB', 'AST': 'AST', '3PM': 'FG3M',
                         'STL': 'STL', 'BLK': 'BLK', 'TOV': 'TOV', 'PF': 'PF', 'PRA': 'PRA'}
@@ -60,6 +60,8 @@ def minutes_popup(row):
     def finite(value):
         return isinstance(value, (int, float)) and isfinite(value)
 
+    # Non-positive EV leaves Play blank, but the review still tested a side.
+    side = row.get('EV side') or row.get('Play', '')
     if row.get('Tabs minutes saved',False):
         return dict(detail='Your projection is still using your minutes averaged with the last saved Tabs minutes. Tabs is not currently showing a fresh, complete rotation for this team. Show all teams in Tabs or reconnect it to refresh the minutes check.',
                     technical=str(row.get('Minutes detail','')))
@@ -67,7 +69,6 @@ def minutes_popup(row):
     if row.get('Minutes comparison mode') == 'Both sources':
         units = {'PTS':'points','REB':'rebounds','AST':'assists','3PM':'threes','PRA':'PRA',
                  'STL':'steals','BLK':'blocks'}.get(row.get('Stat'), row.get('Stat',''))
-        side = row.get('Play', '')
         parts = []
         for name, label in [('Your','Your minutes'),('Tabs','TabsNBA minutes')]:
             values = [row.get(name+' minutes'),row.get(name+' minutes projection'),row.get(name+' minutes edge %')]
@@ -94,7 +95,6 @@ def minutes_popup(row):
         summary = 'We haven’t verified your minutes against another source.'
     minutes = row.get('Minutes test minutes')
     value, edge = row.get('Minutes test projection'), row.get('Minutes test edge %')
-    side = row.get('Play')
     units = {'PTS':'points', 'REB':'rebounds', 'AST':'assists', '3PM':'threes',
              'STL':'steals', 'BLK':'blocks', 'PRA':'points + rebounds + assists'}.get(row.get('Stat'), row.get('Stat', ''))
     if all(finite(x) for x in (minutes, value, edge)) and side in ('Over', 'Under'):
@@ -128,7 +128,8 @@ def role_popup(row):
         technical = technical.replace(' Passing-opportunity trend unavailable; assists not inferred from raw assist counts.', '')
     player = row.get('Player', 'This player')
     value, edge = row.get('Recent test projection'), row.get('Recent test edge %')
-    side = row.get('Play')
+    # Match the direction assessed by assess_edges even for non-qualifying lines.
+    side = row.get('EV side') or row.get('Play')
     valid = all(isinstance(x, (int, float)) and isfinite(x) for x in (value, edge))
     if row.get('Role flag') == 'ROLE' and valid and side in ('Over', 'Under'):
         # Preserve the strict cutoff even when a rounded number looks like 5.0%.
@@ -140,6 +141,11 @@ def role_popup(row):
             summary = (f'{player}’s recent rebounding trend works against this {side}{direction}. '
                        f'The recent-rate projection is {value:.1f} rebounds at your projected minutes. '
                        f'The remaining {edge_label}% {side} projection gap {outcome} your {PLAY_THRESHOLD_PCT:g}% cutoff.')
+        elif stat in ('AST', 'PRA') and isinstance(row.get('Projected'), (int, float)) and isfinite(row['Projected']):
+            summary = (f'{player}’s recent {role} role works against this {side}. '
+                       f'At the same minutes, the recent-role estimate is {value:.2f} {units} '
+                       f'compared with the model’s {row["Projected"]:.2f}. '
+                       f'The {side} projection gap is {edge_label}%.')
         else:
             summary = (f'{player}’s recent {role} role weakens this {side}. '
                        f'The recent-role projection is {value:.1f} {units}. '
