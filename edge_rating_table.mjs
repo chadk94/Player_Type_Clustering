@@ -177,7 +177,32 @@ export default function({data, parentElement}) {
     const selectors = new Map();
     const portraits = new Map();
     let portraitObserver;
-    function playerIdentity(name, id, plays, projection) {
+    function reviewButton(badge) {
+        const button = make('button', badge.label);
+        button.type = 'button';
+        button.className = 'review-badge review-' + badge.color;
+        button.dataset.popupStyle = badge.popupStyle || '';
+        button.setAttribute('aria-label', badge.label + ': ' + badge.detail);
+        const preview = () => show(button, badge.detail, badge.technical);
+        button.onpointerenter = e => { if (e.pointerType !== 'touch') preview(); };
+        button.onfocus = preview;
+        if (badge.technical) {
+            button.setAttribute('aria-haspopup', 'dialog');
+            button.setAttribute('aria-controls', tip.id);
+            button.setAttribute('aria-expanded', 'false');
+            button.onclick = () => {
+                preview();
+                tip.querySelector('summary').focus();
+            };
+            button.onpointerleave = leaveInteractive;
+            button.onblur = e => { if (active === button && !tip.contains(e.relatedTarget)) hide(); };
+        } else {
+            button.onclick = preview;
+            button.onpointerleave = button.onblur = () => { if (active === button) hide(); };
+        }
+        return button;
+    }
+    function playerIdentity(name, id, plays, projection, volatilityBadge) {
         const identity = make('button'), avatar = make('span');
         identity.type = 'button';
         identity.setAttribute('aria-label', 'Full projection for ' + name);
@@ -214,7 +239,11 @@ export default function({data, parentElement}) {
         playerName.className = 'player-name';
         if (plays > 1) identity.append(playerName, avatar);
         else identity.append(avatar, playerName);
-        return identity;
+        if (!volatilityBadge) return identity;
+        const group = make('span');
+        group.className = 'player-with-volatility';
+        group.append(identity, reviewButton(volatilityBadge));
+        return group;
     }
     function loadVisiblePortraits() {
         const load = img => {
@@ -330,29 +359,7 @@ export default function({data, parentElement}) {
                 if (typeof row.values[i] === 'number' || data.columns[i] === 'Book line (Over)') td.classList.add('numeric');
                 if (row.styles[i]) td.style.cssText = row.styles[i];
                 if (data.columns[i] === 'Review flags') {
-                    for (const badge of row.reviewBadges || []) {
-                        const button=make('button',badge.label);
-                        button.type='button';button.className='review-badge review-'+badge.color;
-                        button.dataset.popupStyle=badge.popupStyle || '';
-                        button.setAttribute('aria-label',badge.label+': '+badge.detail);
-                        button.onpointerenter=e=>{if(e.pointerType!=='touch')show(button,badge.detail,badge.technical);};
-                        button.onfocus=()=>show(button,badge.detail,badge.technical);
-                        if (badge.technical) {
-                            button.setAttribute('aria-haspopup','dialog');
-                            button.setAttribute('aria-controls',tip.id);
-                            button.setAttribute('aria-expanded','false');
-                            button.onclick=()=>{
-                                show(button,badge.detail,badge.technical);
-                                tip.querySelector('summary').focus();
-                            };
-                            button.onpointerleave=leaveInteractive;
-                            button.onblur=e=>{if(active===button&&!tip.contains(e.relatedTarget))hide();};
-                        } else {
-                            button.onclick=()=>show(button,badge.detail);
-                            button.onpointerleave=button.onblur=()=>{if(active===button)hide();};
-                        }
-                        td.append(button);
-                    }
+                    for (const badge of row.reviewBadges || []) td.append(reviewButton(badge));
                 } else if (data.columns[i] === 'Projected minutes') {
                     const button = make('button', label);
                     button.type = 'button'; button.className = 'minutes-source';
@@ -382,7 +389,7 @@ export default function({data, parentElement}) {
                     button.onblur = e => { if (!pinned && !tip.contains(e.relatedTarget)) hide(); };
                     td.append(button);
                 } else if (data.columns[i] === 'Player') {
-                    td.append(playerIdentity(label, row.playerId, row.playerRowSpan, row.projection));
+                    td.append(playerIdentity(label, row.playerId, row.playerRowSpan, row.projection, row.volatilityBadge));
                 } else {
                     td.textContent = label;
                     if (data.columns[i] === 'Book line (Over)' && row.quoteDetail) td.title = row.quoteDetail;

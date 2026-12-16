@@ -79,6 +79,9 @@ td[data-column="Review flags"] { white-space:normal; min-width:13rem; max-width:
 td .review-badge { white-space:nowrap; }
 .review-blowout { color:#842815; background:#ffded2; }
 .review-volatility { color:#694000; background:#ffe8af; }
+.player-with-volatility { display:inline-flex; align-items:center; flex-wrap:wrap; gap:.25rem .5rem; max-width:min(26rem, 55vw); }
+.player-with-volatility .review-volatility { margin:0; font-size:.8125rem; }
+.player-identity.multiple-plays + .review-volatility { align-self:flex-start; }
 .review-negative-ev { color:#8c2037; background:#ffe0e7; border:1px solid #d78a9a; }
 .review-role { color:#56249b; background:#eadcff; }
 .review-injury { color:#134f91; background:#d4eaff; }

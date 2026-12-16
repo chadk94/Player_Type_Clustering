@@ -77,32 +77,32 @@ def minute_context(projections):
 
 
 def minutes_badges(row, context, forecasts, book):
-    """No writes to projection, pick, review eligibility or rank fields."""
+    """Return the prop's blowout badge and the player's volatility badge, if applicable."""
     pid, team = int(row.PLAYER_ID), row.Team
     data = context.get((row.get('Event ID'), pid, team, row.Opponent))
     own, spread, saved = data or (None, None, False)
     minutes = own if own is not None else _number(row.get('Projected minutes'))
     label = 'Your minutes' if own is not None else 'Projected minutes'
     side = row.get('EV side') or row.get('Play')
-    badges = []
+    blowout = volatility = None
     if (side == 'Over' and spread is not None and abs(spread) >= BLOWOUT_SPREAD
             and minutes is not None and minutes >= BLOWOUT_MINUTES):
         source = 'saved spread' if saved else 'spread'
-        badges.append(dict(label='Blowout risk', color='blowout',
+        blowout = dict(label='Blowout risk', color='blowout',
             detail=f'{team} {spread:+g} · {book} {source}\n{label} {minutes:g}\n'
                    'A lopsided game could cut fourth-quarter minutes for this Over.',
             technical='Overs only · spread of 10+ in either direction · 30+ minutes before the Tabs blend. '
-                      'This warning leaves minutes and rankings unchanged.'))
+                      'This warning leaves minutes and rankings unchanged.')
     forecast = forecasts.get((TEAM_IDS.get(team), pid))
     if forecast and forecast[1] >= VOLATILITY_MINUTES:
         n, sd, avg, through = forecast
         projection = f'{label} {minutes:g} · ' if minutes is not None else ''
-        badges.append(dict(label='Forecast volatility', color='volatility',
+        volatility = dict(label='Forecast volatility', color='volatility',
             detail=f'{row.Player} · forecast volatility {sd:.1f} min\n'
                    f'{projection}Last 5 played {avg:.1f} min\n'
                    'Minutes have been hard to predict in either direction.',
             technical=f'Sample standard deviation of minutes played minus your approved minutes one hour before tip. '
                       f'{n} matched forecasts in up to 10 recent appearances with {team} through {through:%b %d}. '
                       'DNPs and missing or zero forecasts are excluded. Minimum 5 games · cutoff 5.0 minutes. '
-                      'Review only. Projections, EV and ranking stay unchanged.'))
-    return badges
+                      'Review only. Projections, EV and ranking stay unchanged.')
+    return blowout, volatility

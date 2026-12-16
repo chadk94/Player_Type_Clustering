@@ -42,25 +42,30 @@ class MinuteReviewTests(unittest.TestCase):
     def test_thresholds_for_both_sides_no_change_to_values_ranking_or_saved_picks(self):
         original = self.rows.copy(deep=True)
         before = self.projections.copy(deep=True)
-        with patch('edge_rating_table.minutes_badges',return_value=[]):
+        with patch('edge_rating_table.minutes_badges',return_value=(None, None)):
             baseline = self.payload()
         result = self.payload(review())
         self.assertEqual([r['playerId'] for r in result],[2,1,1])
         self.assertEqual([[b['color'] for b in r['reviewBadges']] for r in result],
-            [['tabs-agrees','blowout'],['tabs-agrees','blowout','volatility'],['tabs-agrees','volatility']])
+            [['tabs-agrees','blowout'],['tabs-agrees','blowout'],['tabs-agrees']])
         self.assertIn('CLE -10',result[0]['reviewBadges'][1]['detail'])
         self.assertIn('MEM +10',result[1]['reviewBadges'][1]['detail'])
         self.assertIn('saved spread',result[1]['reviewBadges'][1]['detail'])
-        self.assertIn('5.0 min',result[2]['reviewBadges'][-1]['detail'])
+        self.assertEqual([r['playerRowSpan'] for r in result], [1,2,0])
+        self.assertEqual([bool(r['volatilityBadge']) for r in result], [False,True,False])
+        self.assertEqual(result[1]['volatilityBadge']['label'], 'Forecast volatility')
+        self.assertIn('5.0 min',result[1]['volatilityBadge']['detail'])
         for r in result:
             r['reviewBadges'] = r['reviewBadges'][:1]
+            r['volatilityBadge'] = None
         self.assertEqual(result,baseline)
         pd.testing.assert_frame_equal(self.rows,original)
         pd.testing.assert_frame_equal(self.projections,before)
 
     def test_spread_or_minutes_below_cutoff_and_unrounded_volatility(self):
         self.projections.loc[0,'Market team total'] = 105.5
-        self.assertTrue(all(len(r['reviewBadges'])==1 for r in self.payload(review(4.9999))))
+        self.assertTrue(all(len(r['reviewBadges'])==1 and r['volatilityBadge'] is None
+                            for r in self.payload(review(4.9999))))
         self.projections.loc[0,'Market team total'] = 105.
         self.projections['Your minutes'] = 29.9
         self.projections['Projected minutes'] = 35.
@@ -73,11 +78,18 @@ class MinuteReviewTests(unittest.TestCase):
         for record in ([TEAM,1,4,6,24],[TEAM,1,11,6,25],[TEAM,1,10,float('nan'),25],
                        [TEAM,1,6,-6,22],[TEAM_IDS['CLE'],1,6,6,28],None):
             data = dict(review(),rows=[record])
-            self.assertFalse(any(b['color']=='volatility' for r in self.payload(data) for b in r['reviewBadges']))
+            self.assertFalse(any(r['volatilityBadge'] for r in self.payload(data)))
         for through in ('2026-12-16','2026-12-13','x',None):
             self.assertEqual(forecast_index(dict(review(),through=through), DAY),{})
         duplicate = dict(review(),rows=review()['rows']*2)
         self.assertFalse(any(forecast_index(duplicate,DAY).values()))
+
+    def test_volatility_follows_name_when_filtered_to_a_single_under(self):
+        self.rows = self.rows[self.rows.Play.eq('Under')]
+        row, = self.payload(review())
+        self.assertEqual(row['playerRowSpan'], 1)
+        self.assertEqual(row['volatilityBadge']['color'], 'volatility')
+        self.assertEqual([b['color'] for b in row['reviewBadges']], ['tabs-agrees'])
 
     def test_slate_uses_each_events_spread(self):
         self.rows['Event ID']='first'
@@ -89,4 +101,5 @@ class MinuteReviewTests(unittest.TestCase):
         self.projections=pd.concat([self.projections,other],ignore_index=True)
         rows=self.payload(review(),{'first':self.game,'second':dict(self.game,id='second')})
         self.assertEqual([[b['color'] for b in r['reviewBadges']] for r in rows],
-             [['tabs-agrees'],['tabs-agrees','blowout','volatility'],['tabs-agrees','volatility']])
+             [['tabs-agrees'],['tabs-agrees','blowout'],['tabs-agrees']])
+        self.assertEqual([bool(r['volatilityBadge']) for r in rows], [False,True,False])

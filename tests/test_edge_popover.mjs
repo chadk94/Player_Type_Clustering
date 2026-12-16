@@ -197,15 +197,23 @@ test('negative EV warning opens its explanation without saving a play', () => {
     } finally { f.cleanup(); }
 });
 
-test('both minutes alerts open separate details without saving a play', () => {
-    const f = fixture(false, true, {reviewBadges:[
-        {label:'Blowout risk',color:'blowout',detail:'MEM +10',technical:'Overs only'},
-        {label:'Forecast volatility',color:'volatility',detail:'5.9 min',technical:'9 matched forecasts'}
-    ]});
+test('volatility follows the player name and blowout stays in prop flags with independent popups', () => {
+    const f = fixture(false, true, {
+        reviewBadges:[{label:'Blowout risk',color:'blowout',detail:'MEM +10',technical:'Overs only'}],
+        volatilityBadge:{label:'Forecast volatility',color:'volatility',detail:'5.9 min',technical:'9 matched forecasts'}
+    });
     try {
-        for (const [label,text,detail] of [['Blowout risk','MEM +10','Overs only'],
-                                           ['Forecast volatility','5.9 min','9 matched forecasts']]) {
+        const group = f.root.querySelector('.player-with-volatility');
+        const name = group.querySelector('.player-identity');
+        assert.equal(group.children[0], name);
+        assert.equal(group.children[1].textContent, 'Forecast volatility');
+        assert.equal(name.getAttribute('aria-label'), 'Full projection for Guard');
+        f.hover(name);
+        assert.match(f.tip.textContent, /Guard’s full game projection/);
+        for (const [label,column,text,detail] of [['Blowout risk','Review flags','MEM +10','Overs only'],
+                                           ['Forecast volatility','Player','5.9 min','9 matched forecasts']]) {
             const button = f.root.find(el => el.tag === 'button' && el.textContent === label);
+            assert.equal(button.closest('td').dataset.column, column);
             f.hover(button);
             assert.ok(f.tip.textContent.includes(text));
             button.onclick();

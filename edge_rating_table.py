@@ -16,7 +16,7 @@ from projection_presentation import PROJECTION_GAP_LABEL, PROJECTION_GAP_HELP, n
 from sportsbook_lines import comparison_style, PLAY_THRESHOLD_PCT, OVER_ONLY_QUOTE_BASES, MILESTONE_UNITS
 from todays_plays import edge_pick
 
-EDGE_TABLE_UI_VERSION = 'minutes_review_v1'
+EDGE_TABLE_UI_VERSION = 'minutes_review_v2'
 
 PLAYER_PREVIEW_STATS = {'PTS': 'PTS', 'REB': 'REB', 'AST': 'AST', '3PM': 'FG3M',
                         'STL': 'STL', 'BLK': 'BLK', 'TOV': 'TOV', 'PF': 'PF', 'PRA': 'PRA'}
@@ -39,13 +39,14 @@ HEADER_LABELS = {'Rank':'Player #', 'Projected minutes':'Min', 'Reference minute
                  'Book line (Over)':'Line / Over odds', 'Book implied total':'Implied total',
                  'Exp. P(over)':'Over %', 'Exp. P(under)':'Under %', 'Exp. P(push)':'Push %'}
 HEADER_HELP = {
+    'Player':'Hover over a name or photo for the full projection. Forecast volatility marks a standard deviation of 5+ minutes in past forecast errors. Click the badge for details.',
     'Projected minutes':'Hover or click to compare your projected minutes with TabsNBA and the minutes used by the model.',
     'Rank':'Player rank in this list, based on their highest qualifying EV. All their displayed props stay together.',
     'Edge %': PROJECTION_GAP_HELP,
     'EV %':'Expected net profit per $100 risked at the quoted odds, using the current modeled win/loss probabilities. Pushes return the stake. Positive EV qualifies; highest EV first within each player group.',
     'Good-to minutes':'Minutes at which this side still clears 5% projection gap: lower limit for an Over, upper limit for an Under. Tested in half-minute steps through 48.',
     'Matchup rating':'1 = poor, 3 = average, 5 = excellent. Hover for 3 recent similar-player performances; click for up to 10.',
-    'Review flags':'Blowout risk covers Overs at 30+ minutes with a 10+ point spread. Forecast volatility marks a 5+ minute standard deviation in past forecast errors. Both are informational. Negative EV means a negative expected return. Minutes risk, ROLE and Q flag playing time, recent role and availability. Tabs agrees or disagrees beyond a 5% price-adjusted gap. History + supports the pick and History − opposes it. Click a badge for details.',
+    'Review flags':'Blowout risk covers Overs at 30+ minutes with a 10+ point spread. Negative EV means a negative expected return. Minutes risk, ROLE and Q flag playing time, recent role and availability. Tabs agrees or disagrees beyond a 5% price-adjusted gap. History + supports the pick and History − opposes it. Click a badge for details.',
     'Book line (Over)':'Sportsbook line followed by the Over price. Under prices appear in the next column.',
     'Exp. P(over)':'Experimental probability of going Over, conditional on playing. Whole-number lines can push.',
     'Exp. P(under)':'Experimental probability of going Under, conditional on playing. Whole-number lines can push.',
@@ -319,7 +320,10 @@ def table_payload(edges, columns, roster, effects, team, game, book, day, projec
                                detail=row.get('History detail',''), technical=row.get('History technical','')))
         if not badges and 'Review group' in row:
             badges.append(dict(label='✓' if row.get('Robust play') else 'Review',color='clear' if row.get('Robust play') else 'unchecked',detail=row.get('Review detail','')))
-        badges.extend(minutes_badges(row, context, forecasts, book))
+        first_for_player = row.Rank != last_rank
+        blowout, volatility = minutes_badges(row, context, forecasts if first_for_player else {}, book)
+        if blowout:
+            badges.append(blowout)
         output.append(dict(pick=edge_pick(row, event, book, day),
                            reversePick=edge_pick(row, event, book, day, reverse=True),
                            values=values, labels=labels, styles=comparison_style(raw),
@@ -327,9 +331,10 @@ def table_payload(edges, columns, roster, effects, team, game, book, day, projec
                                         'The implied total retains the quoted margin; no vig removal is assumed.'
                                         if row.get('Quote basis') in OVER_ONLY_QUOTE_BASES else ''),
                            playerId=int(row.PLAYER_ID),
-                           projection=card if row.Rank != last_rank else None,
+                           projection=card if first_for_player else None,
+                           volatilityBadge=volatility,
                            minutesDetail=card['minutesDetail'] if card else 'Minutes comparison unavailable for this game.',
-                           playerRowSpan=int(counts[row.Rank]) if row.Rank != last_rank else 0,
+                           playerRowSpan=int(counts[row.Rank]) if first_for_player else 0,
                            detail=rating_detail(row.Stat, player, row.Opponent, effects),
                            matchup=peer_panels(row.Stat, player, row.Opponent, effects,
                                               ROLE_STATS[row.Stat], event.get('GameTimeUTC')),
