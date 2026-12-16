@@ -197,20 +197,29 @@ test('negative EV warning opens its explanation without saving a play', () => {
     } finally { f.cleanup(); }
 });
 
-test('volatility follows the player name and blowout stays in prop flags with independent popups', () => {
+test('player alerts follow the name with independent details and blowout stays in prop flags', () => {
     const f = fixture(false, true, {
         reviewBadges:[{label:'Blowout risk',color:'blowout',detail:'MEM +10',technical:'Overs only'}],
-        volatilityBadge:{label:'Forecast volatility',color:'volatility',detail:'5.9 min',technical:'9 matched forecasts'}
+        playerBadges:[
+            {label:'Q',color:'injury',detail:'Under 6.5 REB\nTeammate questionable'},
+            {label:'Forecast volatility',color:'volatility',detail:'5.9 min',technical:'9 matched forecasts'},
+            {label:'Minutes unverified',color:'unchecked',detail:'Waiting for TabsNBA',technical:'Incomplete rotation'}
+        ]
     });
     try {
-        const group = f.root.querySelector('.player-with-volatility');
+        const group = f.root.querySelector('.player-with-badges');
         const name = group.querySelector('.player-identity');
         assert.equal(group.children[0], name);
-        assert.equal(group.children[1].textContent, 'Forecast volatility');
+        const flags = group.children[1];
+        assert.deepEqual(flags.children.map(b => b.textContent), ['Q','Forecast volatility','Minutes unverified']);
         assert.equal(name.getAttribute('aria-label'), 'Full projection for Guard');
         f.hover(name);
         assert.match(f.tip.textContent, /Guard’s full game projection/);
+        flags.children[0].onclick();
+        assert.match(f.tip.textContent, /Under 6.5 REB\nTeammate questionable/);
+        assert.equal(flags.closest('td').dataset.column, 'Player');
         for (const [label,column,text,detail] of [['Blowout risk','Review flags','MEM +10','Overs only'],
+                                           ['Minutes unverified','Player','Waiting for TabsNBA','Incomplete rotation'],
                                            ['Forecast volatility','Player','5.9 min','9 matched forecasts']]) {
             const button = f.root.find(el => el.tag === 'button' && el.textContent === label);
             assert.equal(button.closest('td').dataset.column, column);

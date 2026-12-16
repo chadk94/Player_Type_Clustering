@@ -16,7 +16,7 @@ from projection_presentation import PROJECTION_GAP_LABEL, PROJECTION_GAP_HELP, n
 from sportsbook_lines import comparison_style, PLAY_THRESHOLD_PCT, OVER_ONLY_QUOTE_BASES, MILESTONE_UNITS
 from todays_plays import edge_pick
 
-EDGE_TABLE_UI_VERSION = 'minutes_review_v2'
+EDGE_TABLE_UI_VERSION = 'player_reviews_v3'
 
 PLAYER_PREVIEW_STATS = {'PTS': 'PTS', 'REB': 'REB', 'AST': 'AST', '3PM': 'FG3M',
                         'STL': 'STL', 'BLK': 'BLK', 'TOV': 'TOV', 'PF': 'PF', 'PRA': 'PRA'}
@@ -39,14 +39,14 @@ HEADER_LABELS = {'Rank':'Player #', 'Projected minutes':'Min', 'Reference minute
                  'Book line (Over)':'Line / Over odds', 'Book implied total':'Implied total',
                  'Exp. P(over)':'Over %', 'Exp. P(under)':'Under %', 'Exp. P(push)':'Push %'}
 HEADER_HELP = {
-    'Player':'Hover over a name or photo for the full projection. Forecast volatility marks a standard deviation of 5+ minutes in past forecast errors. Click the badge for details.',
+    'Player':'Hover over a name or photo for the full projection. Minutes unverified means the minutes comparison is incomplete. Q marks an availability risk for the listed props. Q? means the injury check is incomplete. Forecast volatility marks a standard deviation of 5+ minutes in past forecast errors. Click a badge for details.',
     'Projected minutes':'Hover or click to compare your projected minutes with TabsNBA and the minutes used by the model.',
     'Rank':'Player rank in this list, based on their highest qualifying EV. All their displayed props stay together.',
     'Edge %': PROJECTION_GAP_HELP,
     'EV %':'Expected net profit per $100 risked at the quoted odds, using the current modeled win/loss probabilities. Pushes return the stake. Positive EV qualifies; highest EV first within each player group.',
     'Good-to minutes':'Minutes at which this side still clears 5% projection gap: lower limit for an Over, upper limit for an Under. Tested in half-minute steps through 48.',
     'Matchup rating':'1 = poor, 3 = average, 5 = excellent. Hover for 3 recent similar-player performances; click for up to 10.',
-    'Review flags':'Blowout risk covers Overs at 30+ minutes with a 10+ point spread. Negative EV means a negative expected return. Minutes risk, ROLE and Q flag playing time, recent role and availability. Tabs agrees or disagrees beyond a 5% price-adjusted gap. History + supports the pick and History − opposes it. Click a badge for details.',
+    'Review flags':'Blowout risk covers Overs at 30+ minutes with a 10+ point spread. Negative EV means a negative expected return. Minutes risk and ROLE flag playing time and recent role. Tabs agrees or disagrees beyond a 5% price-adjusted gap. History + supports the pick and History − opposes it. Click a badge for details.',
     'Book line (Over)':'Sportsbook line followed by the Over price. Under prices appear in the next column.',
     'Exp. P(over)':'Experimental probability of going Over, conditional on playing. Whole-number lines can push.',
     'Exp. P(under)':'Experimental probability of going Under, conditional on playing. Whole-number lines can push.',
@@ -256,6 +256,20 @@ def player_projection_cards(projections):
     return cards
 
 
+def player_review_badge(label, color, entries):
+    """Combine identical explanations while retaining the props each warning affects."""
+    badge = dict(label=label, color=color, detail='')
+    for field in ('detail', 'technical'):
+        reasons = defaultdict(list)
+        for prop, popup in entries:
+            text = popup.get(field)
+            if isinstance(text, str) and text and prop not in reasons[text]:
+                reasons[text].append(prop)
+        if reasons:
+            badge[field] = '\n\n'.join(f'{" · ".join(props)}\n{text}' for text, props in reasons.items())
+    return badge
+
+
 def table_payload(edges, columns, roster, effects, team, game, book, day, projections=None, games=None,
                   forecast_review=None):
     players = roster.set_index('PLAYER_ID')
@@ -263,10 +277,14 @@ def table_payload(edges, columns, roster, effects, team, game, book, day, projec
     context = minute_context(projections)
     forecasts = forecast_index(forecast_review, day)
     output = []
+    player_reviews = defaultdict(list)
     grouped = group_player_edges(edges)
     counts = grouped['Rank'].value_counts()
     last_rank = None
     for _, row in grouped.iterrows():
+        first_for_player = row.Rank != last_rank
+        if first_for_player:
+            player_index = len(output)
         event = games[row['Event ID']] if games is not None else game
         card_key = ((row['Event ID'],) if games is not None else ()) + (row.PLAYER_ID, row.Team, row.Opponent)
         card = cards.get(card_key)
@@ -293,18 +311,32 @@ def table_payload(edges, columns, roster, effects, team, game, book, day, projec
             cluster = card['approvedRole']
             player = {**dict(player), 'OffCluster':cluster, 'OffArchetype':ROLES[cluster]}
         badges=[]
+        has_player_review = False
         value_warning = negative_ev_badge(row)
         if value_warning:
             badges.append(value_warning)
         for flag,title,color in [('Minutes','MIN','minutes'),('Role','ROLE','role'),('Injury','Q','injury')]:
             status=row.get(flag+' flag')
             if status in ('MIN','ROLE','Q','Unchecked'):
-                label = ('Minutes unverified' if status == 'Unchecked' else 'Minutes risk') if flag == 'Minutes' else (title if status != 'Unchecked' else title+'?')
-                if flag == 'Minutes' and row.get('Tabs minutes saved',False):label='Saved Tabs minutes'
-                popup = minutes_popup(row) if flag == 'Minutes' else role_popup(row) if flag == 'Role' else dict(detail=row.get(flag+' detail','Unchecked'))
-                badges.append(dict(label=label,
-                    color=color if status!='Unchecked' else 'unchecked',
-                    **popup))
+                by_player = flag == 'Injury'
+                if flag == 'Minutes':
+                    saved = row.get('Tabs minutes saved', False)
+                    by_player = status == 'Unchecked' and not saved
+                    label = 'Saved Tabs minutes' if saved else 'Minutes unverified' if by_player else 'Minutes risk'
+                    popup = minutes_popup(row)
+                else:
+                    label = title if status != 'Unchecked' else title + '?'
+                    popup = role_popup(row) if flag == 'Role' else dict(detail=row.get('Injury detail','Unchecked'))
+                badge_color = color if status != 'Unchecked' else 'unchecked'
+                if by_player:
+                    # The first displayed prop can be clear while a later one carries the warning.
+                    side = row.get('EV side') or row.Play
+                    line = row.get('Book line')
+                    prop = f'{side} {line:g} {row.Stat}' if pd.notna(line) else f'{side} {row.Stat}'
+                    player_reviews[player_index, label, badge_color].append((prop, popup))
+                    has_player_review = True
+                else:
+                    badges.append(dict(label=label, color=badge_color, **popup))
         tabs_badges = {'OPPOSES': ('Tabs disagrees', 'tabs'),
                        'Agrees': ('Tabs agrees', 'tabs-agrees'),
                        'Neutral': ('Tabs neutral', 'tabs-neutral')}
@@ -318,9 +350,8 @@ def table_payload(edges, columns, roster, effects, team, game, book, day, projec
             badges.append(dict(label='History +' if supports else 'History −',
                                color='history-support' if supports else 'history', popupStyle='history',
                                detail=row.get('History detail',''), technical=row.get('History technical','')))
-        if not badges and 'Review group' in row:
+        if not badges and not has_player_review and 'Review group' in row:
             badges.append(dict(label='✓' if row.get('Robust play') else 'Review',color='clear' if row.get('Robust play') else 'unchecked',detail=row.get('Review detail','')))
-        first_for_player = row.Rank != last_rank
         blowout, volatility = minutes_badges(row, context, forecasts if first_for_player else {}, book)
         if blowout:
             badges.append(blowout)
@@ -332,7 +363,7 @@ def table_payload(edges, columns, roster, effects, team, game, book, day, projec
                                         if row.get('Quote basis') in OVER_ONLY_QUOTE_BASES else ''),
                            playerId=int(row.PLAYER_ID),
                            projection=card if first_for_player else None,
-                           volatilityBadge=volatility,
+                           playerBadges=[volatility] if volatility else [],
                            minutesDetail=card['minutesDetail'] if card else 'Minutes comparison unavailable for this game.',
                            playerRowSpan=int(counts[row.Rank]) if first_for_player else 0,
                            detail=rating_detail(row.Stat, player, row.Opponent, effects),
@@ -340,6 +371,13 @@ def table_payload(edges, columns, roster, effects, team, game, book, day, projec
                                               ROLE_STATS[row.Stat], event.get('GameTimeUTC')),
                            reviewBadges=badges))
         last_rank = row.Rank
+    for (index, label, color), entries in player_reviews.items():
+        badges = output[index]['playerBadges']
+        badge = player_review_badge(label, color, entries)
+        if label in ('Q', 'Q?'):
+            badges.insert(0, badge)
+        else:
+            badges.append(badge)
     return dict(columns=columns, rows=output, team=team,
                 headers=[HEADER_LABELS.get(c,c) for c in columns],
                 headerHelp=[HEADER_HELP.get(c,c) for c in columns])

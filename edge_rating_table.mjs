@@ -202,7 +202,7 @@ export default function({data, parentElement}) {
         }
         return button;
     }
-    function playerIdentity(name, id, plays, projection, volatilityBadge) {
+    function playerIdentity(name, id, plays, projection, playerBadges) {
         const identity = make('button'), avatar = make('span');
         identity.type = 'button';
         identity.setAttribute('aria-label', 'Full projection for ' + name);
@@ -239,10 +239,12 @@ export default function({data, parentElement}) {
         playerName.className = 'player-name';
         if (plays > 1) identity.append(playerName, avatar);
         else identity.append(avatar, playerName);
-        if (!volatilityBadge) return identity;
-        const group = make('span');
-        group.className = 'player-with-volatility';
-        group.append(identity, reviewButton(volatilityBadge));
+        if (!playerBadges?.length) return identity;
+        const group = make('span'), flags = make('span');
+        group.className = 'player-with-badges';
+        flags.className = 'player-badges';
+        for (const badge of playerBadges) flags.append(reviewButton(badge));
+        group.append(identity, flags);
         return group;
     }
     function loadVisiblePortraits() {
@@ -389,7 +391,7 @@ export default function({data, parentElement}) {
                     button.onblur = e => { if (!pinned && !tip.contains(e.relatedTarget)) hide(); };
                     td.append(button);
                 } else if (data.columns[i] === 'Player') {
-                    td.append(playerIdentity(label, row.playerId, row.playerRowSpan, row.projection, row.volatilityBadge));
+                    td.append(playerIdentity(label, row.playerId, row.playerRowSpan, row.projection, row.playerBadges));
                 } else {
                     td.textContent = label;
                     if (data.columns[i] === 'Book line (Over)' && row.quoteDetail) td.title = row.quoteDetail;

@@ -52,19 +52,19 @@ class MinuteReviewTests(unittest.TestCase):
         self.assertIn('MEM +10',result[1]['reviewBadges'][1]['detail'])
         self.assertIn('saved spread',result[1]['reviewBadges'][1]['detail'])
         self.assertEqual([r['playerRowSpan'] for r in result], [1,2,0])
-        self.assertEqual([bool(r['volatilityBadge']) for r in result], [False,True,False])
-        self.assertEqual(result[1]['volatilityBadge']['label'], 'Forecast volatility')
-        self.assertIn('5.0 min',result[1]['volatilityBadge']['detail'])
+        self.assertEqual([bool(r['playerBadges']) for r in result], [False,True,False])
+        self.assertEqual(result[1]['playerBadges'][0]['label'], 'Forecast volatility')
+        self.assertIn('5.0 min',result[1]['playerBadges'][0]['detail'])
         for r in result:
             r['reviewBadges'] = r['reviewBadges'][:1]
-            r['volatilityBadge'] = None
+            r['playerBadges'] = []
         self.assertEqual(result,baseline)
         pd.testing.assert_frame_equal(self.rows,original)
         pd.testing.assert_frame_equal(self.projections,before)
 
     def test_spread_or_minutes_below_cutoff_and_unrounded_volatility(self):
         self.projections.loc[0,'Market team total'] = 105.5
-        self.assertTrue(all(len(r['reviewBadges'])==1 and r['volatilityBadge'] is None
+        self.assertTrue(all(len(r['reviewBadges'])==1 and not r['playerBadges']
                             for r in self.payload(review(4.9999))))
         self.projections.loc[0,'Market team total'] = 105.
         self.projections['Your minutes'] = 29.9
@@ -78,7 +78,7 @@ class MinuteReviewTests(unittest.TestCase):
         for record in ([TEAM,1,4,6,24],[TEAM,1,11,6,25],[TEAM,1,10,float('nan'),25],
                        [TEAM,1,6,-6,22],[TEAM_IDS['CLE'],1,6,6,28],None):
             data = dict(review(),rows=[record])
-            self.assertFalse(any(r['volatilityBadge'] for r in self.payload(data)))
+            self.assertFalse(any(r['playerBadges'] for r in self.payload(data)))
         for through in ('2026-12-16','2026-12-13','x',None):
             self.assertEqual(forecast_index(dict(review(),through=through), DAY),{})
         duplicate = dict(review(),rows=review()['rows']*2)
@@ -88,8 +88,47 @@ class MinuteReviewTests(unittest.TestCase):
         self.rows = self.rows[self.rows.Play.eq('Under')]
         row, = self.payload(review())
         self.assertEqual(row['playerRowSpan'], 1)
-        self.assertEqual(row['volatilityBadge']['color'], 'volatility')
+        self.assertEqual(row['playerBadges'][0]['color'], 'volatility')
         self.assertEqual([b['color'] for b in row['reviewBadges']], ['tabs-agrees'])
+
+    def test_unverified_and_injury_warnings_share_player_cell_without_losing_prop_scope(self):
+        self.rows['Minutes flag'] = ['Unchecked', 'Unchecked', 'MIN']
+        self.rows['Minutes comparison mode'] = 'Both sources'
+        self.rows['Minutes detail'] = 'Incomplete rotation'
+        self.rows['Injury flag'] = ['Clear', 'Q', 'Clear']
+        self.rows['Injury detail'] = ['Clear', 'A teammate could sit.', 'Clear']
+        self.rows['Tabs projection flag'] = 'Unavailable'
+        self.rows['Review group'] = 'Unchecked'
+        original = self.rows.copy(deep=True)
+        other, first, second = self.payload(review())
+        self.assertEqual(other['playerBadges'], [])
+        self.assertEqual([b['label'] for b in other['reviewBadges']], ['Minutes risk','Blowout risk'])
+        self.assertEqual([b['label'] for b in first['reviewBadges']], ['Blowout risk'])
+        self.assertEqual(second['reviewBadges'], [])
+        self.assertEqual(second['playerBadges'], [])
+        self.assertEqual([b['label'] for b in first['playerBadges']], ['Q','Forecast volatility','Minutes unverified'])
+        injury, _, minutes = first['playerBadges']
+        self.assertIn('Under 6.5 REB', injury['detail'])
+        self.assertNotIn('Over 6.5 AST', injury['detail'])
+        self.assertIn('A teammate could sit.', injury['detail'])
+        self.assertEqual(minutes['technical'].count('Incomplete rotation'), 1)
+        self.assertIn('Over 6.5 AST · Under 6.5 REB', minutes['detail'])
+        pd.testing.assert_frame_equal(self.rows, original)
+        self.rows = self.rows[self.rows.Play.eq('Over')]
+        self.assertEqual([b['label'] for b in self.payload()[1]['playerBadges']], ['Minutes unverified'])
+
+    def test_injury_popup_preserves_different_reasons_and_distinguishes_unchecked(self):
+        self.rows['Injury flag'] = ['Q','Q','Unchecked']
+        self.rows['Injury detail'] = ['A return hurts this Over.', 'An absence hurts this Under.', 'Report unavailable.']
+        other, first, second = self.payload()
+        self.assertEqual([(b['label'],b['color']) for b in other['playerBadges']], [('Q?','unchecked')])
+        warning, = first['playerBadges']
+        self.assertEqual(warning['label'], 'Q')
+        self.assertIn('Over 6.5 AST\nA return hurts this Over.', warning['detail'])
+        self.assertIn('Under 6.5 REB\nAn absence hurts this Under.', warning['detail'])
+        self.assertFalse(second['playerBadges'])
+        self.rows['Injury detail'] = 'One shared warning.'
+        self.assertEqual(self.payload()[1]['playerBadges'][0]['detail'].count('One shared warning.'), 1)
 
     def test_slate_uses_each_events_spread(self):
         self.rows['Event ID']='first'
@@ -102,4 +141,4 @@ class MinuteReviewTests(unittest.TestCase):
         rows=self.payload(review(),{'first':self.game,'second':dict(self.game,id='second')})
         self.assertEqual([[b['color'] for b in r['reviewBadges']] for r in rows],
              [['tabs-agrees'],['tabs-agrees','blowout'],['tabs-agrees']])
-        self.assertEqual([bool(r['volatilityBadge']) for r in rows], [False,True,False])
+        self.assertEqual([bool(r['playerBadges']) for r in rows], [False,True,False])
