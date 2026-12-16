@@ -1,0 +1,8 @@
+.saved-name>button {display:inline;border:0;background:transparent;padding:0;color:inherit;cursor:pointer;font:inherit;font-weight:650;text-decoration:underline dotted;text-underline-offset:4px}
+.saved-name>button:hover {background:transparent;color:var(--st-link-color,#247692)}
+.saved-preview {position:fixed;inset:auto;box-sizing:border-box;margin:0;max-height:90vh;width:min(305px,95vw);border-radius:.65rem;padding:.85rem 1rem;text-align:left;box-shadow:0 5px 20px #0003;border:1px solid #617284;background:#142733;color:#fff;white-space:normal;font-size:.93rem;line-height:1.5;pointer-events:none}
+.saved-preview>small,.saved-preview>strong {display:block;color:#d0e1ee}
+.saved-preview>strong {color:#fff;font-size:1rem;margin:3px 0}
+.saved-preview>div {display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin-top:9px}
+.saved-preview>div>span {background:#233f50;border-radius:.35rem;display:grid;font-size:.76rem;text-align:center;padding:.2rem;color:#cae7f0}
+.saved-preview b {font-size:.98rem;color:#fff;font-variant-numeric:tabular-nums}

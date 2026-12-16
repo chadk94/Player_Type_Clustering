@@ -16,7 +16,7 @@ from projection_presentation import PROJECTION_GAP_LABEL, PROJECTION_GAP_HELP, n
 from sportsbook_lines import comparison_style, PLAY_THRESHOLD_PCT, OVER_ONLY_QUOTE_BASES, MILESTONE_UNITS
 from todays_plays import edge_pick
 
-EDGE_TABLE_UI_VERSION = 'player_reviews_v3'
+EDGE_TABLE_UI_VERSION = 'news_watch_v1'
 
 PLAYER_PREVIEW_STATS = {'PTS': 'PTS', 'REB': 'REB', 'AST': 'AST', '3PM': 'FG3M',
                         'STL': 'STL', 'BLK': 'BLK', 'TOV': 'TOV', 'PF': 'PF', 'PRA': 'PRA'}

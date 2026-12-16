@@ -57,6 +57,25 @@ class NoPriceTests(TestCase):
             with patch.object(pm,'_kalshi',side_effect=TimeoutError):
                 self.assertEqual(pm.quote_no([p]),{})
 
+    def test_recover_nearby_asks_after_one_failed_market_lookup(self):
+        p=dict(self.p,stat='AST',line=8.5)
+        name='sample test jr'
+        with patch.object(pm,'_poly',return_value={(name,'AST',9):'123'}), \
+             patch.object(pm,'_books',return_value={'123':.99}), \
+             patch.object(pm,'_kalshi',side_effect=[TimeoutError(),{(name,8):.47}]) as fetch:
+            options=pm.quote_no([p])[p['id']]
+            self.assertEqual(fetch.call_count,2)
+            self.assertEqual([(o['n'],o['kind'],o['venue'],o['cents']) for o in options],
+                             [(9,'Exact','Polymarket',99),(8,'Nearby','Kalshi',47)])
+
+    def test_no_repeat_on_empty_market_or_when_sending_and_only_one_retry(self):
+        p=dict(self.p,no_refs=[dict(stat='PRA',n=25)])
+        for failure,sending,count in [(None,False,1),(TimeoutError,True,1),(TimeoutError,False,2)]:
+            with patch.object(pm,'_poly',return_value={}), \
+                 patch.object(pm,'_kalshi',return_value={},side_effect=failure) as fetch:
+                self.assertEqual(pm.quote_no([p],sending=sending),{})
+                self.assertEqual(fetch.call_count,count)
+
     def test_existing_quote_is_separate_from_alt_and_main(self):
         p=dict(self.p,no_refs=[dict(stat='PRA',n=25,start=self.p['start'])])
         request=Mock(side_effect=[dict(existing=[p['id']],noQuotes=True),dict(added=0,noSaved=1)])

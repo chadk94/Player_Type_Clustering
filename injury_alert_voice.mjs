@@ -110,6 +110,11 @@ export default function render({data, parentElement}) {
             }
         } catch { finish(true); }
     }
+    voice.watchAlert = text => {
+        if(!voice.enabled || !native || typeof text!=='string') return;
+        voice.queue.push({text});
+        speakNext();
+    };
     const scope = JSON.stringify(data.games);
     if (scope !== voice.scope) {
         stop();

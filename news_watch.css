@@ -1,0 +1,22 @@
+section,dialog{font:inherit;color:var(--st-text-color,CanvasText)}
+button,select{font:inherit;font-size:.9rem;color:inherit;background:var(--st-background-color,Canvas);border:1px solid var(--st-border-color,#8886);padding:.35rem .65rem;border-radius:.45rem;cursor:pointer}
+button:hover{border-color:#229781}button:disabled{opacity:.55;cursor:default}
+.primary{background:#126252;color:#fff;font-weight:650}
+small{display:block;opacity:.8;line-height:1.5;font-size:.84rem}
+.alert,.headline,.actions,.criteria{display:flex;gap:.6rem;align-items:center;flex-wrap:wrap}
+.headline{justify-content:space-between;font-size:1.05rem}
+.alert{margin:.3rem 0;border-left:4px solid #c89416;background:#deaa241c;padding:.6rem .8rem;font-size:.94rem}
+.alert.yes{border-color:#259477;background:#269c751a}.alert.no{border-color:#c44650;background:#c4465019}
+.alert span{flex:1}.alert button{font-size:.83rem}
+dialog{border:1px solid #8886;border-radius:.9rem;box-sizing:border-box;max-height:85vh;max-width:min(96vw,800px);background:var(--st-background-color,Canvas);box-shadow:0 15px 48px #0004;padding:1.25rem;line-height:1.45}
+dialog::backdrop{background:#14263466}
+h3{font-size:1.05rem;margin:1rem 0 .2rem}
+.criteria{margin:1.15rem 0}.criteria select:first-of-type{min-width:0;flex:1}
+dialog>.primary{margin-top:1.1rem} dialog .headline+div{margin-top:.8rem}
+.entry{display:grid;grid-template-columns:1fr 1.25fr minmax(9rem,.85fr);align-items:start;gap:1rem;margin:.6rem 0;padding:.75rem 1rem;border:1px solid var(--st-border-color,#8886);border-radius:.6rem;font-variant-numeric:tabular-nums;line-height:1.45}
+.actions{gap:.35rem;justify-content:flex-end}.actions button{font-size:.85rem}
+.clear,.failed,.pending{display:inline-block;font-size:.87rem;padding:.05rem .48rem;border-radius:.3rem}
+.clear{background:#d8f4e7;color:#105943}.failed,.failure{color:#a22133;background:#ffe9ec}.pending,.message{color:#734601;background:#fff1c9}
+.message{padding:.35rem .6rem;border-radius:.35rem}
+summary{cursor:pointer;font-size:.88rem;font-weight:600}details{margin:.4rem 0}
+@media(max-width:680px){.entry{grid-template-columns:1fr;gap:.5rem}.actions{justify-content:flex-start}.alert span{flex-basis:100%}.criteria select:first-of-type{flex-basis:80%}}

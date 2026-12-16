@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import render from '../edge_rating_table.mjs';
-import {CONFIDENCE_TIERS,saveConfidence,savedPlay,setPick} from '../play_storage.mjs';
+import {CONFIDENCE_TIERS,saveConfidence,savedPlay,setPick,heldPlay} from '../play_storage.mjs';
 
 // Minimal DOM for exercising the real component's event handlers without feeds.
 class Element {
@@ -79,7 +79,7 @@ function fixture(shared = false, reviews = false, picks = null) {
 }
 
 test('reverse control saves the selected side without changing model cells or sending',()=>{
-    Object.assign(globalThis,{CONFIDENCE_TIERS,saveConfidence,savedPlay,setPick,notifyPicks:()=>{}});
+    Object.assign(globalThis,{CONFIDENCE_TIERS,saveConfidence,savedPlay,setPick,heldPlay,notifyPicks:()=>{}});
     globalThis.localStorage={getItem(k){return this[k]??null;},setItem(k,v){this[k]=String(v);},removeItem(k){delete this[k];}};
     const pick={id:'under',player:'Guard',side:'Under',stat:'3PM',line:2.5,odds:110,edge:12,day:'2026-12-01',status:'Review'};
     const reversePick={...pick,id:'over',side:'Over',odds:-140,edge:-12,model_override:true,model_side:'Under'};

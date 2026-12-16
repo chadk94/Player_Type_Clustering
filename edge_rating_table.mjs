@@ -267,13 +267,18 @@ export default function({data, parentElement}) {
     }
     function updateChecks() {
         try {
-            for (const [group, {pick, inputs}] of selectors) {
+            for (const [group, {pick, inputs, watch}] of selectors) {
                 const saved = savedPlay(localStorage, pick.id);
+                const held = heldPlay(localStorage,pick.id);
+                watch.textContent = held ? 'Watching' : 'Watch';
+                watch.disabled = !!(saved?.jae_sent || saved?.confidence_edited===false);
+                watch.setAttribute('aria-pressed',String(held));
                 for (const [cents, input] of inputs) {
-                    input.checked = !!saved && Number(saved.confidence_cents ?? 5) === cents;
+                    input.disabled = held;
+                    input.checked = !held && !!saved && Number(saved.confidence_cents ?? 5) === cents;
                     input.parentElement.classList.toggle('selected', input.checked);
                 }
-                group.closest('tr').classList.toggle('saved-play', !!saved);
+                group.closest('tr').classList.toggle('saved-play', !!saved || held);
             }
         } catch { note.textContent = 'Allow site storage to save plays in this browser.'; }
     }
@@ -284,10 +289,13 @@ export default function({data, parentElement}) {
         for (const [i, th] of [...headers.cells].slice(1).entries()) {
             th.setAttribute('aria-sort', i === sort ? 'other' : 'none');
         }
-        let body;
+        let body, groupProjection;
         // The payload groups players by their best EV, then their props by EV.
         for (const row of data.rows) {
-            if (row.playerRowSpan) body = table.createTBody();
+            if (row.playerRowSpan) {
+                body = table.createTBody();
+                groupProjection = row.projection;
+            }
             const tr = body.insertRow();
             const saveCell = tr.insertCell();
             let pick = row.pick || row.reversePick;
@@ -299,7 +307,13 @@ export default function({data, parentElement}) {
                 reverse.disabled = !row.pick || !row.reversePick;
                 reverse.title = reverse.disabled ? 'Opposite price unavailable or excluded by your steals/blocks Under price limit.'
                     : 'Switch the side to save. Choose Lo, Med or Hi afterward; this does not send a play.';
-                const choice = {pick,inputs};
+                const watch = make('button','Watch');
+                watch.type='button';watch.className='watch-pick';
+                watch.title='Waiting on news · Choose a player who needs to be in or out. Nothing is sent.';
+                const snapshot=groupProjection;
+                const selection=()=>snapshot ? {...pick,projectionCard:snapshot,savedAt:Date.now()} : pick;
+                watch.onclick=()=>askForNews(selection());
+                const choice = {pick,inputs,watch};
                 function showChoice() {
                     choice.pick = pick;
                     const description = pick.player+' '+pick.side+' '+pick.line+' '+pick.stat;
@@ -308,6 +322,7 @@ export default function({data, parentElement}) {
                         ? 'Model favors '+pick.model_side+'. Model projection gap for this '+pick.side+': '+pick.edge.toFixed(2)+'%. Table ratings and flags describe the model’s side.'
                         : 'Side and price to save. Table ratings and flags describe the model’s side.';
                     group.setAttribute('aria-label','Save '+description);
+                    watch.setAttribute('aria-label','Waiting on news for '+description);
                     reverse.setAttribute('aria-label','Reverse side for '+pick.player+' '+pick.stat);
                     reverse.setAttribute('aria-pressed',String(!!pick.model_override));
                     for(const [cents,input] of inputs)
@@ -327,7 +342,7 @@ export default function({data, parentElement}) {
                     input.type = 'checkbox';
                     input.onchange = () => {
                         try {
-                            if (input.checked) saveConfidence(localStorage, pick, cents);
+                            if (input.checked) saveConfidence(localStorage, selection(), cents);
                             else {
                                 const saved = savedPlay(localStorage, pick.id);
                                 if (saved && Number(saved.confidence_cents ?? 5) === cents) setPick(localStorage, pick, false);
@@ -343,7 +358,7 @@ export default function({data, parentElement}) {
                     group.append(label);
                 }
                 selectors.set(group,choice);
-                saveChoice.append(choiceLabel,reverse);saveCell.append(saveChoice,group);
+                saveChoice.append(choiceLabel,watch,reverse);saveCell.append(saveChoice,group);
                 try {
                     if(row.reversePick && savedPlay(localStorage,row.reversePick.id) && (!row.pick || !savedPlay(localStorage,row.pick.id))) pick=row.reversePick;
                 } catch { /* Storage errors are shown by updateChecks. */ }

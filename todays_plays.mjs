@@ -168,6 +168,8 @@ export default function({data, parentElement, setStateValue}) {
     }
     function requestJae(type, connection, picks) {
         if(ui.jaePending) return;
+        if(type==='send' && picks.some(p=>heldPlay(localStorage,p.id) ||
+            savedPlay(localStorage,p.id)?.status!=='Confirmed')) {draw();return;}
         if(type==='alternates') connection=localStorage.getItem(connectionKey) || '';
         if(type==='send') picks=picks.map(p=>{
             const quotes=ui.altOptions?.[p.id]?.no_prices;
@@ -288,6 +290,12 @@ export default function({data, parentElement, setStateValue}) {
         dateSelect.value = ui.day;
         dateSelect.onchange = () => { ui.day=dateSelect.value; ui.message=''; resetExport(); draw(); };
         dateLabel.append(dateSelect); bar.append(dateLabel); root.append(bar);
+        const watching=watchRecords(localStorage).filter(r=>r.active && r.pick.day===ui.day);
+        if(watching.length) {
+            const show=button('Waiting on news ('+watching.length+')',()=>askForNews(null));
+            show.title='View private watches. These plays are excluded from sends.';
+            bar.append(show);
+        }
         const rows = picks.filter(p=>p.day===ui.day).sort((a,b)=>
             a.game.localeCompare(b.game) || b.edge-a.edge);
         const {unsent,edits,sent,ready}=deliveryGroups(rows,ui.altOptions,ui.noSelected,ui.noSynced);
@@ -358,6 +366,12 @@ export default function({data, parentElement, setStateValue}) {
                             } catch { storageFailure(); }
                         };
                         statusCell.append(check);
+                        if(plays===unsent) {
+                            const watch=button('Watch',()=>askForNews(p));
+                            watch.disabled=ui.jaeType==='send' && !!ui.jaePending;
+                            watch.setAttribute('aria-label','Move '+p.player+' '+prop+' to Waiting on news');
+                            statusCell.append(watch);
+                        }
                     }
                     const confidence=confidenceSelect('Confidence for '+p.player+' '+prop+' ('+p.book+')', false);
                     confidence.title='Price movement allowed from the main quoted price when sent';
@@ -372,7 +386,8 @@ export default function({data, parentElement, setStateValue}) {
                         } catch { storageFailure(); }
                     };
                     tr.insertCell().append(confidence);
-                    for (const text of [p.player,p.game,prop,(p.odds>0?'+':'')+p.odds]) {
+                    tr.insertCell().append(projectionName(p));
+                    for (const text of [p.game,prop,(p.odds>0?'+':'')+p.odds]) {
                         tr.insertCell().textContent=text;
                     }
                     if(p.model_override) {

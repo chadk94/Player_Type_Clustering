@@ -174,8 +174,19 @@ def quote_no(rows, *, sending=False):
         tokens.update(token for (name,s,n),token in markets.get(slug,{}).items()
                       if s==stat and name==player and token and (not sending or n in selected[pid,stat]))
     ids=sorted(tokens)
-    books=_batch({i:(_books,ids[i:i+100]) for i in range(0,len(ids),100)},2.5)
-    asks={k:v for b in books.values() for k,v in b.items()}
+    # A partial response can leave only the Polymarket line on screen.
+    # Retry failed Kalshi lookups once alongside the books, within the existing
+    # second deadline. Never override a successful empty market or retry sends.
+    followup={i:(_books,ids[i:i+100]) for i in range(0,len(ids),100)}
+    if not sending:
+        followup.update({key:job for key,job in jobs.items()
+                         if job[0] is _kalshi and key not in markets})
+    asks={}
+    for key, result in _batch(followup,2.5).items():
+        if isinstance(key,int):
+            asks.update(result)
+        else:
+            markets[key]=result
     out={}
     for (pid,stat),(p,key,slug,line) in targets.items():
         if not _event(p):

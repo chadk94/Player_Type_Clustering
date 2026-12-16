@@ -407,7 +407,8 @@ def render_shortlist(ui):
             result['error'] = str(exc) if isinstance(exc, ValueError) else 'Sharing is unavailable. Your browser list is still saved.'
         st.session_state[key+'_result'] = result
     js = (ROOT/'play_storage.mjs').read_text() + '\n' + (ROOT/'todays_plays.mjs').read_text()
-    component = shortlist_component(st.runtime.get_instance(), js, (ROOT/'todays_plays.css').read_text())
+    css = (ROOT/'todays_plays.css').read_text() + (ROOT/'play_projection.css').read_text()
+    component = shortlist_component(st.runtime.get_instance(), js, css)
     component(key=key, data=dict(
         today=datetime.now(ZoneInfo('America/Denver')).date().isoformat(), price_review_cents=PRICE_REVIEW_CENTS,
         jae=st.session_state.get(key+'_jae_reply'), result=st.session_state.get(key+'_result'), workbook=st.session_state.pop(key+'_workbook', None)),

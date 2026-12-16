@@ -55,6 +55,7 @@ from tabs_minutes_status import render_tabs_minutes_status
 from tabs_projection_review import add_tabs_projection_review, tabs_projection_coverage
 from minutes_blend import minutes_plan
 from todays_plays import render_shortlist
+from news_watch import monitor_watches, render_watch_ledger
 from projection_tabs import render_projection_pages
 from opinions import render_opinions
 import role_changes as roles
@@ -165,10 +166,14 @@ def render_injury_voice(game_ids, report=None, messages=()):
 def render_edge_injuries(ui, game, games, roster, projections, bundle):
     now = pd.Timestamp.now(tz='UTC')
     upcoming = [g for g in games if g['GameTimeUTC'] > now]
+    watching = st.session_state.get('news_watch_active', False)
     if not upcoming:
         st.session_state.pop('injury_alert_history', None)
         st.session_state.pop('tabs_news_history', None)
-        st.session_state.pop('tabs_news_last', None)
+        if watching:
+            render_tabs_news()
+        else:
+            st.session_state.pop('tabs_news_last', None)
         render_injury_voice(())
         return
     selected = game if game is not None and game['GameTimeUTC'] > now else None
@@ -192,11 +197,13 @@ def render_edge_injuries(ui, game, games, roster, projections, bundle):
         del history[old_id]
     if not selected and not active_ids:
         with controls:
+            if watching:
+                render_tabs_news()
             render_injury_voice(())
         return
     use_tabs = bool(active_ids) and st.session_state.get('tabs_minutes_mode') != 'CSV upload'
     with controls:
-        news = recent_news(render_tabs_news(), now) if use_tabs else {}
+        news = recent_news(render_tabs_news(), now) if use_tabs or watching else {}
     news_history = st.session_state.setdefault('tabs_news_history', {})
     for old_key in news_history.keys() - {alert_key(g) for g in upcoming}:
         del news_history[old_key]
@@ -1897,6 +1904,9 @@ def render_live_dashboard(ui, roster):
                         selected_stats.append(stat)
             plays_only = ui.checkbox('Only show positive-EV plays',value=True,key='edges_plays_only')
             review_view = ui.pills('Play review',REVIEW_VIEWS,default='All plays',selection_mode='single',key='edges_review_view') or 'All plays'
+            if review_view == 'Waiting on news':
+                render_watch_ledger(edge_date)
+                ui.caption('Automatic injury flags for the selected game appear below. Your watchlist covers every game.')
             with ui.expander('Display options & flag guide', expanded=False):
                 ui.caption('Prices refresh hourly while the app is open. Refresh sportsbook lines checks this game early. Game projection details shows the quote times.')
                 ui.caption('Positive EV qualifies a play. We compare both quoted sides and rank players by their highest expected return per $100 risked. Pushes return the stake. Projection gap is under Show extra columns. More robust plays retains the minutes, role, injury and Tabs checks across all games. Steals and blocks Unders still require −160 or better.')
@@ -2100,6 +2110,7 @@ def render_live_dashboard(ui, roster):
                      report, injury_report_feed().invalidate, bundle=approved_bundle)
 
     with pages_panel:
+        monitor_watches(tabs_games, game_roster_on, edge_injury_report)
         render_projection_pages(ui, roster, [
             render_player_page, render_best_matchups_page, render_edges_page,
             lambda: render_shortlist(ui), render_team_page,

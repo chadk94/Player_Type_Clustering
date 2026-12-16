@@ -100,6 +100,9 @@ td .review-badge { white-space:nowrap; }
 .saved-play td:first-child { box-shadow: inset 3px 0 var(--st-primary-color, #25785c); }
 .confidence-checks { display: inline-flex; gap: .25rem; }
 .save-side { display: flex; align-items: center; justify-content: space-between; gap: .4rem; margin-bottom: .2rem; font-size: .875rem; }
+td button.watch-pick { width:auto; font-size:.8rem; padding:.1rem .35rem; border:1px solid var(--st-border-color,#8886); border-radius:.4rem; text-decoration:none; }
+td button.watch-pick:hover, td button.watch-pick[aria-pressed="true"] { background:#fff0c8; color:#744100; }
+td button.watch-pick:disabled { opacity:.45; cursor:default; }
 td button.reverse-pick { width: auto; padding: 0 .4rem; font-size: 1.25rem; line-height: 1.15; text-decoration: none; border: 1px solid var(--st-border-color, #8886); border-radius: .3rem; }
 td button.reverse-pick[aria-pressed="true"] { color: #764100; background: #fff0c8; }
 td button.reverse-pick:disabled { opacity: .35; cursor: not-allowed; }
