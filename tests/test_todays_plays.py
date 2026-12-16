@@ -79,6 +79,13 @@ class TodaysPlaysTests(unittest.TestCase):
         for quote in [True,{}, {'odds':0,'quoted':'x'}, {'odds':-150,'quoted':[]}, {'odds':-150,'quoted':''}]:
             with self.assertRaises(ValueError): clean_picks(self.day,[dict(p,send_quote=quote)])
 
+    def test_old_warnings_skip_invalid_duplicate_and_unrequested_picks(self):
+        from todays_plays import older_review_picks
+        pick = self.pick()
+        request = dict(day=self.day, recheck=[pick['id']],
+                       picks=[dict(pick, line=15.5), pick, pick, self.pick(book='DraftKings')])
+        self.assertEqual([p['id'] for p in older_review_picks(request)], [pick['id']])
+
     def test_reverse_uses_opposite_odds_identity_and_negative_model_edge(self):
         from todays_plays import clean_picks
         original = self.row.copy(deep=True)

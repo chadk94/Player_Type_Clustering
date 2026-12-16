@@ -260,6 +260,12 @@ export function projectionName(p,previews) {
     }
     const match=previews?.find(q=>q.event===p.event && q.day===p.day && q.book===p.book && q.game===p.game);
     paint(match?.cards?.[String(p.player_id)],Array.isArray(previews) && !match && p.event && p.player_id);
+    bindPlayTip(name,tip);
+    holder.append(name,tip);
+    return holder;
+}
+
+export function bindPlayTip(name,tip) {
     function position() {
         const r=name.getBoundingClientRect();
         tip.style.left=Math.max(6,Math.min(r.left,innerWidth-tip.offsetWidth-8))+'px';
@@ -277,6 +283,4 @@ export function projectionName(p,previews) {
     name.onfocus=name.onclick=open;
     name.onblur=close;
     name.onkeydown=e=>{if(e.key==='Escape')close();};
-    holder.append(name,tip);
-    return holder;
 }

@@ -34,3 +34,9 @@ td small {display:block;margin-top:.25rem}
 .sent > small {display:block;margin:.5rem}
 .sent td:first-child {font-weight:650}
 .ready td:first-child {box-shadow:inset 3px 0 #299363;background:rgba(35,150,95,.12)}
+.play-warnings {display:flex;flex-wrap:wrap;gap:.27rem;max-width:13rem;margin-top:.45rem}
+.play-warnings small {flex-basis:100%;font-size:.76rem;opacity:.78;margin:0}
+.play-warnings button {font-size:.8rem;line-height:1.35;font-weight:650;border:0;border-radius:.3rem;padding:.18rem .42rem;cursor:help}
+.play-warnings button:hover {box-shadow:inset 0 0 0 1px currentColor}
+.play-warnings .warning-tip {width:min(25rem,95vw);white-space:pre-line;line-height:1.45}
+.play-warnings .warning-tip strong {font-size:.9rem;margin:0 0 .4rem;color:#d7ecf8}

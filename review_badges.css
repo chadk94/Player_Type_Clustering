@@ -1,0 +1,13 @@
+.review-minutes { color:#713a00; background:#ffdfad; }
+.review-blowout { color:#842815; background:#ffded2; }
+.review-volatility { color:#694000; background:#ffe8af; }
+.review-negative-ev { color:#8c2037; background:#ffe0e7; border:1px solid #d78a9a; }
+.review-role { color:#56249b; background:#eadcff; }
+.review-injury { color:#134f91; background:#d4eaff; }
+.review-tabs { color:#713f12; background:#fef08a; }
+.review-tabs-agrees { color:#175538; background:#d7eee1; }
+.review-tabs-neutral { color:#535b67; background:#e8eaee; }
+.review-history { color:#8c2037; background:#ffe0e7; }
+.review-history-support { color:#175538; background:#d7eee1; }
+.review-unchecked { color:#535b67; background:#e8eaee; }
+.review-clear { color:#175538; background:#d7eee1; }

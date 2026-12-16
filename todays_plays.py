@@ -334,6 +334,22 @@ def start_jae_action(state, action, executor=None):
     return True
 
 
+def older_review_picks(action):
+    """One outdated local record must not suppress other players' private warnings."""
+    day = valid_day(action['day'])
+    requested = set(action['recheck'][:MAX_PLAYS])
+    picks = []
+    for raw in action['picks'][:MAX_PLAYS]:
+        if not isinstance(raw, dict) or raw.get('id') not in requested:
+            continue
+        try:
+            picks.extend(clean_picks(day, [raw]))
+        except ValueError:
+            continue
+        requested.discard(raw['id'])
+    return picks
+
+
 def collect_jae_action(state):
     pending = state.get('jae_action_job')
     if not pending or not pending[1].done():
@@ -367,7 +383,7 @@ def poll_jae_action():
 
 
 @st.fragment(key='todays_plays')
-def render_shortlist(ui, previews=None):
+def render_shortlist(ui, previews=None, recheck=None):
     collect_jae_action(st.session_state)
     ui.subheader("Today's Plays")
     key = 'todays_plays_list'
@@ -387,7 +403,14 @@ def render_shortlist(ui, previews=None):
         action = st.session_state.get(key, {}).get('jae') or {}
         if isinstance(action, dict) and action.get('type') == 'alternates':
             st.session_state[key+'_matchups'] = action.get('matchups')
-        start_jae_action(st.session_state, action)
+        started = start_jae_action(st.session_state, action)
+        if started and recheck and action['type'] == 'alternates' and action.get('recheck'):
+            try:
+                picks = older_review_picks(action)
+                older = st.session_state.setdefault(key+'_rechecks', {})
+                older.update(recheck(picks))
+            except (KeyError, TypeError, ValueError, IndexError, AttributeError):
+                pass  # Incomplete checks must not interrupt prices or sends.
 
     def on_matchups():
         st.session_state[key+'_matchups'] = st.session_state.get(key, {}).get('matchups')
@@ -412,10 +435,11 @@ def render_shortlist(ui, previews=None):
             result['error'] = str(exc) if isinstance(exc, ValueError) else 'Sharing is unavailable. Your browser list is still saved.'
         st.session_state[key+'_result'] = result
     js = (ROOT/'play_storage.mjs').read_text() + '\n' + (ROOT/'todays_plays.mjs').read_text()
-    css = (ROOT/'todays_plays.css').read_text() + (ROOT/'play_projection.css').read_text()
+    css = (ROOT/'todays_plays.css').read_text() + (ROOT/'play_projection.css').read_text() + (ROOT/'review_badges.css').read_text()
     component = shortlist_component(st.runtime.get_instance(), js, css)
     component(key=key, data=dict(
         previews=previews(key) if previews else None,
+        rechecks=st.session_state.get(key+'_rechecks', {}),
         today=datetime.now(ZoneInfo('America/Denver')).date().isoformat(), price_review_cents=PRICE_REVIEW_CENTS,
         jae=st.session_state.get(key+'_jae_reply'), result=st.session_state.get(key+'_result'), workbook=st.session_state.pop(key+'_workbook', None)),
         on_action_change=on_action, on_excel_change=on_excel, on_jae_change=on_jae,

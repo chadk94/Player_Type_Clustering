@@ -55,9 +55,15 @@ class MinuteReviewTests(unittest.TestCase):
         self.assertEqual([bool(r['playerBadges']) for r in result], [False,True,False])
         self.assertEqual(result[1]['playerBadges'][0]['label'], 'Forecast volatility')
         self.assertIn('5.0 min',result[1]['playerBadges'][0]['detail'])
+        # Both props retain volatility at selection, while only Overs carry blowout risk.
+        self.assertEqual([[w['color'] for w in r['pickWarnings']] for r in result],
+                         [['blowout'], ['volatility','blowout'], ['volatility']])
+        self.assertEqual([[w['color'] for w in r['reverseWarnings']] for r in result],
+                         [[], ['volatility'], ['blowout','volatility']])
         for r in result:
             r['reviewBadges'] = r['reviewBadges'][:1]
             r['playerBadges'] = []
+            r['pickWarnings'] = r['reverseWarnings'] = []
         self.assertEqual(result,baseline)
         pd.testing.assert_frame_equal(self.rows,original)
         pd.testing.assert_frame_equal(self.projections,before)
@@ -107,6 +113,11 @@ class MinuteReviewTests(unittest.TestCase):
         self.assertEqual(second['reviewBadges'], [])
         self.assertEqual(second['playerBadges'], [])
         self.assertEqual([b['label'] for b in first['playerBadges']], ['Q','Forecast volatility','Minutes unverified'])
+        self.assertNotIn('Q', [b['label'] for b in first['pickWarnings']])
+        self.assertEqual([b['label'] for b in second['pickWarnings']],
+                         ['Minutes unverified','Q','Forecast volatility'])
+        self.assertEqual(second['pickWarnings'][1]['detail'], 'A teammate could sit.')
+        self.assertNotIn('Q', [b['label'] for b in second['reverseWarnings']])
         injury, _, minutes = first['playerBadges']
         self.assertIn('Under 6.5 REB', injury['detail'])
         self.assertNotIn('Over 6.5 AST', injury['detail'])
@@ -129,6 +140,22 @@ class MinuteReviewTests(unittest.TestCase):
         self.assertFalse(second['playerBadges'])
         self.rows['Injury detail'] = 'One shared warning.'
         self.assertEqual(self.payload()[1]['playerBadges'][0]['detail'].count('One shared warning.'), 1)
+
+    def test_private_flags_skip_positive_and_neutral_and_check_price_on_chosen_side(self):
+        self.rows['Tabs projection flag'] = ['Neutral','OPPOSES','Agrees']
+        self.rows['History flag'] = ['SUPPORTS','HISTORY','SUPPORTS']
+        self.rows['Role flag'] = ['Clear','ROLE','Unchecked']
+        self.rows['Minutes flag'] = ['Clear','MIN','Clear']
+        self.rows['Exp. P(over)'] = [.7,.3,.6]
+        self.rows['Exp. P(under)'] = [.3,.7,.4]
+        self.rows['Exp. P(push)'] = 0.
+        other, first, second = self.payload()
+        self.assertEqual([b['label'] for b in other['pickWarnings']], ['ROLE?', 'Blowout risk'])
+        self.assertEqual([b['label'] for b in first['pickWarnings']], ['Blowout risk'])
+        self.assertEqual([b['label'] for b in second['pickWarnings']],
+                         ['Minutes risk','ROLE','Tabs disagrees','History −'])
+        self.assertEqual([b['label'] for b in second['reverseWarnings']], ['Negative EV','Blowout risk'])
+        self.assertIn('Over 6.5 REB', second['reverseWarnings'][0]['detail'])
 
     def test_slate_uses_each_events_spread(self):
         self.rows['Event ID']='first'

@@ -57,7 +57,7 @@ from tabs_projection_review import add_tabs_projection_review, tabs_projection_c
 from minutes_blend import minutes_plan
 from todays_plays import render_shortlist
 from news_watch import monitor_watches, render_watch_ledger
-from play_previews import preview_game, preview_batch
+from play_previews import preview_frames, preview_cards, preview_batch, recheck_saved_plays
 from projection_tabs import render_projection_pages
 from opinions import render_opinions
 import role_changes as roles
@@ -1733,9 +1733,9 @@ def render_live_dashboard(ui, roster):
             game, games = st.session_state.get('edges_alert_context', (None, fallback))
         render_edge_injuries(ui, game, games, roster, projections, approved_bundle)
 
-    def reviewed_game(edges, combined, game, base, book, api_key):
+    def reviewed_game(edges, combined, game, base, book, api_key, *, cached_lines=None):
         refs, info, stamp, passing = edge_review_inputs(game, roster, base, approved_bundle, logs, matched_players)
-        cases = source_minutes_cases(game, book, api_key)
+        cases = source_minutes_cases(game, book, api_key, cached_lines)
         now = pd.Timestamp.now(tz='UTC')
         key = (edges, combined, game, refs, info, stamp, passing, cases, now.year, now.month < 7)
         def calculate_review():
@@ -1751,14 +1751,17 @@ def render_live_dashboard(ui, roster):
         result['Review captured UTC'] = now.isoformat()
         return add_tabs_projection_review(result, st.session_state.get('tabs_minutes_reference'), game, now)
 
-    def source_minutes_cases(game, book, api_key):
+    def source_minutes_cases(game, book, api_key, cached_lines):
         cases = {}
         event = {**game, 'commence_time':game['GameTimeUTC'].isoformat()}
         for mode in ('yours','tabs'):
             base, before = game_frames(game['Away'], game['Home'], game['GameTimeUTC'], mode)
             valid_teams = base.loc[base['Minutes blend status'].str.startswith('50/50'), 'Team'].unique()
             if len(valid_teams):
-                final = team_projection_preview(ProjectionNotes(), before, event, book, api_key, team_rates)
+                if cached_lines is None:
+                    final = team_projection_preview(ProjectionNotes(), before, event, book, api_key, team_rates)
+                else:
+                    final = team_projection_from_lines(ProjectionNotes(), before, event, book, team_rates, cached_lines)
                 cases[mode] = final.loc[final.Team.isin(valid_teams)].copy()
         return cases
 
@@ -2131,12 +2134,20 @@ def render_live_dashboard(ui, roster):
 
     with pages_panel:
         @lru_cache(maxsize=48)
-        def load_play_preview(event, day, game, book, minute):
+        def load_play_frames(event, day, game, book, minute):
             query = dict(event=event, day=day, game=game, book=book)
-            return preview_game(query, get_odds_api_key(), lambda day: today_schedule(SEASON,day),
+            return preview_frames(query, get_odds_api_key(), lambda day: today_schedule(SEASON,day),
                 game_frames, lambda before,event,book,lines: team_projection_from_lines(
-                    ProjectionNotes(),before,event,book,team_rates,lines), now=pd.Timestamp.now(tz='UTC'),
+                    ProjectionNotes(),before,event,book,team_rates,lines), now=pd.Timestamp.now(tz='UTC'))
+        @lru_cache(maxsize=48)
+        def load_play_preview(event, day, game, book, minute):
+            return preview_cards(event, load_play_frames(event, day, game, book, minute),
                 starters=lambda game: starting_fives(game, approved_bundle, lineup_matches))
+        def recheck_plays(picks):
+            now = pd.Timestamp.now(tz='UTC')
+            return recheck_saved_plays(picks, lambda *args: load_play_frames(*args, int(now.timestamp() // 60)),
+                reviewed_game, get_odds_api_key(), st.session_state.get('nba_minutes_link', {}).get('forecast_review'),
+                probability_context, now)
         def saved_cards(key):
             minute = int(pd.Timestamp.now(tz='UTC').timestamp() // 60)
             return preview_batch(st.session_state.get(key + '_matchups'),
@@ -2144,6 +2155,6 @@ def render_live_dashboard(ui, roster):
         monitor_watches(tabs_games, game_roster_on, edge_injury_report, saved_cards)
         render_projection_pages(ui, roster, [
             render_player_page, render_best_matchups_page, render_edges_page,
-            lambda: render_shortlist(ui, saved_cards), render_team_page,
+            lambda: render_shortlist(ui, saved_cards, recheck_plays), render_team_page,
             lambda: render_archetypes_page(ui, roster), render_roles_page, opinions_page,
         ], background_edges=edge_alerts)

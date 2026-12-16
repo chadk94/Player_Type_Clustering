@@ -311,7 +311,11 @@ export default function({data, parentElement}) {
                 watch.type='button';watch.className='watch-pick';
                 watch.title='Waiting on news · Choose a player who needs to be in or out. Nothing is sent.';
                 const snapshot=groupProjection;
-                const selection=()=>snapshot ? {...pick,projectionCard:snapshot,savedAt:Date.now()} : pick;
+                const selection=()=>{
+                    const warnings=pick.model_override ? row.reverseWarnings : row.pickWarnings;
+                    if(!snapshot && !warnings) return pick;
+                    return {...pick,projectionCard:snapshot,savedAt:Date.now(),savedWarnings:warnings};
+                };
                 watch.onclick=()=>askForNews(selection());
                 const choice = {pick,inputs,watch};
                 function showChoice() {

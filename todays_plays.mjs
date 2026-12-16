@@ -97,6 +97,47 @@ export function withNoReferences(p, quotes, selected) {
     return refs.length ? {...p,no_refs:refs} : p;
 }
 
+// Keep private review text and full player cards out of outgoing requests.
+export function playTerms({savedWarnings,projectionCard,...terms}) {
+    return terms;
+}
+
+export function appendPlayWarnings(cell, pick, recheck) {
+    const saved=Array.isArray(pick.savedWarnings);
+    const badges=saved ? pick.savedWarnings : recheck?.odds===pick.odds ? recheck.warnings : null;
+    if(!badges?.length) return;
+    const group=document.createElement('div');
+    group.className='play-warnings';
+    const stamp=saved ? pick.savedAt : recheck.at;
+    const clock=stamp ? ' · '+new Date(stamp).toLocaleTimeString('en-US',{
+        timeZone:'America/Denver',hour:'numeric',minute:'2-digit'})+' MT' : '';
+    const source=(saved?'At selection':'Rechecked')+clock;
+    group.setAttribute('role','group');
+    group.setAttribute('aria-label',pick.player+' '+pick.side+' '+pick.line+' '+pick.stat+' · '+source);
+    const when=document.createElement('small');
+    when.textContent=source;
+    group.append(when);
+    for(const {label,color,detail} of badges) {
+        const chip=document.createElement('button'), tip=document.createElement('div');
+        chip.type='button';
+        chip.textContent=label;
+        chip.className='review-'+color;
+        chip.title='';
+        chip.setAttribute('aria-label',label+' · '+source+' · '+detail);
+        tip.setAttribute('popover','manual');
+        tip.setAttribute('role','tooltip');
+        tip.className='saved-preview warning-tip';
+        const heading=document.createElement('strong');
+        heading.textContent=label+' · '+source;
+        const body=document.createElement('span');
+        body.textContent=detail;
+        tip.append(heading,body);
+        bindPlayTip(chip,tip);
+        group.append(chip,tip);
+    }
+    cell.append(group);
+}
+
 export default function({data, parentElement, setStateValue}) {
     const root = parentElement.querySelector('section');
     const ui = parentElement.playsUI ||= {day: data.today, pending: null};
@@ -132,7 +173,7 @@ export default function({data, parentElement, setStateValue}) {
             ui.pending = crypto.randomUUID();
             ui.message = '';
             setStateValue('action', {type, nonce: ui.pending, owner:saved.owner, day:ui.day,
-                                     picks: type === 'publish' ? picks : undefined});
+                                     picks: type === 'publish' ? picks.map(playTerms) : undefined});
             draw();
         } catch { storageFailure(); }
     }
@@ -184,8 +225,12 @@ export default function({data, parentElement, setStateValue}) {
             ui.altFeedback=null;
         } else ui.jaeFeedback = null;
         if (type === 'connect') ui.jaeCandidate = connection;
-        const request={type, nonce:ui.jaePending, day:ui.day, connection, picks};
-        if(type==='alternates')request.matchups=previewGames(allPicks(localStorage),ui.day);
+        const request={type, nonce:ui.jaePending, day:ui.day, connection, picks:picks.map(playTerms)};
+        if(type==='alternates') {
+            request.matchups=previewGames(allPicks(localStorage),ui.day);
+            request.recheck=picks.filter(p=>!Array.isArray(p.savedWarnings) && !p.jae_sent &&
+                p.confidence_edited!==false && data.rechecks?.[p.id]?.odds!==p.odds).map(p=>p.id);
+        }
         setStateValue('jae',request);
         draw();
     }
@@ -390,7 +435,9 @@ export default function({data, parentElement, setStateValue}) {
                         } catch { storageFailure(); }
                     };
                     tr.insertCell().append(confidence);
-                    tr.insertCell().append(projectionName(p,data.previews));
+                    const playerCell=tr.insertCell();
+                    playerCell.append(projectionName(p,data.previews));
+                    appendPlayWarnings(playerCell,p,data.rechecks?.[p.id]);
                     for (const text of [p.game,prop,(p.odds>0?'+':'')+p.odds]) {
                         tr.insertCell().textContent=text;
                     }
@@ -525,7 +572,7 @@ export default function({data, parentElement, setStateValue}) {
                 excel = button(ui.exportNonce ? 'Preparing Excel…' : 'Download Excel', () => {
                     ui.exportNonce = crypto.randomUUID();
                     ui.workbook = null;
-                    setStateValue('excel', {nonce: ui.exportNonce, day: ui.day, picks: rows});
+                    setStateValue('excel', {nonce: ui.exportNonce, day: ui.day, picks: rows.map(playTerms)});
                     draw();
                 });
                 excel.disabled = !!ui.exportNonce;

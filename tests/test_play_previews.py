@@ -4,7 +4,7 @@ from unittest.mock import Mock, patch
 import pandas as pd
 
 from import_minutes import TEAM_IDS
-from play_previews import preview_game, preview_batch
+from play_previews import preview_game, preview_batch, recheck_saved_plays
 
 
 class PreviewTests(TestCase):
@@ -70,6 +70,28 @@ class PreviewTests(TestCase):
         self.project.return_value=(None,pd.concat([self.frame,self.frame]))
         with patch('play_previews.cached_feed',side_effect=[None,[],None,[self.event]]):
             self.assertEqual(self.result(),{})
+
+    def test_existing_plays_recheck_exact_side_in_one_game_without_fetching_new_odds(self):
+        game=dict(self.event, Away='ATL', Home='CHI', GameTimeUTC=self.tip)
+        pick=dict(self.query,player_id=12,player='Example',stat='REB',id='a',line=5.5,odds=-110,side='Under')
+        picks=[pick,dict(pick,id='b',side='Over',line=4.5),dict(pick,id='c',player_id=13)]
+        frames = Mock(return_value=dict(game=game,base=self.frame,final=self.frame,lines={}))
+        prices=dict(self.event,bookmakers=[dict(key='fanduel',markets=[dict(key='player_rebounds',
+            last_update=self.now.isoformat(),outcomes=[dict(name=side,description='Example',point=5.5,
+            price=-110) for side in ('Over','Under')])])])
+        review=Mock(side_effect=lambda rows,*args,**kw:rows.assign(**{'Injury flag':['Q','Clear'],
+            'Injury detail':['Teammate may sit',''], 'Role flag':['ROLE','ROLE']}))
+        with patch('play_previews.cached_feed',return_value=prices), patch('sportsbook_lines.read_feed') as paid:
+            result=recheck_saved_plays(picks,frames,review,'test',None,{},self.now)
+        paid.assert_not_called()
+        frames.assert_called_once_with('test-game','2026-12-01','ATL @ CHI','FanDuel')
+        self.assertEqual(review.call_count,1)
+        self.assertEqual(review.call_args.kwargs['cached_lines'],{})
+        self.assertEqual(review.call_args.args[0].Play.tolist(),['Under','Over'])
+        self.assertEqual(set(result),{'a','b'})
+        self.assertIn('Q',[b['label'] for b in result['a']['warnings']])
+        self.assertIn('ROLE',[b['label'] for b in result['a']['warnings']])
+        self.assertEqual([b['label'] for b in result['b']['warnings']],['Price checks pending'])
 
     def test_empty_prices_get_schedule_only_and_starter_source(self):
         with patch('play_previews.cached_feed',return_value=None):

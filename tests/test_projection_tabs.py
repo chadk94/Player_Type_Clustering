@@ -73,6 +73,29 @@ class ProjectionTabsTests(unittest.TestCase):
         self.assertEqual(card['role'], 'Secondary Playmaker')
         self.assertEqual(len(card['stats']) + len(card['details']), 19)
 
+    def test_older_play_review_uses_the_dashboard_without_fetching_prices(self):
+        case = self.case
+        start = pd.Timestamp.now(tz='UTC') + pd.Timedelta(hours=3)
+        case.schedule.return_value = pd.DataFrame([
+            dict(TEAM_ID=fixtures.TEAM_IDS[team], Opponent=opp, Venue=venue,
+                 GameTimeUTC=start, GameStatus='Scheduled')
+            for team, opp, venue in [('NOP','NYK','home'),('NYK','NOP','away')]])
+        pick = dict(event='sample', book='FanDuel', game='NYK @ NOP',
+                    day=str(start.tz_convert('America/Denver').date()), id='older',
+                    player='Jeremiah Fears', player_id=1642847, side='Over', stat='AST',
+                    line=5.5, odds=-110)
+        checked = {}
+        def capture(ui, previews, recheck):
+            checked.update(recheck([pick]))
+        with patch.object(fixtures.dashboard, 'render_shortlist', side_effect=capture):
+            case.app.run()
+            case.assert_no_errors()
+        self.assertEqual(checked['older']['odds'], -110)
+        labels = [badge['label'] for badge in checked['older']['warnings']]
+        self.assertIn('Price checks pending', labels)
+        self.assertIn('Minutes unverified', labels)
+        fixtures.dashboard.read_feed.assert_not_called()
+
     def test_player_minutes_and_archetype_filter_survive_navigation(self):
         case = self.case
         select = case.app.selectbox(key='projection_player')

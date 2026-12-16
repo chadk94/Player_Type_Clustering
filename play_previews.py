@@ -1,18 +1,24 @@
 """On-demand, game-level lookup for saved plays. Never submit a pick or fetch new odds."""
+from collections import defaultdict
 from datetime import date
+from math import isfinite
 import re
 
 import pandas as pd
 import requests
 
-from edge_rating_table import player_projection_cards
+from edge_minutes_flags import forecast_index, minute_context, minutes_badges
+from edge_rating_table import player_projection_cards, review_badges, warning_snapshot
+from edge_review import SCENARIO_STATS
 from import_minutes import TEAM_IDS
-from saved_sportsbook_lines import cached_feed
+from live_projections import name_key
+from prop_distributions import prop_quote
+from saved_sportsbook_lines import SAVED, cached_feed
 from sportsbook_edges import scheduled_book_games
-from sportsbook_lines import BOOKS, OddsFeedError
+from sportsbook_lines import BOOKS, OddsFeedError, game_quotes, projection_markets
 
 
-def preview_game(query, api_key, schedule_on, project, adjust, *, now, starters=None):
+def preview_frames(query, api_key, schedule_on, project, adjust, *, now):
     day = date.fromisoformat(query['day'])
     event_id, book = query['event'], BOOKS[query['book']]
     if (not re.fullmatch('[a-zA-Z0-9_-]{1,120}', event_id)
@@ -51,7 +57,7 @@ def preview_game(query, api_key, schedule_on, project, adjust, *, now, starters=
             game = dict(Away=away, Home=home, GameTimeUTC=starts[0])
     if game is None:
         return {}
-    _, before = project(game['Away'], game['Home'], game['GameTimeUTC'])
+    base, before = project(game['Away'], game['Home'], game['GameTimeUTC'])
     event = {**game, 'commence_time': game['GameTimeUTC'].isoformat()}
     final = before
     if lines:
@@ -60,6 +66,18 @@ def preview_game(query, api_key, schedule_on, project, adjust, *, now, starters=
         except (KeyError, TypeError, ValueError, IndexError, AttributeError, OddsFeedError):
             # A missing spread or team rate cannot erase the player projection.
             final = before
+    return dict(game=game, base=base, final=final, lines=lines or {})
+
+
+def preview_game(query, api_key, schedule_on, project, adjust, *, now, starters=None):
+    frames = preview_frames(query, api_key, schedule_on, project, adjust, now=now)
+    return preview_cards(query['event'], frames, starters)
+
+
+def preview_cards(event_id, frames, starters=None):
+    if not frames:
+        return {}
+    game, final = frames['game'], frames['final']
     groups = starters(game) if starters else {}
     cards = {}
     unique = final[~final['PLAYER_ID'].duplicated(keep=False)]
@@ -100,3 +118,72 @@ def preview_batch(queries, fetch):
             cards = {}
         results.append(dict(q, cards=cards))
     return results
+
+
+def recheck_saved_plays(picks, load_frames, review, api_key, forecasts, probability_context, now):
+    """One-time review for older picks without saved flags, using only saved prices."""
+    by_game = defaultdict(list)
+    for p in picks:
+        by_game[p['event'], p['day'], p['game'], p['book']].append(p)
+    result = {}
+    for key, group in list(by_game.items())[:32]:
+        event, day, matchup, label = key
+        try:
+            frames = load_frames(*key)
+            if not frames:
+                continue
+            game, final = frames['game'], frames['final']
+            book = BOOKS[label]
+            players = final[~final.PLAYER_ID.duplicated(keep=False)].set_index('PLAYER_ID', drop=False)
+            # A different market or moving line must never supply the price-adjusted checks.
+            payload = cached_feed(f'/events/{event}/odds', api_key, bookmakers=book,
+                                  markets=projection_markets(book), oddsFormat='american') if api_key else None
+            prices = {}
+            if payload and all(payload.get(k) == game.get(k) and game.get(k)
+                               for k in ('id','home_team','away_team')):
+                prices = game_quotes(payload, final.Player, book, now=now)
+            rows = []
+            for p in group:
+                pid, stat, side = p['player_id'], p['stat'], p['side']
+                if pid not in players.index:
+                    continue
+                player = players.loc[pid]
+                if ({player.Team, player.Opponent} != set(matchup.split(' @ '))
+                        or player.get('Event ID', event) != event or player.Player != p['player']):
+                    continue
+                mean = player[SCENARIO_STATS[stat]]
+                if not isfinite(mean) or not player['Projected minutes'] > 0:
+                    continue
+                implied = float('nan')
+                quotes = prices.get(name_key(player.Player))
+                if quotes is not None:
+                    matching = quotes.loc[quotes.Stat.eq(stat) & quotes['Book line'].eq(p['line'])
+                        & quotes[side+' odds'].eq(p['odds']) & quotes['Market status'].isin(['Current', SAVED])]
+                    if len(matching) == 1:
+                        implied = matching['Book implied total'].iloc[0]
+                row = dict(PLAYER_ID=pid, Team=player.Team, Opponent=player.Opponent, Player=player.Player,
+                           Stat=stat, Play=side, Projected=mean, pick_id=p['id'], **{
+                           'Projected minutes':player['Projected minutes'], 'Book line':p['line'],
+                           'Book implied total':implied, side+' odds':p['odds'], 'Market status':SAVED})
+                row.update(prop_quote(player, row, probability_context.get(pid)))
+                rows.append(row)
+            if not rows:
+                continue
+            reviewed = review(pd.DataFrame(rows), final, game, frames['base'], book, api_key,
+                              cached_lines=frames['lines'])
+            context = minute_context(final)
+            history = forecast_index(forecasts, day)
+            for _, row in reviewed.iterrows():
+                badges, personal = review_badges(row)
+                if not isfinite(row['Book implied total']):
+                    # Without the original paired market, a failed gap test isn't evidence of risk.
+                    badges = [b for b in badges if b['color'] not in ('minutes','role','tabs')]
+                    badges.append(dict(label='Price checks pending', color='unchecked',
+                        detail='No matching saved market for this price. Minutes, role and Tabs gaps are unavailable.'))
+                blowout, volatility = minutes_badges(row, context, history, label)
+                result[row.pick_id] = dict(at=int(now.timestamp()*1000), odds=row[row.Play+' odds'],
+                    warnings=warning_snapshot([*personal, volatility, *badges, blowout]))
+        except (KeyError, TypeError, ValueError, IndexError, AttributeError, OverflowError,
+                OddsFeedError, requests.RequestException):
+            continue
+    return result

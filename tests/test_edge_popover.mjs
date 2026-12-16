@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import render from '../edge_rating_table.mjs';
-import {CONFIDENCE_TIERS,saveConfidence,savedPlay,setPick,heldPlay,projectionName} from '../play_storage.mjs';
+import {CONFIDENCE_TIERS,saveConfidence,savedPlay,setPick,heldPlay,projectionName,bindPlayTip,saveAlternate,setPickStatus} from '../play_storage.mjs';
+import {appendPlayWarnings,playTerms} from '../todays_plays.mjs';
 
 // Minimal DOM for exercising the real component's event handlers without feeds.
 class Element {
@@ -113,6 +114,49 @@ test('older single-stat picks have the full current matchup on first hover witho
         for(const wrong of [{event:'b'},{book:'other'},{day:'2026-12-17'},{game:'NOP @ NYK'},{cards:{13:cards[12]}}])
             assert.doesNotMatch(projectionName(pick,[{...query,cards,...wrong}]).textContent,/Secondary Playmaker/);
     } finally { f.cleanup(); }
+});
+
+test('check, edit, hover and watch preserve only the warnings for the chosen prop and side',()=>{
+    let watched;
+    Object.assign(globalThis,{CONFIDENCE_TIERS,saveConfidence,savedPlay,setPick,heldPlay,bindPlayTip,
+        notifyPicks:()=>{},askForNews:p=>{watched=p;}});
+    globalThis.localStorage={getItem(k){return this[k]??null;},setItem(k,v){this[k]=String(v);},removeItem(k){delete this[k];}};
+    const pick={id:'under',player:'Guard',side:'Under',stat:'3PM',line:2.5,odds:110,edge:12,day:'2026-12-01',status:'Review'};
+    const reversePick={...pick,id:'over',side:'Over',odds:-140,edge:-12,model_override:true,model_side:'Under'};
+    const pickWarnings=[{label:'Q',color:'injury',detail:'A teammate may sit.'}];
+    const reverseWarnings=[{label:'Negative EV',color:'negative-ev',detail:'Over price is too short.'}];
+    const f=fixture(false,false,{pick,reversePick,pickWarnings,reverseWarnings,projection:{minutes:'30.5'}});
+    try {
+        const check=f.root.find(el=>el.getAttribute('aria-label')==='High confidence (15¢) for Guard Under 2.5 3PM');
+        check.checked=true;check.onchange();
+        saveAlternate(localStorage,pick,'line:1.5');
+        setPickStatus(localStorage,pick.id,'Confirmed');
+        saveConfidence(localStorage,{...pick,savedWarnings:[]},10);
+        const p=savedPlay(localStorage,pick.id);
+        assert.deepEqual(p.savedWarnings,pickWarnings);
+        assert.equal(p.status,'Confirmed');
+        assert.equal(p.projectionCard.minutes,'30.5');
+        assert.equal('savedWarnings' in playTerms(p),false);
+        assert.equal('projectionCard' in playTerms(p),false);
+        const td=new Element('td');
+        appendPlayWarnings(td,p,{odds:p.odds,warnings:reverseWarnings});
+        const chip=td.find(el=>el.className==='review-injury');
+        const tip=td.find(el=>el.getAttribute('role')==='tooltip');
+        chip.onpointerenter({pointerType:'mouse'});
+        assert.equal(tip.open,true);
+        assert.match(tip.textContent,/At selection.*A teammate may sit/);
+        assert.doesNotMatch(td.textContent,/Negative EV/);
+        chip.onkeydown({key:'Escape'});
+        assert.equal(tip.open,false);
+        f.root.find(el=>el.className==='reverse-pick').onclick();
+        f.root.find(el=>el.className==='watch-pick').onclick();
+        assert.deepEqual(watched.savedWarnings,reverseWarnings);
+        const older=new Element('td');
+        appendPlayWarnings(older,pick,{odds:115,warnings:pickWarnings});
+        assert.equal(older.children.length,0);
+        appendPlayWarnings(older,pick,{odds:110,warnings:pickWarnings});
+        assert.match(older.textContent,/Rechecked/);
+    } finally {f.cleanup();}
 });
 
 test('reverse control saves the selected side without changing model cells or sending',()=>{

@@ -16,7 +16,7 @@ from projection_presentation import PROJECTION_GAP_LABEL, PROJECTION_GAP_HELP, n
 from sportsbook_lines import comparison_style, PLAY_THRESHOLD_PCT, OVER_ONLY_QUOTE_BASES, MILESTONE_UNITS
 from todays_plays import edge_pick
 
-EDGE_TABLE_UI_VERSION = 'full_play_cards_v2'
+EDGE_TABLE_UI_VERSION = 'saved_play_warnings_v1'
 
 PLAYER_PREVIEW_STATS = {'PTS': 'PTS', 'REB': 'REB', 'AST': 'AST', '3PM': 'FG3M',
                         'STL': 'STL', 'BLK': 'BLK', 'TOV': 'TOV', 'PF': 'PF', 'PRA': 'PRA'}
@@ -282,6 +282,53 @@ def player_review_badge(label, color, entries):
     return badge
 
 
+def review_badges(row):
+    """Keep prop-specific reasons separate until the Edges table groups player cells."""
+    badges=[]
+    per_player = []
+    value_warning = negative_ev_badge(row)
+    if value_warning:
+        badges.append(value_warning)
+    for flag,title,color in [('Minutes','MIN','minutes'),('Role','ROLE','role'),('Injury','Q','injury')]:
+        status=row.get(flag+' flag')
+        if status in ('MIN','ROLE','Q','Unchecked'):
+            by_player = flag == 'Injury'
+            if flag == 'Minutes':
+                saved = row.get('Tabs minutes saved', False)
+                by_player = status == 'Unchecked' and not saved
+                label = 'Saved Tabs minutes' if saved else 'Minutes unverified' if by_player else 'Minutes risk'
+                popup = minutes_popup(row)
+            else:
+                label = title if status != 'Unchecked' else title + '?'
+                popup = role_popup(row) if flag == 'Role' else dict(detail=row.get('Injury detail','Unchecked'))
+            badge_color = color if status != 'Unchecked' else 'unchecked'
+            target = per_player if by_player else badges
+            target.append(dict(label=label, color=badge_color, **popup))
+    tabs_badges = {'OPPOSES': ('Tabs disagrees', 'tabs'),
+                   'Agrees': ('Tabs agrees', 'tabs-agrees'),
+                   'Neutral': ('Tabs neutral', 'tabs-neutral')}
+    if row.get('Tabs projection flag') in tabs_badges:
+        label, color = tabs_badges[row['Tabs projection flag']]
+        badges.append(dict(label=label, color=color,
+                           detail=row.get('Tabs projection detail',''),
+                           technical=row.get('Tabs projection technical','')))
+    if row.get('History flag') in ('HISTORY', 'SUPPORTS'):
+        supports = row['History flag'] == 'SUPPORTS'
+        badges.append(dict(label='History +' if supports else 'History −',
+                           color='history-support' if supports else 'history', popupStyle='history',
+                           detail=row.get('History detail',''), technical=row.get('History technical','')))
+    if not badges and not per_player and 'Review group' in row:
+        badges.append(dict(label='✓' if row.get('Robust play') else 'Review',color='clear' if row.get('Robust play') else 'unchecked',detail=row.get('Review detail','')))
+    return badges, per_player
+
+
+def warning_snapshot(badges):
+    """Only actionable concerns and incomplete checks belong on the private shortlist."""
+    return [dict(label=b['label'], color=b['color'], detail=b['detail']) for b in badges
+            if b and b['color'] in {'negative-ev', 'minutes', 'role', 'injury', 'tabs', 'history',
+                                   'unchecked', 'volatility', 'blowout'} and b['label'] != 'Review']
+
+
 def table_payload(edges, columns, roster, effects, team, game, book, day, projections=None, games=None,
                   forecast_review=None):
     players = roster.set_index('PLAYER_ID')
@@ -322,60 +369,35 @@ def table_payload(edges, columns, roster, effects, team, game, book, day, projec
             from role_changes import ROLES
             cluster = card['approvedRole']
             player = {**dict(player), 'OffCluster':cluster, 'OffArchetype':ROLES[cluster]}
-        badges=[]
-        has_player_review = False
-        value_warning = negative_ev_badge(row)
-        if value_warning:
-            badges.append(value_warning)
-        for flag,title,color in [('Minutes','MIN','minutes'),('Role','ROLE','role'),('Injury','Q','injury')]:
-            status=row.get(flag+' flag')
-            if status in ('MIN','ROLE','Q','Unchecked'):
-                by_player = flag == 'Injury'
-                if flag == 'Minutes':
-                    saved = row.get('Tabs minutes saved', False)
-                    by_player = status == 'Unchecked' and not saved
-                    label = 'Saved Tabs minutes' if saved else 'Minutes unverified' if by_player else 'Minutes risk'
-                    popup = minutes_popup(row)
-                else:
-                    label = title if status != 'Unchecked' else title + '?'
-                    popup = role_popup(row) if flag == 'Role' else dict(detail=row.get('Injury detail','Unchecked'))
-                badge_color = color if status != 'Unchecked' else 'unchecked'
-                if by_player:
-                    # The first displayed prop can be clear while a later one carries the warning.
-                    side = row.get('EV side') or row.Play
-                    line = row.get('Book line')
-                    prop = f'{side} {line:g} {row.Stat}' if pd.notna(line) else f'{side} {row.Stat}'
-                    player_reviews[player_index, label, badge_color].append((prop, popup))
-                    has_player_review = True
-                else:
-                    badges.append(dict(label=label, color=badge_color, **popup))
-        tabs_badges = {'OPPOSES': ('Tabs disagrees', 'tabs'),
-                       'Agrees': ('Tabs agrees', 'tabs-agrees'),
-                       'Neutral': ('Tabs neutral', 'tabs-neutral')}
-        if row.get('Tabs projection flag') in tabs_badges:
-            label, color = tabs_badges[row['Tabs projection flag']]
-            badges.append(dict(label=label, color=color,
-                               detail=row.get('Tabs projection detail',''),
-                               technical=row.get('Tabs projection technical','')))
-        if row.get('History flag') in ('HISTORY', 'SUPPORTS'):
-            supports = row['History flag'] == 'SUPPORTS'
-            badges.append(dict(label='History +' if supports else 'History −',
-                               color='history-support' if supports else 'history', popupStyle='history',
-                               detail=row.get('History detail',''), technical=row.get('History technical','')))
-        if not badges and not has_player_review and 'Review group' in row:
-            badges.append(dict(label='✓' if row.get('Robust play') else 'Review',color='clear' if row.get('Robust play') else 'unchecked',detail=row.get('Review detail','')))
-        blowout, volatility = minutes_badges(row, context, forecasts if first_for_player else {}, book)
+        badges, per_player = review_badges(row)
+        for badge in per_player:
+            side = row.get('EV side') or row.Play
+            line = row.get('Book line')
+            prop = f'{side} {line:g} {row.Stat}' if pd.notna(line) else f'{side} {row.Stat}'
+            player_reviews[player_index, badge['label'], badge['color']].append((prop, badge))
+        blowout, volatility = minutes_badges(row, context, forecasts, book)
         if blowout:
             badges.append(blowout)
-        output.append(dict(pick=edge_pick(row, event, book, day),
-                           reversePick=edge_pick(row, event, book, day, reverse=True),
+        pick = edge_pick(row, event, book, day)
+        reverse = edge_pick(row, event, book, day, reverse=True)
+        reverse_warnings = []
+        if reverse:
+            # Never apply a directional warning about the model's side to the other side.
+            opposite = row.copy()
+            opposite['Play'] = opposite['EV side'] = reverse['side']
+            reverse_blowout, _ = minutes_badges(opposite, context, {}, book)
+            reverse_warnings = warning_snapshot([negative_ev_badge(opposite), reverse_blowout, volatility,
+                *(b for b in per_player if b['color'] == 'unchecked')])
+        output.append(dict(pick=pick, reversePick=reverse,
+                           pickWarnings=warning_snapshot([*per_player, volatility, *badges]),
+                           reverseWarnings=reverse_warnings,
                            values=values, labels=labels, styles=comparison_style(raw),
                            quoteDetail=(f'FanDuel alternate / X+ {MILESTONE_UNITS.get(row.Stat, row.Stat)}, equivalent to this Over line. No Under price is used for this fallback. '
                                         'The implied total retains the quoted margin; no vig removal is assumed.'
                                         if row.get('Quote basis') in OVER_ONLY_QUOTE_BASES else ''),
                            playerId=int(row.PLAYER_ID),
                            projection=card if first_for_player else None,
-                           playerBadges=[volatility] if volatility else [],
+                           playerBadges=[volatility] if first_for_player and volatility else [],
                            minutesDetail=card['minutesDetail'] if card else 'Minutes comparison unavailable for this game.',
                            playerRowSpan=int(counts[row.Rank]) if first_for_player else 0,
                            detail=rating_detail(row.Stat, player, row.Opponent, effects),
@@ -399,7 +421,8 @@ def table_payload(edges, columns, roster, effects, team, game, book, day, projec
 def _component(runtime, ui_version):
     # A control release must replace the registered frontend, even in a warm session.
     return st.components.v2.component('sportsbook_edge_table_' + ui_version, html='<section></section>',
-        css=Path(__file__).with_suffix('.css').read_text(), js=Path(__file__).with_name('play_storage.mjs').read_text()+'\n'+Path(__file__).with_suffix('.mjs').read_text())
+        css=Path(__file__).with_suffix('.css').read_text() + Path(__file__).with_name('review_badges.css').read_text(),
+        js=Path(__file__).with_name('play_storage.mjs').read_text()+'\n'+Path(__file__).with_suffix('.mjs').read_text())
 
 
 def render_edge_table(edges, columns, roster, effects, team, game, book, day, projections, games=None):
