@@ -1,4 +1,5 @@
 """Real fragment navigation: hidden work, retained state, exact model results."""
+import json
 import unittest
 from unittest.mock import patch
 import pandas as pd
@@ -50,6 +51,27 @@ class ProjectionTabsTests(unittest.TestCase):
         self.assertEqual([m.call_count for m in (case.live, case.logs, case.build, case.imported)], counts)
         final = next(d.value for d in case.app.dataframe if 'Stat' in d.value and 'Projected' in d.value)
         pd.testing.assert_frame_equal(original, final, check_exact=True)
+
+    def test_saved_and_watched_plays_receive_the_same_full_game_card(self):
+        case = self.case
+        start = pd.Timestamp.now(tz='UTC') + pd.Timedelta(hours=3)
+        case.schedule.return_value = pd.DataFrame([
+            dict(TEAM_ID=fixtures.TEAM_IDS[team], Opponent=opp, Venue=venue,
+                 GameTimeUTC=start, GameStatus='Scheduled')
+            for team, opp, venue in [('NOP','NYK','home'),('NYK','NOP','away')]])
+        query = dict(event='sample', book='FanDuel', game='NYK @ NOP',
+                     day=str(start.tz_convert('America/Denver').date()))
+        for key in ('todays_plays_list', 'private_watch_monitor'):
+            case.app.session_state[key+'_matchups'] = [query]
+        case.app.run()
+        case.assert_no_errors()
+        previews = [json.loads(c.proto.json)['previews'] for c in case.app.get('bidi_component')
+                    if c.proto.component_name.startswith(('todays_plays_', 'play_news_watch_'))]
+        self.assertEqual(len(previews), 2)
+        self.assertEqual(previews[0], previews[1])
+        card = previews[0][0]['cards']['1642847']
+        self.assertEqual(card['role'], 'Secondary Playmaker')
+        self.assertEqual(len(card['stats']) + len(card['details']), 19)
 
     def test_player_minutes_and_archetype_filter_survive_navigation(self):
         case = self.case

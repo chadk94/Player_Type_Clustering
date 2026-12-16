@@ -98,6 +98,23 @@ test('saved names show the exact projection on hover, including older single-sta
     } finally { f.cleanup(); }
 });
 
+test('older single-stat picks have the full current matchup on first hover without a network request',()=>{
+    const f=fixture();
+    try {
+        const query={event:'a',game:'NYK @ NOP',day:'2026-12-16',book:'FanDuel'};
+        const pick={...query,player_id:12,player:'Guard',stat:'PRA',projected:22.21};
+        const stats='PTS REB AST 3PM P+R P+A R+A PRA STL BLK TOV PF OREB DREB 3PA FGM FGA FTM FTA'
+            .split(' ').map(stat=>({stat,value:stat==='PRA'?'22.55':'1.20'}));
+        const cards={12:{minutes:'28',role:'Secondary Playmaker',basis:'Current projection',stats}};
+        const [name,tip]=projectionName(pick,[{...query,cards}]).children;
+        name.onpointerenter({pointerType:'mouse'});
+        assert.match(tip.textContent,/Current projection.*22\.55 PRA.*Secondary Playmaker.*At selection.*22\.21 PRA/);
+        assert.equal(tip.children.find(el=>el.tag==='div').children.length,20);
+        for(const wrong of [{event:'b'},{book:'other'},{day:'2026-12-17'},{game:'NOP @ NYK'},{cards:{13:cards[12]}}])
+            assert.doesNotMatch(projectionName(pick,[{...query,cards,...wrong}]).textContent,/Secondary Playmaker/);
+    } finally { f.cleanup(); }
+});
+
 test('reverse control saves the selected side without changing model cells or sending',()=>{
     Object.assign(globalThis,{CONFIDENCE_TIERS,saveConfidence,savedPlay,setPick,heldPlay,notifyPicks:()=>{}});
     globalThis.localStorage={getItem(k){return this[k]??null;},setItem(k,v){this[k]=String(v);},removeItem(k){delete this[k];}};

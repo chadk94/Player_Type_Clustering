@@ -59,9 +59,14 @@ class ApprovalAlerts(TestCase):
         self.assertEqual(injury_check_delay((self.stamp,),self.stamp+timedelta(minutes=15)),30)
         self.assertEqual(injury_check_delay(None,self.now),30)
         feed=BackgroundFeed(ImmediateExecutor())
-        with patch('background_feed.monotonic',return_value=20.):
+        # A wall clock near :00/:15/:30/:45 correctly retries sooner than 30s.
+        with patch('background_feed.monotonic',return_value=20.), patch('background_feed.datetime') as clock:
+            clock.now.return_value = self.now
             feed.read(lambda:None,refresh_after=injury_check_delay)
             self.assertEqual(feed.next_check,50.)
+            clock.now.return_value = self.stamp + timedelta(minutes=14, seconds=55)
+            feed.read(lambda:None,refresh_after=injury_check_delay, force=True)
+            self.assertEqual(feed.next_check,25.)
 
     def test_on_open_one_alert_across_book_switch_then_new_status(self):
         from streamlit.testing.v1 import AppTest
@@ -90,6 +95,9 @@ render_edge_injuries(st,game,[game],roster,roster.rename(columns={'PROJECTED_MIN
             self.assertIn('Alperen Şengün',app.toast[0].value)
             self.assertIn('Questionable',app.toast[0].value)
             self.assertEqual(len(voice.call_args.args[-1]),1)
+            event, = voice.call_args.kwargs['events']
+            self.assertEqual(event['key'],f'{day}:BOS@DET:BOS:Alperen Şengün')
+            self.assertEqual(event['status'],'Questionable')
             app.session_state['inputs']={**self.game,'id':'odds'},self.roster,self.bundle
             app.run()
             self.assertFalse(app.toast)
@@ -100,3 +108,7 @@ render_edge_injuries(st,game,[game],roster,roster.rename(columns={'PROJECTED_MIN
             feed.return_value=(now,'url',reports)
             app.run()
             self.assertIn('Questionable → Out',app.toast[0].value)
+            change, = voice.call_args.kwargs['events']
+            self.assertEqual(change['key'],event['key'])
+            self.assertEqual(change['status'],'Out')
+            self.assertGreater(change['at'],event['at'])

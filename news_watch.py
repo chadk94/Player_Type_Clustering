@@ -90,22 +90,31 @@ def watch_component(runtime):
     return _component(runtime, version)
 
 
-def render_watch_ledger(day):
-    watch_component(st.runtime.get_instance())(key='private_watch_ledger',
-        data=dict(mode='ledger', day=day.isoformat()), height='content')
+def _watch_view(key, previews, **data):
+    def on_matchups():
+        st.session_state[key+'_matchups'] = st.session_state.get(key, {}).get('matchups')
+
+    watch_component(st.runtime.get_instance())(key=key, height='content',
+        data=dict(data, previews=previews(key) if previews else None),
+        on_matchups_change=on_matchups, **({'on_active_change':_interest} if data['mode']=='monitor' else {}))
+
+
+def _interest():
+    st.session_state['news_watch_active'] = st.session_state.get('private_watch_monitor', {}).get('active') is True
+
+
+@st.fragment
+def render_watch_ledger(day, previews=None):
+    _watch_view('private_watch_ledger', previews, mode='ledger', day=day.isoformat())
 
 
 @st.fragment(run_every='15s')
-def monitor_watches(games, roster_on, get_report):
-    # The browser only reports whether it needs updates. Picks and conditions stay local.
+def monitor_watches(games, roster_on, get_report, previews=None):
+    # Matchups and update interest only. Picks and conditions stay local.
     now = pd.Timestamp.now(tz='UTC')
     _, selected = st.session_state.get('edges_alert_context', (None, []))
     active = st.session_state.get('news_watch_active', False)
     events = st.session_state.get('tabs_news_last', []) if active else []
     data = watch_games([*selected, *games], roster_on, get_report() if active else None, events, now)
 
-    def interest():
-        st.session_state['news_watch_active'] = st.session_state.get('private_watch_monitor', {}).get('active') is True
-
-    watch_component(st.runtime.get_instance())(key='private_watch_monitor', height='content',
-        data=dict(mode='monitor', games=data, active=active), on_active_change=interest)
+    _watch_view('private_watch_monitor', previews, mode='monitor', games=data, active=active)

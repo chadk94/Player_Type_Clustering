@@ -57,7 +57,7 @@ from tabs_projection_review import add_tabs_projection_review, tabs_projection_c
 from minutes_blend import minutes_plan
 from todays_plays import render_shortlist
 from news_watch import monitor_watches, render_watch_ledger
-from play_previews import preview_game, render_previews
+from play_previews import preview_game, preview_batch
 from projection_tabs import render_projection_pages
 from opinions import render_opinions
 import role_changes as roles
@@ -1926,7 +1926,7 @@ def render_live_dashboard(ui, roster):
             plays_only = ui.checkbox('Only show positive-EV plays',value=True,key='edges_plays_only')
             review_view = ui.pills('Play review',REVIEW_VIEWS,default='All plays',selection_mode='single',key='edges_review_view') or 'All plays'
             if review_view == 'Waiting on news':
-                render_watch_ledger(edge_date)
+                render_watch_ledger(edge_date, saved_cards)
                 ui.caption('Automatic injury flags for the selected game appear below. Your watchlist covers every game.')
             with ui.expander('Display options & flag guide', expanded=False):
                 ui.caption('Prices refresh hourly while the app is open. Refresh sportsbook lines checks this game early. Game projection details shows the quote times.')
@@ -2130,15 +2130,20 @@ def render_live_dashboard(ui, roster):
                                                           pd.Timestamp.now(tz='UTC')))
 
     with pages_panel:
-        def load_play_preview(query, now):
+        @lru_cache(maxsize=48)
+        def load_play_preview(event, day, game, book, minute):
+            query = dict(event=event, day=day, game=game, book=book)
             return preview_game(query, get_odds_api_key(), lambda day: today_schedule(SEASON,day),
                 game_frames, lambda before,event,book,lines: team_projection_from_lines(
-                    ProjectionNotes(),before,event,book,team_rates,lines), now=now,
+                    ProjectionNotes(),before,event,book,team_rates,lines), now=pd.Timestamp.now(tz='UTC'),
                 starters=lambda game: starting_fives(game, approved_bundle, lineup_matches))
-        render_previews(load_play_preview, pd.Timestamp.now(tz='UTC').isoformat())
-        monitor_watches(tabs_games, game_roster_on, edge_injury_report)
+        def saved_cards(key):
+            minute = int(pd.Timestamp.now(tz='UTC').timestamp() // 60)
+            return preview_batch(st.session_state.get(key + '_matchups'),
+                                 lambda q: load_play_preview(**q, minute=minute))
+        monitor_watches(tabs_games, game_roster_on, edge_injury_report, saved_cards)
         render_projection_pages(ui, roster, [
             render_player_page, render_best_matchups_page, render_edges_page,
-            lambda: render_shortlist(ui), render_team_page,
+            lambda: render_shortlist(ui, saved_cards), render_team_page,
             lambda: render_archetypes_page(ui, roster), render_roles_page, opinions_page,
         ], background_edges=edge_alerts)

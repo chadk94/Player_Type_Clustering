@@ -33,7 +33,7 @@ export default function({data,parentElement,setStateValue}) {
         for(const r of rows) {
             const p=r.pick, item=el('article',null,'entry');
             const bet=el('div');
-            bet.append(projectionName(p),el('div',price(p)),el('small',p.day.slice(5)+' · '+p.game+' · '+time(r.tip)));
+            bet.append(projectionName(p,data.previews),el('div',price(p)),el('small',p.day.slice(5)+' · '+p.game+' · '+time(r.tip)));
             const info=el('div');
             const state=el('strong',r.state,r.state==='Cleared'?'clear':r.state==='Not cleared'?'failed':'pending');
             info.append(state,el('div','If '+condition(r)),el('small',detail(r)));
@@ -57,6 +57,7 @@ export default function({data,parentElement,setStateValue}) {
     function ledger(where,day) {
         const all=records();
         const current=all.filter(r=>r.active && (!day || r.pick.day===day));
+        loadPreviewGames(ui,data,setStateValue,current.map(r=>r.pick),day);
         const head=el('div',null,'headline');
         head.append(el('strong','My watches · '+current.length));
         where.append(head);

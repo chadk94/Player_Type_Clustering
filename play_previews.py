@@ -1,12 +1,9 @@
 """On-demand, game-level lookup for saved plays. Never submit a pick or fetch new odds."""
 from datetime import date
-from functools import lru_cache
-from pathlib import Path
 import re
 
 import pandas as pd
 import requests
-import streamlit as st
 
 from edge_rating_table import player_projection_cards
 from import_minutes import TEAM_IDS
@@ -81,27 +78,25 @@ def preview_game(query, api_key, schedule_on, project, adjust, *, now, starters=
     return cards
 
 
-@lru_cache(maxsize=1)
-def _bridge(runtime):
-    return st.components.v2.component('saved_play_previews_v2',
-        js=Path(__file__).with_suffix('.mjs').read_text())
-
-
-@st.fragment
-def render_previews(fetch, revision):
-    # Only this small component reruns on a hover. The send queue stays mounted.
-    key = 'play_preview_lookup'
-    def requested():
-        q = st.session_state.get(key, {}).get('query')
-        if not isinstance(q, dict) or q.get('revision') != revision:
-            return
+def preview_batch(queries, fetch):
+    """Return only game projections. Never echo pick, watch or connection fields."""
+    if not isinstance(queries, list) or len(queries) > 32:
+        return []
+    seen = set()
+    results = []
+    for row in queries:
+        if not isinstance(row, dict):
+            continue
+        q = {name: row.get(name) for name in ('event', 'day', 'game', 'book')}
+        if not all(isinstance(v, str) and 0 < len(v) <= 120 for v in q.values()):
+            continue
+        key = tuple(q.values())
+        if key in seen:
+            continue
+        seen.add(key)
         try:
-            cards = fetch(q, pd.Timestamp.now(tz='UTC'))
-            issue = None if cards else 'No matching upcoming game on this slate.'
+            cards = fetch(q)
         except (KeyError, TypeError, ValueError, IndexError, AttributeError, OddsFeedError, requests.RequestException):
             cards = {}
-            issue = 'Current game data unavailable. Check the schedule and approved rotation.'
-        st.session_state[key+'_reply'] = dict(revision=revision, nonce=q.get('nonce'), cards=cards, issue=issue)
-    reply = st.session_state.get(key+'_reply', {})
-    _bridge(st.runtime.get_instance())(key=key,height=0,on_query_change=requested,
-        data=dict(revision=revision,reply=reply if reply.get('revision')==revision else None))
+        results.append(dict(q, cards=cards))
+    return results

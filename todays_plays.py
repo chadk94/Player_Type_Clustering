@@ -367,7 +367,7 @@ def poll_jae_action():
 
 
 @st.fragment(key='todays_plays')
-def render_shortlist(ui):
+def render_shortlist(ui, previews=None):
     collect_jae_action(st.session_state)
     ui.subheader("Today's Plays")
     key = 'todays_plays_list'
@@ -385,7 +385,12 @@ def render_shortlist(ui):
 
     def on_jae():
         action = st.session_state.get(key, {}).get('jae') or {}
+        if isinstance(action, dict) and action.get('type') == 'alternates':
+            st.session_state[key+'_matchups'] = action.get('matchups')
         start_jae_action(st.session_state, action)
+
+    def on_matchups():
+        st.session_state[key+'_matchups'] = st.session_state.get(key, {}).get('matchups')
 
     def on_action():
         action = st.session_state.get(key, {}).get('action') or {}
@@ -410,9 +415,11 @@ def render_shortlist(ui):
     css = (ROOT/'todays_plays.css').read_text() + (ROOT/'play_projection.css').read_text()
     component = shortlist_component(st.runtime.get_instance(), js, css)
     component(key=key, data=dict(
+        previews=previews(key) if previews else None,
         today=datetime.now(ZoneInfo('America/Denver')).date().isoformat(), price_review_cents=PRICE_REVIEW_CENTS,
         jae=st.session_state.get(key+'_jae_reply'), result=st.session_state.get(key+'_result'), workbook=st.session_state.pop(key+'_workbook', None)),
-        on_action_change=on_action, on_excel_change=on_excel, on_jae_change=on_jae)
+        on_action_change=on_action, on_excel_change=on_excel, on_jae_change=on_jae,
+        on_matchups_change=on_matchups)
     # Poll only while a request is outstanding; idle pages need no two-second timer.
     st.fragment(poll_jae_action, run_every='2s' if st.session_state.get('jae_action_job') else None)()
 

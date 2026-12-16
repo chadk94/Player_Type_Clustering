@@ -184,13 +184,17 @@ export default function({data, parentElement, setStateValue}) {
             ui.altFeedback=null;
         } else ui.jaeFeedback = null;
         if (type === 'connect') ui.jaeCandidate = connection;
-        setStateValue('jae', {type, nonce:ui.jaePending, day:ui.day, connection, picks});
+        const request={type, nonce:ui.jaePending, day:ui.day, connection, picks};
+        if(type==='alternates')request.matchups=previewGames(allPicks(localStorage),ui.day);
+        setStateValue('jae',request);
         draw();
     }
     function maybeLoadAlts() {
         if(disposed || ui.jaePending || !root.getClientRects().length) return;
-        const due=alternatesDue(allPicks(localStorage),ui.altAttempted,ui.day,data.today);
+        const all=allPicks(localStorage);
+        const due=alternatesDue(all,ui.altAttempted,ui.day,data.today);
         if(due.length) requestJae('alternates','',due);
+        else if(ui.day>=data.today)loadPreviewGames(ui,data,setStateValue,all,ui.day);
     }
     function renderJae(confirmed, hasPicks, allSent) {
         const connection = localStorage.getItem(connectionKey);
@@ -386,7 +390,7 @@ export default function({data, parentElement, setStateValue}) {
                         } catch { storageFailure(); }
                     };
                     tr.insertCell().append(confidence);
-                    tr.insertCell().append(projectionName(p));
+                    tr.insertCell().append(projectionName(p,data.previews));
                     for (const text of [p.game,prop,(p.odds>0?'+':'')+p.odds]) {
                         tr.insertCell().textContent=text;
                     }

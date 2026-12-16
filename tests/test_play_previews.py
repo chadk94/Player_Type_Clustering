@@ -4,7 +4,7 @@ from unittest.mock import Mock, patch
 import pandas as pd
 
 from import_minutes import TEAM_IDS
-from play_previews import preview_game
+from play_previews import preview_game, preview_batch
 
 
 class PreviewTests(TestCase):
@@ -26,6 +26,16 @@ class PreviewTests(TestCase):
     def result(self, **changes):
         return preview_game(dict(self.query, **changes),'test',lambda day:self.schedule,
                             self.project,self.adjust,now=self.now)
+
+    def test_batch_scopes_data_and_isolates_failures(self):
+        other = dict(self.query,event='other')
+        fetch = Mock(side_effect=[ValueError('Missing rates'),{'12':{'minutes':'31.5'}}])
+        requests = [None, {}, dict(self.query,book=[]), dict(self.query,player='Private'),self.query,other]
+        self.assertEqual(preview_batch(requests,fetch),[
+            dict(self.query,cards={}),dict(other,cards={'12':{'minutes':'31.5'}})])
+        self.assertEqual(fetch.call_args_list[0].args,(self.query,))
+        self.assertEqual(preview_batch([self.query]*33,fetch),[])
+        self.assertEqual(preview_batch(None,fetch),[])
 
     def test_older_pick_uses_exact_event_and_final_unrounded_stats(self):
         with patch('play_previews.cached_feed',side_effect=[None,[self.event]]) as cache:

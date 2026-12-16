@@ -199,8 +199,28 @@ function watchPicks(update) {
     };
 }
 
-// Store the exact projection alongside the quoted line. Older picks have only the selected stat.
-export function projectionName(p) {
+// Only the game and its book are needed to hydrate older single-stat picks.
+export function previewGames(picks,day) {
+    const ids=new Set();
+    for(const {event,game,book,day:d} of picks) {
+        if(day && d!==day || ![event,game,book,d].every(x=>typeof x==='string' && x.length && x.length<=120)) continue;
+        ids.add(JSON.stringify({event,day:d,game,book}));
+    }
+    return [...ids].sort().slice(0,32).map(x=>JSON.parse(x));
+}
+export function loadPreviewGames(ui,data,setStateValue,picks,day) {
+    if(!Array.isArray(data.previews))return;
+    const games=previewGames(picks,day);
+    const key=JSON.stringify(games);
+    if(key===JSON.stringify(previewGames(data.previews))) {
+        ui.requestedPreviews=null;
+    } else if(ui.requestedPreviews!==key) {
+        ui.requestedPreviews=key;
+        setStateValue('matchups',games);
+    }
+}
+
+export function projectionName(p,previews) {
     const holder=document.createElement('span'), name=document.createElement('button');
     holder.className='saved-name';
     name.type='button';
@@ -215,7 +235,7 @@ export function projectionName(p) {
     };
     const timestamp=p.savedAt?new Date(p.savedAt).toLocaleTimeString('en-US',{hour:'numeric',minute:'2-digit',timeZone:'America/Denver'})+' MT':'';
     const saved=Number(p.projected).toFixed(2);
-    function paint(current,loading=false,issue) {
+    function paint(current,loading) {
         const card=current || p.projectionCard;
         tip.replaceChildren();
         const items=[...(card?.stats || []),...(card?.details || [])];
@@ -236,32 +256,20 @@ export function projectionName(p) {
             }
         }
         if(current && saved!==value)part('small','At selection'+(timestamp?' · '+timestamp:'')+' · '+saved+' '+p.stat);
-        if(!items.length)part('small',loading?'Loading full projection…':issue || 'Full projection unavailable for this game.');
+        if(!items.length)part('small',loading?'Loading full projection…':'Full projection unavailable for this game.');
     }
-    paint();
+    const match=previews?.find(q=>q.event===p.event && q.day===p.day && q.book===p.book && q.game===p.game);
+    paint(match?.cards?.[String(p.player_id)],Array.isArray(previews) && !match && p.event && p.player_id);
     function position() {
         const r=name.getBoundingClientRect();
         tip.style.left=Math.max(6,Math.min(r.left,innerWidth-tip.offsetWidth-8))+'px';
         tip.style.top=Math.max(6,r.bottom+tip.offsetHeight+10<innerHeight?r.bottom+6:r.top-tip.offsetHeight-6)+'px';
     }
-    let timer;
-    const close=()=>{clearTimeout(timer);if(tip.showPopover && tip.matches(':popover-open'))tip.hidePopover();};
+    const close=()=>{if(tip.showPopover && tip.matches(':popover-open'))tip.hidePopover();};
     const open=()=>{
         if(!tip.showPopover || tip.matches(':popover-open')) return;
         tip.showPopover();
         position();
-        if(!p.event || !p.player_id)return;
-        // Only request the matchup and book. The selected prop and watch stay private.
-        const show=(cards,issue)=>{
-            clearTimeout(timer);
-            if(!tip.isConnected || !tip.matches(':popover-open'))return;
-            paint(cards?.[String(p.player_id)],false,issue || 'No matching player in this game.');
-            position();
-        };
-        paint(null,true);
-        timer=setTimeout(()=>show(null,'Projection still loading. Hover again to retry.'),12000);
-        const {event,day,game,book}=p;
-        window.dispatchEvent(new CustomEvent('nba-props:preview-game',{detail:{event,day,game,book,show}}));
     };
     if(!tip.showPopover) {name.title=tip.innerText || tip.textContent;tip.hidden=true;}
     name.onpointerenter=e=>{if(e.pointerType!=='touch') open();};
