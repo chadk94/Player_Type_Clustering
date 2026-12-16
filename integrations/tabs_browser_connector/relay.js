@@ -1,5 +1,13 @@
 // Every valid request gets a reply, including rerenders during a pending read.
 const requests=new Map();
+chrome.runtime.onMessage?.addListener((msg,sender,reply)=>{
+    const channel='nba-tabs-minutes-v1';
+    if (sender.id!==chrome.runtime.id || sender.tab || msg?.type!=='tabs-toolbar-sync-v1' ||
+        !requests.has(channel)) return;
+    requests.delete(channel);
+    window.postMessage({channel,type:'retry'},location.origin);
+    reply({requested:true});
+});
 const channels=new Map([
     ['nba-tabs-minutes-v1','tabs-minutes-read-v1'],
     ['nba-tabs-news-v1','tabs-news-read-v1'],

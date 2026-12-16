@@ -33,7 +33,7 @@ function tabsSnapshot(doc, now = new Date(), allowSaved = false) {
     const age=now.getTime()-updated;
     const savedOnly=age>7200000;
     if (age<0 || age>12*3600000 || (savedOnly && (!allowSaved || candidates[0]!==localDay)))
-        throw Error('Tabs has no recent update for this slate. Live checks are pending.');
+        throw Object.assign(Error('Tabs has no recent update for this slate. Live checks are pending.'),{expired:true});
     const table = [...doc.querySelectorAll('table')].find(t=>{
         const head=[...t.querySelectorAll('tr')[0]?.querySelectorAll('th')||[]].map(c=>c.innerText.trim());
         return head.includes('PLAYER') && head.includes('TEAM') && head.includes('OPP') && head.some(h=>/^MIN\b/.test(h));
@@ -75,7 +75,7 @@ function tabsSnapshot(doc, now = new Date(), allowSaved = false) {
     }
     if (!rows.length || rows.length>600) throw Error('No usable players are displayed in Tabs. Clear its player/team filters.');
     const scope=doc.querySelector('#game');
-    return {schema:1,source:'TabsNBA',source_url:'https://app.tabsnba.com/projections',connector_version:'0.5.5',
+    return {schema:1,source:'TabsNBA',source_url:'https://app.tabsnba.com/projections',connector_version:'0.5.6',
         ...(savedOnly?{saved_only:true}:{}),
         slate_date:slateDate,scenario,source_updated_at:new Date(updated).toISOString(),
         observed_at:now.toISOString(),manual_edits:false,
@@ -114,8 +114,22 @@ function tabsCapture(doc, now = new Date(), allowSaved = false) {
 }
 
 function readTable() {
-    try {return {ok:true,snapshot:tabsCapture(document,new Date(),true)};}
-    catch(error) {return {ok:false,error:String(error.message).slice(0,250),unpublished:error.unpublished===true};}
+    try {
+        const now=new Date();
+        const snapshot=tabsCapture(document,now,true);
+        const today=new Intl.DateTimeFormat('sv-SE',{timeZone:'America/New_York',
+            year:'numeric',month:'2-digit',day:'2-digit'}).format(now);
+        const result={ok:true,snapshot};
+        if (snapshot.slate_date!==today) result.wrongSlate=true;
+        if (typeof performance!=='undefined' && performance.now()>=300000) result.agingPage=true;
+        return result;
+    }
+    catch(error) {
+        const result={ok:false,error:String(error.message).slice(0,250),unpublished:error.unpublished===true};
+        if (error.expired) result.expired=true;
+        if (typeof performance!=='undefined' && performance.now()>=300000) result.agingPage=true;
+        return result;
+    }
 }
 
 if (typeof chrome !== 'undefined' && chrome.runtime && /^\/projections\/?$/.test(location.pathname)) {

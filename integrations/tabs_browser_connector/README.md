@@ -1,9 +1,21 @@
-# Tabs minutes comparison 0.5.5
+# Tabs minutes comparison 0.5.6
 
 The connector reads the signed-in TabsNBA projections page in the background while
 the props dashboard is open in Chrome. It reads the displayed rotation, OUT labels,
 stat totals, slate date, publication time and scenario. It never changes saved plays
 or minutes.
+
+## Quick sync
+Click the T on the dashboard to return to automatic mode and check immediately.
+Alerts and Lineups can also request an immediate check. A check shows … followed
+by OK for a fresh read or ! for a problem. Hover over the icon for details.
+On Projections, the T still pins the exact page and shows ON. After an extension
+reload, refresh the dashboard and any open source pages once.
+
+Automatic mode can read multiple Projections tabs. It prefers today's newest
+unedited All games release. Conflicting releases with the same timestamp need
+an independent background read or an explicit selection. The connector never
+refreshes your own pages or overwrites a scenario to get a newer release.
 
 ## Set up
 
@@ -15,7 +27,7 @@ or minutes.
 2. Stay signed in to TabsNBA in that Chrome profile. Refresh the props dashboard
    and select **TabsNBA minutes comparison → Browser connection**.
 3. Look for **Connected · Open tab** or **Connected · Background sync** and
-   the source publication time. One open default All games view takes priority.
+   the source publication time. The newest eligible All games view takes priority.
    Otherwise the hidden reader waits for TabsNBA to confirm it is ready before
    requesting any data. If it cannot load, use the fallback below.
 

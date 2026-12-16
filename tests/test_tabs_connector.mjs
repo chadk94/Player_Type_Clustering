@@ -124,7 +124,16 @@ test('only changed snapshots update Python; disconnect clears; cleanup stops pol
         reply({ok:true,snapshot:{...snapshot,observed_at:'2026-11-18T01:05:30Z'}});
         assert.equal(saved.length,0);assert.match(status.textContent,/Connected/);
         assert.ok(status.textContent.includes('Connector '+snapshot.connector_version));
-        button.onclick();reply({ok:true,snapshot:{...snapshot,connector_version:undefined}});
+        button.onclick();
+        const old=requests.at(-1);
+        const retry=origin=>handlers.message({source:window,origin,data:{channel:old.channel,type:'retry'}});
+        retry('https://other.example');
+        assert.equal(requests.at(-1),old);
+        retry(location.origin);
+        assert.notEqual(requests.at(-1).id,old.id);
+        handlers.message({source:window,origin:location.origin,data:{...old,type:'response',result:{ok:false}}});
+        assert.equal(saved.length,0);
+        reply({ok:true,snapshot:{...snapshot,connector_version:undefined}});
         assert.match(status.textContent,/Connector version not reported/);
         // Restore the initial state before checking unchanged refreshes.
         button.onclick();reply({ok:true,snapshot});saved.length=0;
@@ -197,7 +206,7 @@ test('explicitly selected Tabs tab takes precedence over background sync for the
     let selected,click,removed,message;const calls=[];
     const chrome={storage:{session:{get:async()=>({sourceTab:selected}),set:async v=>{selected=v.sourceTab;},remove:async()=>{selected=undefined;}}},
         action:{onClicked:{addListener:cb=>click=cb},setBadgeText:async()=>{},setBadgeBackgroundColor:async()=>{},setTitle:async()=>{}},
-        tabs:{onRemoved:{addListener:cb=>removed=cb},get:async id=>({id,url:'https://app.tabsnba.com/projections'}),
+        tabs:{onRemoved:{addListener:cb=>removed=cb},query:async()=>[],get:async id=>({id,url:'https://app.tabsnba.com/projections'}),
               sendMessage:async id=>{calls.push(id);return {ok:true,snapshot:{scenario:'Selected tab only'}};}},
         runtime:{onMessage:{addListener:cb=>message=cb}}};
     const sandbox=vm.createContext({chrome,URL,JSON,Error,setTimeout,clearTimeout});
@@ -229,7 +238,7 @@ test('old same-day release is marked saved only and retains the original publica
 const connectorFile=name=>readFileSync(new URL('../integrations/tabs_browser_connector/'+name,import.meta.url),'utf8');
 const modelUrl='https://cktest2.streamlit.app/';
 const sourceUrl='https://app.tabsnba.com/projections';
-function worker({embedded=true,tabs=[],tableResult}={}){
+function worker({embedded=true,tabs=[],tableResult,readPage}={}){
     let click,removed,message,contexts=[];
     const calls=[],state={};
     const chrome={
@@ -248,7 +257,7 @@ function worker({embedded=true,tabs=[],tableResult}={}){
         action:{onClicked:{addListener:cb=>click=cb},setBadgeText:async()=>{},setBadgeBackgroundColor:async()=>{},setTitle:async()=>{}},
         tabs:{onRemoved:{addListener:cb=>removed=cb},query:async()=>tabs,
             create:async opts=>{calls.push({...opts});tabs.push({id:52,url:opts.url});},
-            get:async id=>({id,url:sourceUrl}),sendMessage:async id=>{calls.push(id);return tableResult??{ok:true,snapshot:capture(doc())};}}
+            get:async id=>({id,url:sourceUrl}),sendMessage:async (id,msg)=>{calls.push(id);if(readPage)return readPage(id,msg);return tableResult??{ok:true,snapshot:capture(doc())};}}
     };
     vm.runInNewContext(connectorFile('background.js'),{chrome,URL,setTimeout,clearTimeout});
     const ask=(sender={},type='tabs-minutes-read-v1')=>new Promise(resolve=>{
@@ -442,4 +451,64 @@ test('news and projections share one Chrome document with isolated requests and 
         tableResult:{ok:true,events:[]}});
     assert.deepEqual(await fallback.ask({},'tabs-news-read-v1'),{ok:true,events:[]});
     assert.deepEqual(fallback.calls,['offscreen.html','tabs-offscreen-news-v1',9]);
+});
+
+test('multiple pages use the newest live All games default, excluding stale, edited and custom tabs',async()=>{
+    const tabs=[1,2,3,4,5,6,7,8].map(id=>({id,url:sourceUrl,discarded:id===8}));
+    const current={...capture(doc({scenario:''})),scope:'All games'};
+    const newer={...current,source_updated_at:'2026-11-18T01:01:00.000Z'};
+    const pages={1:{ok:true,snapshot:current},2:{ok:true,snapshot:newer},
+        3:{ok:true,snapshot:{...newer,manual_edits:true}},4:{ok:true,snapshot:{...newer,scenario:'What if'}},
+        5:{ok:true,snapshot:{...newer,slate_date:'2026-11-16'},wrongSlate:true},
+        6:{ok:true,snapshot:{...newer,scope:'POR only'}},7:{ok:false,expired:true}};
+    const w=worker({tabs,embedded:false,readPage:id=>pages[id]});
+    const result=await w.ask();
+    assert.equal(result.connection,'open');
+    assert.equal(result.snapshot,newer);
+    assert.deepEqual(w.calls,[1,2,3,4,5,6,7]);
+    pages[1]={ok:true,snapshot:{...newer,rows:[...newer.rows].reverse()}};
+    assert.equal((await w.ask()).ok,true);
+    pages[1].snapshot.rows=[{...newer.rows[0],minutes:13}];
+    assert.match((await w.ask()).error,/chosen scenario/);
+    await w.click(tabs[3]);
+    assert.equal((await w.ask()).snapshot.scenario,'What if');
+});
+
+test('dashboard, Alerts, Lineups and Projections icon clicks wake an open dashboard',async()=>{
+    const dashboard={id:90,url:modelUrl};
+    const notified=[];
+    const w=worker({tabs:[dashboard],readPage:(id,msg)=>{notified.push([id,msg.type]);return {requested:true};}});
+    for(const tab of [dashboard,{id:1,url:sourceUrl},{id:3,url:'https://app.tabsnba.com/#alerts'},
+        {id:4,url:'https://app.tabsnba.com/#lineups'},{id:5,url:'https://example.org'}])await w.click(tab);
+    assert.deepEqual(notified,Array.from({length:4},()=>[90,'tabs-toolbar-sync-v1']));
+});
+
+test('the toolbar wakes only a connected dashboard frame, with a fresh request even mid-read',async()=>{
+    let receive,notify,reads=0,confirmed=0;
+    const posted=[];
+    const window={addEventListener:(_,cb)=>receive=cb,postMessage:data=>posted.push(data)};
+    const chrome={runtime:{id:'test',onMessage:{addListener:cb=>notify=cb},sendMessage:async()=>{reads++;return {ok:true};}}};
+    const location={origin:new URL(modelUrl).origin};
+    vm.runInNewContext(connectorFile('relay.js'),{chrome,window,location});
+    const click=sender=>notify({type:'tabs-toolbar-sync-v1'},sender,()=>confirmed++);
+    const request=id=>receive({source:window,origin:location.origin,data:{channel:'nba-tabs-minutes-v1',type:'request',id}});
+    click({id:'test'});
+    const pending=request('first');
+    click({id:'other'});click({id:'test',tab:{id:3}});
+    assert.equal(confirmed,0);
+    click({id:'test'});
+    assert.equal(confirmed,1);
+    assert.equal(posted[0].type,'retry');
+    await Promise.all([pending,request('second')]);
+    assert.equal(reads,2);
+});
+
+test('the projection reader identifies yesterday even if the publication still looks recent',()=>{
+    const Clock=class extends Date {constructor(...args){super(...(args.length?args:['2026-11-18T01:05:00Z']));}};
+    const page=slate=>vm.runInNewContext(source+'\nreadTable()',{
+        document:doc({slate,scenario:''}), Date:Clock,performance:{now:()=>310000}});
+    const today=page('TUE, 11/17');
+    assert.equal(today.wrongSlate,undefined);
+    assert.equal(today.agingPage,true);
+    assert.equal(page('MON, 11/16').wrongSlate,true);
 });

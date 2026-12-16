@@ -47,9 +47,17 @@ export default function({data,parentElement,setStateValue}) {
         window.postMessage({channel:'nba-tabs-minutes-v1',type:'request',id:waiting},location.origin);
         timeout=setTimeout(()=>{waiting=null;unavailable('Chrome connector did not reply. Enable Tabs minutes comparison in Chrome and refresh this dashboard.');},20000);
     }
+    function retry() {
+        // A toolbar action changes the source. Ignore any reply still in flight for the old one.
+        clearTimeout(timeout);
+        waiting=null;
+        request();
+    }
     function receive(event) {
         const msg=event.data;
-        if (event.source!==window || event.origin!==location.origin || msg?.channel!=='nba-tabs-minutes-v1' || msg.type!=='response' || msg.id!==waiting) return;
+        if (event.source!==window || event.origin!==location.origin || msg?.channel!=='nba-tabs-minutes-v1') return;
+        if (msg.type==='retry') {retry();return;}
+        if (!waiting || msg.type!=='response' || msg.id!==waiting) return;
         clearTimeout(timeout);waiting=null;
         const value=msg.result;
         if (!value?.ok || !value.snapshot) {unavailable(value?.error||'Tabs comparison unavailable.');return;}

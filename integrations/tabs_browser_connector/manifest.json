@@ -1,13 +1,13 @@
 {
   "manifest_version": 3,
   "name": "Tabs minutes comparison",
-  "version": "0.5.5",
+  "version": "0.5.6",
   "minimum_chrome_version": "116",
   "description": "Check TabsNBA projections and early injury alerts in the background while the props dashboard is open.",
   "permissions": ["storage", "offscreen"],
   "host_permissions": ["https://app.tabsnba.com/*", "https://cktest2.streamlit.app/*"],
   "background": {"service_worker": "background.js"},
-  "action": {"default_title": "Click on Projections to select a scenario. Click on the dashboard to resume automatic sync or open Projections in the background if needed."},
+  "action": {"default_title": "Check TabsNBA now on the dashboard, Alerts or Lineups. On Projections, select this scenario."},
   "content_scripts": [
     {"matches": ["https://app.tabsnba.com/projections*"], "js": ["reader.js"], "run_at": "document_idle", "all_frames": true},
     {"matches": ["https://cktest2.streamlit.app/*"], "js": ["relay.js"], "run_at": "document_idle", "all_frames": true},

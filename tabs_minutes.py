@@ -63,7 +63,7 @@ def parse_tabs_browser_snapshot(snapshot, roster, games, as_of=None, *, saved=Fa
 
 @lru_cache(maxsize=1)
 def _browser_component(runtime):
-    return st.components.v2.component('tabs_minutes_browser_saved_v2',
+    return st.components.v2.component('tabs_minutes_browser_saved_v3',
         html='<div><button type="button">Check Tabs connection</button> <span role="status">Connecting to Tabs…</span></div>',
         css='button {font:inherit;padding:.35rem .7rem;border:1px solid #8888;border-radius:.4rem;color:var(--st-text-color);background:var(--st-background-color);cursor:pointer} span {font-size:.9rem}',
         js=Path(__file__).with_name('tabs_browser_bridge.mjs').read_text())
@@ -216,7 +216,7 @@ def render_tabs_comparison(ui,roster,games):
             key='tabs_minutes_browser',on_result_change=lambda:_remember_browser_result(roster,games))
         value=result.result
         refs,details,error=_apply_browser_result(value,roster,games)
-        ui.caption('Connector 0.5.5 checks Lineups and Projections independently every 30 seconds, plus The Feed every 5 seconds when injury alerts are on. Stay signed in to TabsNBA in the same Chrome profile. For a specific If/Then scenario, click the connector on that TabsNBA tab. Click it on this dashboard to resume automatic sync.')
+        ui.caption('Connector 0.5.6 checks Lineups and Projections every 30 seconds and The Feed every 5 seconds when injury alerts are on. Click the T here to check the newest unedited slate now. Click it on a TabsNBA Projections page to select that specific scenario.')
         snapshot=value.get('snapshot') if isinstance(value,dict) and value.get('ok') else None
         if isinstance(snapshot,dict) and snapshot.get('saved_only') is True:
             preview,_,_,reason=resolve_browser_result({'ok':True,'snapshot':snapshot},None,roster,games,accept_older=True)
