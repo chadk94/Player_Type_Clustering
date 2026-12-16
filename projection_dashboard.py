@@ -3,6 +3,7 @@ from datetime import datetime, timezone
 from functools import lru_cache
 from edge_calculation_cache import GameCalculationCache, source_deadlines
 from background_feed import BackgroundFeed
+from injury_audio import voice_clip
 from steal_deflections import StealDeflectionFeed, POLICY_VERSION as STEAL_POLICY_VERSION
 from block_history import prior_samples as block_prior_samples, POLICY_VERSION as BLOCK_POLICY_VERSION
 from pathlib import Path
@@ -25,7 +26,7 @@ from matchup_projections import (assign_game_archetypes, matchup_effects, apply_
 from rotowire_fallback import normalize_rotowire, read_rotowire_csv
 from FanduelScrape import get_odds_api_key
 from market_points import market_targets, apply_market_points
-from saved_sportsbook_lines import (read_saved_feed, cached_feed, render_source, uses_saved_lines,
+from saved_sportsbook_lines import (read_saved_feed, cached_feed, render_source, uses_saved_lines, edge_price_summary,
                                     source_notice, SOURCE, SAVED)
 from edge_minutes import add_minutes_cushion
 from team_assists import apply_team_assists
@@ -140,9 +141,11 @@ def edge_injury_report():
 
 @lru_cache(maxsize=1)
 def injury_voice_component(runtime):
+    # Register the generic test clip once. Quiet polls carry no audio.
+    preview = voice_clip('Voice test. Spoken alerts are on.')
     return st.components.v2.component('injury_alert_voice',
-        html='<div><button type="button" class="preview">Enable spoken alerts</button> '
-             '<button type="button" class="mute" hidden>Mute voice</button> '
+        html=f'<div><button type="button" class="preview" data-clip="{preview}">Test voice</button> '
+             '<button type="button" class="mute">Mute voice</button> '
              '<span role="status"></span></div>',
         css='button { font: inherit; color: var(--st-text-color); background: var(--st-background-color); '
             'border: 1px solid var(--st-border-color, #8888); border-radius: .4rem; padding: .3rem .65rem; cursor: pointer }'
@@ -152,7 +155,8 @@ def injury_voice_component(runtime):
 
 def render_injury_voice(game_ids, report=None, messages=()):
     injury_voice_component(st.runtime.get_instance())(key='injury_voice_control',
-        data={'games': sorted(game_ids), 'report': report, 'messages': list(messages)},
+        data={'games': sorted(game_ids), 'report': report, 'messages': list(messages),
+              'clips': [voice_clip(message) for message in messages]},
         height='content' if game_ids else 0)
 
 
@@ -167,13 +171,12 @@ def render_edge_injuries(ui, game, games, roster, projections, bundle):
         render_injury_voice(())
         return
     selected = game if game is not None and game['GameTimeUTC'] > now else None
-    summary_panel = ui.container()
-    if selected:
-        with summary_panel:
-            ui.markdown(f"**Key questionable players** · {game['Away']} @ {game['Home']}")
-    scope = ui.radio('Injury alerts', ['All games on this slate', 'Selected game', 'Off'],
-                     key='injury_alert_scope', horizontal=True,
-                     help=f'Players with {KEY_MINUTES}+ minutes in either rotation. TabsNBA gives early notice while connected. Only NBA reports count as official. Checks for changes since your minutes approval.')
+    summary_panel, settings = ui.columns([2, 1], vertical_alignment='center')
+    controls = settings.expander('Injury alerts & voice', expanded=False)
+    with controls:
+        scope = ui.radio('Injury alerts', ['All games on this slate', 'Selected game', 'Off'],
+                         key='injury_alert_scope', horizontal=True, label_visibility='collapsed')
+        ui.caption(f'{KEY_MINUTES} minutes or more in either rotation. TabsNBA gives early alerts. Only NBA reports confirm status. Checks continue while the app is open.')
     history = st.session_state.setdefault('injury_alert_history', {})
     # The schedule and the different sportsbooks can give one game different IDs.
     def alert_key(g):
@@ -187,10 +190,12 @@ def render_edge_injuries(ui, game, games, roster, projections, bundle):
     for old_id in history.keys() - active_keys:
         del history[old_id]
     if not selected and not active_ids:
-        render_injury_voice(())
+        with controls:
+            render_injury_voice(())
         return
     use_tabs = bool(active_ids) and st.session_state.get('tabs_minutes_mode') != 'CSV upload'
-    news = recent_news(render_tabs_news(), now) if use_tabs else {}
+    with controls:
+        news = recent_news(render_tabs_news(), now) if use_tabs else {}
     news_history = st.session_state.setdefault('tabs_news_history', {})
     for old_key in news_history.keys() - {alert_key(g) for g in upcoming}:
         del news_history[old_key]
@@ -244,12 +249,17 @@ def render_edge_injuries(ui, game, games, roster, projections, bundle):
             ui.warning('**TabsNBA · Awaiting NBA confirmation**\n\n' +
                        '\n\n'.join(line for _, line in sorted(pending_news, reverse=True)))
     voice_stamp = max([at for at, _ in pending_news] + ([stamp] if stamp else []), default=None)
-    render_injury_voice(active_ids, voice_stamp.isoformat() if voice_stamp else None, spoken)
+    with controls:
+        # Switching books or tabs should not cancel a queued announcement.
+        voice_games = [f'{day}:{away}@{home}' for day, away, home in active_keys]
+        render_injury_voice(voice_games, voice_stamp.isoformat() if voice_stamp else None, spoken)
     if report is None:
         with summary_panel:
             ui.warning(f'Current NBA injury status unavailable. [NBA injury reports](https://official.nba.com/nba-injury-report-{SEASON}-season/)')
         return
+    report_link = f'[NBA report · {stamp:%I:%M %p %Z}]({url})'
     if not selected:
+        summary_panel.caption(report_link)
         return
     rows = pending_key_players(selected_teams)
     pending = [team for team, info in selected_teams.items() if not info.submitted]
@@ -260,10 +270,11 @@ def render_edge_injuries(ui, game, games, roster, projections, bundle):
             names = [f"**{r['Player']} ({r['Team']}) — {r['Status']}**"
                      + (f" · {r['Minutes']:g} projected min" if pd.notna(r['Minutes']) else ' · minutes unknown')
                      for r in rows]
-            ui.warning('**Awaiting injury news for this game**\n\n' + '\n\n'.join(names))
+            ui.warning(f"**{game['Away']} @ {game['Home']}** · " + ' · '.join(names))
         elif not pending and not unverified and not older:
             if not pending_news:
-                ui.info('No key questionable or doubtful players listed in the NBA report for this game.')
+                ui.caption(f"{game['Away']} @ {game['Home']} · No questionable or doubtful players at {KEY_MINUTES}+ min · {report_link}")
+                return
         else:
             ui.warning('Injury coverage is not fully verified for this game. Check the report details below.')
         if pending:
@@ -277,8 +288,7 @@ def render_edge_injuries(ui, game, games, roster, projections, bundle):
                     ui.caption(note)
         if older:
             ui.caption('Latest quarter-hour update unconfirmed. Statuses above may be stale.')
-        ui.caption(f'{KEY_MINUTES} minutes or more in the workbook rotation or game projection. Minutes shown are for this game. '
-                   f'[NBA report · {stamp:%b %d, %I:%M %p %Z}]({url}) · Updates automatically while this page is open.')
+        ui.caption(report_link)
 
 
 @st.cache_data(ttl=300, show_spinner=False)
@@ -1044,12 +1054,11 @@ def render_live_dashboard(ui, roster):
     today = datetime.now(ZoneInfo('America/New_York')).date()
     roster = roster_on_date(source_roster, SEASON, today).copy()
     roster['PROJECTED_MIN'] = roster.PROJECTED_MIN.map(round_projected_minutes)
-    ui.title(f'🏀 Player Stat Projections ({SEASON})')
-    ui.caption(f'Your workbook minutes for each team’s first {OPENING_GAMES} games; season-average minutes from game {OPENING_GAMES + 1}. Counts include completed regular-season team games, not player appearances. Imported approved minutes take priority for matching games.')
-    details_panel = ui.container()
+    # Reserve the top for the tabs, but build their inputs first. The footer
+    # stays mounted while collapsed so both minutes connections keep running.
     pages_panel = ui.container()
-    with details_panel:
-        approved_bundle = render_import(ui, roster, SEASON)
+    with ui.expander('Data & connections', expanded=False):
+        approved_bundle = render_import(ui, roster, SEASON, blocking_panel=pages_panel)
         def opinions_page():
             ui.subheader('Opinions')
             date_col, status_col = ui.columns([1, 3])
@@ -1101,7 +1110,7 @@ def render_live_dashboard(ui, roster):
             pass
         st.session_state['tabs_minutes_reference'] = render_tabs_comparison(
             ui, roster_for_approved_games(source_roster, SEASON, tabs_day, approved_bundle), tabs_games)
-        ui.caption('Sportsbook lines refresh hourly while this app is open. Saved prices are reused between checks, including page reloads and minute edits. New games/books need an initial pull. Refresh sportsbook lines updates the selected game early; Refresh live data does not reset the hourly limit.')
+        ui.caption('Hourly sportsbook updates run while the app is open. Use Refresh sportsbook lines for an early update on one game. Refresh live data updates stats, injuries and the schedule.')
         if ui.button('Refresh live data'):
             public_team_cache.clear()
             live_state.clear()
@@ -1123,7 +1132,7 @@ def render_live_dashboard(ui, roster):
                     ui.write(f'{type(exc).__name__}: {exc}')
 
                 def waiting_for_stats():
-                    ui.info('Waiting for current-season stats. Saved plays and archetypes are still available.')
+                    ui.info('Waiting for season stats. Retry with Refresh live data in Data & connections below. Saved plays and archetypes are still available.')
 
                 with pages_panel:
                     render_projection_pages(ui, roster, [waiting_for_stats, waiting_for_stats,
@@ -1346,10 +1355,11 @@ def render_live_dashboard(ui, roster):
                                                 'Allowed rates: this season':'{:.1%}','Allowed prior games':'{:.2f}'},na_rep='—'),
                          hide_index=True,width='stretch')
             ui.caption('Allowed rates means assisted baskets, three-point attempt share and offensive-rebound share allowed. Each team uses its own completed regular-season game count. Incomplete current box scores retain last-season team rates, even after game 20; no missing games are invented. All projection pages share this snapshot; Refresh live data updates it.')
+        ui.caption(f'{SEASON} · Approved minutes take priority. Otherwise, each team uses workbook minutes for its first {OPENING_GAMES} regular-season games and season averages from game {OPENING_GAMES + 1}.')
+        ui.caption('Most player baselines reach 100% this season after 20 appearances. Blocks retain at least 500 minutes of history, smoothed toward defensive role, including a role prior for rookies. Career three-point accuracy keeps at least 50% career weight.')
     # Each tab owns its reruns. Player/slider changes reuse this shared snapshot
     # and cannot trigger league-wide ESPN refreshes or hidden-tab calculations.
     # Imports refresh the shared snapshot; only the selected page renders.
-    ui.caption('Most player baselines reach 100% this season after 20 appearances. Blocks retain at least 500 minutes of history, smoothed toward defensive role, including a role prior for rookies. Career three-point accuracy keeps at least 50% career weight.')
     @st.fragment(run_every='1h')
     def render_player_page():
         apply_pending_navigation(st.session_state, roster)
@@ -1852,8 +1862,6 @@ def render_live_dashboard(ui, roster):
     def render_edges_page():
         probability_observations = []
         ui.subheader('💰 Sportsbook Edges')
-        ui.caption('Hourly sportsbook updates while the app is open. Saved lines show their timestamp and age between updates. Refresh sportsbook lines checks this game early.')
-        ui.caption('Positive EV qualifies a play. We compare both quoted sides and rank players by their highest expected return per $100 risked. Pushes return the stake. Projection gap is under Show extra columns. More robust plays retains the minutes, role, injury and Tabs checks across all games. Steals and blocks Unders still require −160 or better.')
         # All plays stays game-scoped; only the opt-in robust view loads the slate.
         try:
             edge_key = get_odds_api_key()
@@ -1893,6 +1901,8 @@ def render_live_dashboard(ui, roster):
             plays_only = ui.checkbox('Only show positive-EV plays',value=True,key='edges_plays_only')
             review_view = ui.pills('Play review',REVIEW_VIEWS,default='All plays',selection_mode='single',key='edges_review_view') or 'All plays'
             with ui.expander('Display options & flag guide', expanded=False):
+                ui.caption('Prices refresh hourly while the app is open. Refresh sportsbook lines checks this game early. Game projection details shows the quote times.')
+                ui.caption('Positive EV qualifies a play. We compare both quoted sides and rank players by their highest expected return per $100 risked. Pushes return the stake. Projection gap is under Show extra columns. More robust plays retains the minutes, role, injury and Tabs checks across all games. Steals and blocks Unders still require −160 or better.')
                 ui.caption('🔴 Negative EV: the modeled win/loss probabilities and quoted price imply a negative expected return. Excluded by the positive-EV filter; visible when showing all plays.')
                 ui.caption('🟠 Minutes risk: the play fails with your minutes or TabsNBA’s · Gray Minutes unverified: a full source rotation is missing · 🟣 ROLE: recent role works against the bet · 🔵 Q: availability could hurt this bet. Click a badge for details. More robust requires more than 5% projection gap under both sources and the role checks.')
                 ui.caption('🟢 History +: recent results support the pick · 🔴 History −: recent results oppose it. Informational only; projections and filters are unchanged.')
@@ -1903,7 +1913,7 @@ def render_live_dashboard(ui, roster):
                 show_recent = ui.toggle('Show recent-role comparison', value=False, key='edges_recent_role',
                                         help='Compare recent shot volume and assists beside the current model. Current projections and EV rankings stay unchanged.')
                 edge_schedule = schedule_for_view(ui, edge_date, 'edges_schedule_reload')
-                ui.caption('Minutes use your rotation + TabsNBA when a fresh full rotation is available. Manage the connection in TabsNBA minutes comparison at the top of the app.')
+                ui.caption('Minutes use your rotation + TabsNBA when a fresh full rotation is available. Manage TabsNBA in Data & connections at the bottom of the page.')
             if edge_schedule is None:
                 return
             games = scheduled_book_games(edge_events,edge_schedule,now=now)
@@ -1933,18 +1943,24 @@ def render_live_dashboard(ui, roster):
                     notice = unmatched_minutes_message(approved_bundle, game['Away'], game['Home'], game['GameTimeUTC'])
                     if notice:
                         ui.warning(notice)
-                    render_sportsbook_refresh(ui, game, BOOKS[edge_book_name], edge_key, 'edges_sportsbook_refresh')
+                    with ui.container(horizontal=True, vertical_alignment='center'):
+                        render_sportsbook_refresh(ui, game, BOOKS[edge_book_name], edge_key, 'edges_sportsbook_refresh')
+                        prices = ui.empty()
                     payload = sportsbook_props(game_id,BOOKS[edge_book_name],edge_key)
-                    render_source(ui, payload, edge_book_name)
                     with ui.expander('Game projection details', expanded=False):
+                        render_source(ui, payload, edge_book_name)
+                        ui.caption('Paired prices where available. X+ marks an Over-only fallback. Saved and Over-only quotes are excluded from live probability tracking. Projection gap compares averages and does not measure win probability or expected return.')
                         ui.caption(game_minutes_caption(game_projections, [game['Away'], game['Home']]))
                         ui.dataframe(game_projections[['Player','Team','Your minutes','Tabs minutes','Tabs minutes basis','Projected minutes','Minutes blend status']],
                                      hide_index=True,width='stretch')
                         if not combined.empty:
                             market_event = {**game,'commence_time':game['GameTimeUTC'].isoformat()}
                             combined = team_projection_preview(ui,combined,market_event,BOOKS[edge_book_name],edge_key,team_rates)
-                    if 'Saved game lines' in combined and combined['Saved game lines'].any():
-                        ui.warning('Game spread/total · ' + combined['Game lines source'].iloc[0])
+                    price_note = edge_price_summary(payload, edge_book_name,
+                        game_saved='Saved game lines' in combined and combined['Saved game lines'].any(),
+                        game_time=combined['Game lines saved UTC'].iloc[0] if not combined.empty and 'Game lines saved UTC' in combined else None)
+                    if price_note:
+                        prices.caption(price_note)
                     ranked, probability_observations = edge_snapshot(combined, payload, game, BOOKS[edge_book_name], now)
                     ranked, total_edges = filter_game_edges(ranked, plays_only, edge_direction, selected_stats, player_search)
                     reviewed = ranked
@@ -1958,7 +1974,6 @@ def render_live_dashboard(ui, roster):
                     render_tabs_minutes_status([game], 'edges_game_tabs_status')
                     if not reviewed.empty:
                         ui.caption(tabs_projection_coverage(reviewed))
-                    ui.caption('Paired prices where available. X+ labels mark FanDuel’s alternate Over-only fallback; no Under price is assumed. Saved and Over-only quotes are excluded from live probability tracking. Use Refresh sportsbook lines to retry. Projection gap compares averages; it is not a win probability or expected betting return.')
                     if not selected_stats:
                         ui.info('Check at least one stat category to show edges.')
                     elif ranked.empty:

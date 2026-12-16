@@ -7,7 +7,7 @@ import unittest
 from unittest.mock import Mock, patch
 
 from saved_sportsbook_lines import (read_saved_feed, cached_feed, source_notice, uses_saved_lines,
-                                    render_source, SOURCE, SAVED)
+                                    render_source, edge_price_summary, SOURCE, SAVED)
 from sportsbook_lines import OddsFeedError, player_quotes
 from sportsbook_edges import game_edges
 from market_points import market_targets
@@ -15,6 +15,21 @@ from points_tracking import snapshot
 
 
 class SavedLinesTests(unittest.TestCase):
+    def test_compact_game_status_keeps_saved_sources_and_distinct_times(self):
+        def summary(saved, other):
+            payload = {**self.payload, SOURCE: dict(saved_at=self.now.isoformat(), fallback=saved)}
+            return edge_price_summary(payload, 'FanDuel', game_saved=bool(other), game_time=other, now=self.now)
+        both = summary(True, self.now.isoformat())
+        self.assertIn('props + spread/total', both)
+        self.assertEqual(both.count('12:10 PM MST'), 1)
+        self.assertIn('Saved lines — not live', both)
+        separate = summary(True, (self.now - timedelta(hours=1)).isoformat())
+        self.assertIn('props 12:10 PM MST', separate)
+        self.assertIn('Spread/total 11:10 AM MST', separate)
+        self.assertNotIn('props', summary(False, self.now.isoformat()))
+        self.assertNotIn('Spread/total', summary(True, None))
+        self.assertNotIn('Saved lines', summary(False, None))
+
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)

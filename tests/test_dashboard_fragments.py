@@ -363,6 +363,8 @@ render_live_dashboard(st, pd.read_csv(ROOT / 'preseason_archetypes.csv'))
         self.assert_no_errors()
         warnings = [w.value for w in self.app.warning]
         self.assertTrue(any('Saved lines — not live' in w and '2 hr' in w and 'Last saved' in w for w in warnings))
+        self.assertTrue(any('Saved lines — not live' in c.value and 'FanDuel props' in c.value
+                            and 'Oldest price' not in c.value for c in self.app.caption))
         tables = self.edge_frames()
         self.assertTrue(tables)
         self.assertTrue(all(table['Market status'].eq(SAVED).all() for table in tables))
@@ -429,7 +431,7 @@ render_live_dashboard(st, pd.read_csv(ROOT / 'preseason_archetypes.csv'))
         self.app.session_state['edges_ranking'] = 'Edge % by team'  # Legacy sort preferences must not override EV ordering.
         self.app.run()
         self.assert_no_errors()
-        self.assertTrue(any('**Key questionable players** · ATL @ HOU' in m.value for m in self.app.markdown))
+        self.assertTrue(any('**ATL @ HOU**' in w.value and f'{target} (ATL)' in w.value for w in self.app.warning))
         self.assertTrue(any(f'{target} (ATL) — Questionable' in w.value for w in self.app.warning))
         self.assertFalse(any('Evan Mobley (CLE)' in w.value for w in self.app.warning))
         self.assertFalse(any('Awaiting a verified team report · CHA' in c.value for c in self.app.caption))

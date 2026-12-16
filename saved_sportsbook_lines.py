@@ -240,6 +240,34 @@ def source_notice(payload, now=None):
         return ''
 
 
+def edge_price_summary(payload, book, *, game_saved, game_time, now=None):
+    """One compact status for the game. Full quote ages stay in projection details."""
+    now = now or datetime.now(timezone.utc)
+    zone = ZoneInfo('America/Denver')
+    def clock(value):
+        try:
+            stamp = utc(value).astimezone(zone)
+            fmt = '%I:%M %p %Z' if stamp.date() == now.astimezone(zone).date() else '%b %d %I:%M %p %Z'
+            return stamp.strftime(fmt).lstrip('0')
+        except (ValueError, TypeError, AttributeError):
+            return ''
+
+    props_saved = uses_saved_lines(payload, now)
+    props = clock(payload.get(SOURCE, {}).get('saved_at'))
+    game = clock(game_time)
+    if not props_saved and not game_saved:
+        return f'{book} · Retrieved {props}' if props else ''
+    label = ':orange[**Saved lines — not live**]'
+    if props_saved and game_saved and props == game:
+        return f'{label} · {book} props + spread/total {props}'.rstrip()
+    parts = [label]
+    if props_saved:
+        parts.append(f'{book} props {props}'.rstrip())
+    if game_saved:
+        parts.append(f'Spread/total {game}'.rstrip())
+    return ' · '.join(parts)
+
+
 def render_source(ui, payload, label='', now=None):
     text = source_notice(payload, now)
     if text:

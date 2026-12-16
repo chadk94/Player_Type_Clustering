@@ -26,6 +26,12 @@ class ProjectionTabsTests(unittest.TestCase):
     def test_only_visible_projection_page_runs_and_sources_are_not_reloaded(self):
         case = self.case
         self.assertEqual(len(case.app.tabs), 8)
+        footer = next(e for e in case.app.expander if e.label == 'Data & connections')
+        self.assertFalse(footer.proto.expanded)
+        self.assertFalse(case.app.title)
+        self.assertTrue(any(b.label == 'Refresh live data' for b in footer.button))
+        self.assertFalse(footer.tabs)
+        self.assertLess(list(case.app.main).index(case.app.tabs[0]), list(case.app.main).index(footer))
         self.assertEqual(case.app.session_state[PAGE_KEY], LABELS[0])
         self.assertNotIn('archetype_team', [w.key for w in case.app.selectbox])
         self.assertNotIn('matchup_date', [w.key for w in case.app.date_input])

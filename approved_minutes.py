@@ -198,13 +198,15 @@ def game_minutes_caption(projections, teams):
     return 'Minutes for this game — ' + ' · '.join(summaries)
 
 
-def render_import(ui, roster, season):
+def render_import(ui, roster, season, *, blocking_panel=None):
     import streamlit as st
     from minutes_sync import render_sync
     render_sync(roster, season)
     linked = st.session_state.get('nba_minutes_link', {})
     if linked.get('connection'):
         if linked.get('error') and not linked.get('bundle'):
+            if blocking_panel is not None:
+                blocking_panel.warning('Minutes sync failed. Open Data & connections below to check the connection or retry.')
             st.stop()
         bundle = linked.get('bundle')
         apply_bundle_change(st.session_state, bundle)
@@ -226,12 +228,15 @@ def render_import(ui, roster, season):
                                 default={'reply': None}, height=1, on_reply_change=lambda: None).reply
     accept_reply(state, reply, roster, season)
     if state['pending']:
-        ui.info('Restoring saved minutes…' if state['request']['action'] == 'restore' else 'Saving your minutes selection…')
+        target = ui if blocking_panel is None else blocking_panel
+        target.info('Restoring saved minutes…' if state['request']['action'] == 'restore' else 'Saving your minutes selection…')
         st.stop()  # Never briefly rank props using workbook minutes during restore.
     if state['storage_error']:
         ui.warning('Browser storage is unavailable. Minutes can only stay in this session; allow site storage to retain them after refresh.')
     if state['error']:
         ui.error(state['error'])
+        if blocking_panel is not None:
+            blocking_panel.warning('Minutes import failed. Open Data & connections below to review the file.')
         st.stop()  # An invalid replacement must not silently use the old workbook.
     bundle = state['bundle']
     if bundle:

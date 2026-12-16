@@ -1,67 +1,114 @@
-const previewText = 'Voice test. Boston Celtics. Jayson Tatum.';
+const previewText = 'Voice test. Spoken alerts are on.';
 
 export default function render({data, parentElement}) {
-    // Keep the unlocked voice and its queue across Streamlit fragment remounts.
-    const voice = window.nbaInjuryVoice ??= {
-        enabled: false, queue: [], current: null, seen: new Set(), message: '',
+    // The server sends changes, not every player in the initial report.
+    // Keep playback and pending retries alive across fragment and tab remounts.
+    const voice = window.nbaInjuryVoiceV2 ??= {
+        enabled: true, queue: [], current: null, seen: new Set(), message: '',
     };
     const synth = window.speechSynthesis;
     const Utterance = window.SpeechSynthesisUtterance;
+    const native = !!(synth && Utterance);
     const preview = parentElement.querySelector('.preview');
     const mute = parentElement.querySelector('.mute');
     const status = parentElement.querySelector('[role=status]');
     preview.parentElement.hidden = !data.games.length;
 
     function refresh() {
-        preview.textContent = voice.enabled ? 'Test voice' : 'Enable spoken alerts';
-        preview.disabled = !synth || !Utterance;
-        mute.hidden = !voice.enabled;
-        status.textContent = preview.disabled ? 'This browser does not support spoken alerts.' :
-            voice.message || (voice.enabled ? 'Spoken alerts on for this tab.' : 'Click to hear a voice test.');
+        mute.hidden = !native && !(window.Audio && preview.dataset?.clip);
+        preview.disabled = mute.hidden || !voice.enabled;
+        mute.textContent = voice.enabled ? 'Mute voice' : 'Unmute voice';
+        status.textContent = mute.hidden ? 'Spoken alerts unavailable in this browser.' :
+            !voice.enabled ? 'Voice muted' : voice.message || 'Voice on';
     }
     voice.refresh = refresh;
 
     function stop() {
         clearTimeout(voice.timer);
+        voice.clearRetry?.();
         voice.queue.length = 0;
-        if (voice.current) {
-            voice.current = null;
-            synth.cancel();
-        }
+        const current = voice.current;
+        voice.current = null;
+        current?.cancel();
         voice.message = '';
     }
-    function speakNext() {
-        if (!voice.enabled || voice.current || !voice.queue.length) return;
-        const line = new Utterance(voice.queue.shift());
-        line.lang = 'en-US';
-        voice.current = line;
-        function failed() {
-            if (voice.current !== line) return;
-            stop();
-            voice.enabled = false;
-            voice.message = 'Voice playback could not start. Check the browser’s sound settings and try again.';
-            voice.refresh?.();
-        }
-        line.onstart = () => {
-            if (voice.current !== line) return;
-            clearTimeout(voice.timer);
-            voice.message = 'Speaking…';
-            voice.refresh?.();
-        };
-        line.onend = () => {
-            if (voice.current !== line) return;
-            clearTimeout(voice.timer);
-            voice.current = null;
-            voice.message = '';
-            voice.refresh?.();
+    function waitForInteraction() {
+        // A normal interaction anywhere in the dashboard retries blocked audio.
+        const controller = new AbortController();
+        const resume = () => {
+            voice.clearRetry();
             speakNext();
         };
-        line.onerror = failed;
-        voice.timer = setTimeout(failed, 8000);
+        voice.clearRetry = () => {
+            controller.abort();
+            voice.clearRetry = null;
+        };
+        const options = {capture: true, signal: controller.signal};
+        window.addEventListener('click', resume, options);
+        window.addEventListener('keydown', resume, options);
+    }
+    function speakNext() {
+        if (!voice.enabled || voice.current || voice.clearRetry || !voice.queue.length) return;
+        const item = voice.queue.shift();
+        play(item, !native || (voice.preferClip && !!item.clip));
+    }
+    function play(item, useClip) {
+        const attempt = {cancel: () => {}};
+        voice.current = attempt;
+        let started = false;
+        const requested = Date.now();
+        function start() {
+            if (voice.current !== attempt) return;
+            started = true;
+            clearTimeout(voice.timer);
+            voice.timer = setTimeout(() => finish(true), 30000);
+            voice.message = 'Speaking…';
+            voice.refresh?.();
+        }
+        function finish(failed, blocked = false) {
+            if (voice.current !== attempt) return;
+            clearTimeout(voice.timer);
+            voice.current = null;
+            // Some Chrome voices emit only "end", within milliseconds, with
+            // no sound. All announcements are several words long.
+            const silent = Date.now() - requested < 200 || (failed && !started);
+            if (failed) attempt.cancel();
+            if (silent && !useClip && item.clip && window.Audio) {
+                voice.preferClip = !blocked;
+                play(item, true);
+                return;
+            }
+            if (silent && !item.test && (blocked || !item.retried)) {
+                item.retried = true;
+                voice.queue.unshift(item);
+                voice.message = 'Voice pending. Click anywhere to retry.';
+                waitForInteraction();
+            } else {
+                voice.message = failed || silent ? 'Voice unavailable. Check browser sound settings.' : '';
+                speakNext();
+            }
+            voice.refresh?.();
+        }
+        voice.timer = setTimeout(() => finish(true), 8000);
         try {
-            if (synth.paused) synth.resume();
-            synth.speak(line);
-        } catch { failed(); }
+            if (useClip) {
+                const audio = new window.Audio(item.clip);
+                attempt.cancel = () => audio.pause();
+                audio.onplaying = start;
+                audio.onended = () => finish(false);
+                audio.onerror = () => finish(true);
+                audio.play().catch(err => finish(true, err.name === 'NotAllowedError'));
+            } else {
+                const line = new Utterance(item.text);
+                line.lang = 'en-US';
+                attempt.cancel = () => synth.cancel();
+                line.onstart = start;
+                line.onend = () => finish(false);
+                line.onerror = e => finish(true, e?.error === 'not-allowed');
+                if (synth.paused) synth.resume();
+                synth.speak(line);
+            }
+        } catch { finish(true); }
     }
     const scope = JSON.stringify(data.games);
     if (scope !== voice.scope) {
@@ -69,16 +116,14 @@ export default function render({data, parentElement}) {
         voice.scope = scope;
     }
     preview.onclick = () => {
-        if (voice.current) return;
-        voice.enabled = true;
-        voice.message = 'Starting voice test…';
-        voice.queue.push(previewText);
-        refresh();
+        if (preview.disabled || voice.current) return;
+        voice.clearRetry?.();
+        voice.queue.push({text: previewText, clip: preview.dataset?.clip, test: true});
         speakNext();
     };
     mute.onclick = () => {
         stop();
-        voice.enabled = false;
+        voice.enabled = !voice.enabled;
         refresh();
     };
     if (data.games.length && data.messages.length) {
@@ -86,11 +131,12 @@ export default function render({data, parentElement}) {
             voice.report = data.report;
             voice.seen.clear();
         }
-        for (const text of data.messages) {
-            if (voice.seen.has(text)) continue;
+        data.messages.forEach((text, index) => {
+            if (voice.seen.has(text)) return;
             voice.seen.add(text);
-            if (voice.enabled) voice.queue.push(text);
-        }
+            const clip = data.clips?.[index];
+            if (voice.enabled && (native || (window.Audio && clip))) voice.queue.push({text, clip});
+        });
         speakNext();
     }
     refresh();

@@ -96,9 +96,10 @@ refresh keeps the original saved prices and timestamp and waits an hour before
 another automatic attempt; an explicit refresh can retry sooner.
 
 If The Odds API fails (including exhausted allowance), the app retains that same
-verified saved response for the upcoming game. A visible **Saved lines — not live** warning
-shows the original save date/time in Mountain time, its age, and the oldest price
-update. Age is recalculated on each render; retries never refresh the original
+verified saved response for the upcoming game. A **Saved lines — not live** warning
+shows the original save time in Mountain time. In Sportsbook Edges, the game view
+combines props and spread/total into one notice. **Game projection details** shows
+the full timestamps, age and oldest price update. Retries never refresh the original
 timestamps. Reused prices and prices aging past 15 minutes are labeled saved. Refresh sportsbook lines
 retries the provider; a successful response takes precedence, including an empty
 response when a book has withdrawn its markets. Games without a backup remain
@@ -597,10 +598,12 @@ or Off to mute them. The first report for a
 newly watched game starts monitoring quietly. Each alert names the player,
 the game and the reported change. The panel links to the timestamped NBA report.
 An unlisted player is labeled “Off report” only after a complete team report.
-Alerts stop at tip-off. Click **Enable spoken alerts** under Injury alerts to hear a voice test.
-When a pop-up appears, the tab reads each affected player’s team, name, and new
-status. Use **Test voice** to hear the preview again or **Mute voice** to silence
-announcements. Enable the voice again after a reload or in a new tab.
+Alerts stop at tip-off. Spoken alerts start on automatically. Each new alert
+announces the team, player and status. Open **Injury alerts & voice** in Sportsbook
+Edges to test or mute speech for the tab. If playback is blocked on a fresh page,
+an ordinary click or keypress retries the announcement. The app generates short
+backup clips locally with eSpeak NG (or the built-in macOS voice) if the browser
+skips speech. Visual alerts work independently of audio.
 
 The **💰 Top Sportsbook Edges** tab provides one-click game buttons plus date,
 sportsbook (FanDuel), and Over/Under filters. It defaults to the
@@ -1090,7 +1093,7 @@ explicit refresh policy and workbook import/publish requirements still apply.
 
 ### Game-specific approved minutes (October 20, 2026)
 
-Use **Import Approved Minutes** near the top of the live dashboard. Upload the
+Open **Data & connections** below the tabs and choose **Import Approved Minutes**. Upload the
 JSON produced by the NBA model’s **Download Approved Minutes** button after
 explicitly approving both teams in every game on that day. The validated file is
 saved in this browser's local storage and restored after refresh, reopening the
@@ -1775,7 +1778,7 @@ does not blur their different effects on an Over or Under.
   to return to automatic sync. If embedded access fails, one open Projections tab can
   supply the comparison. Multiple tabs require explicit selection.
   It refreshes the shared projection snapshot only
-  when its contents change. The connection appears above the tabs so every page uses it.
+  when its contents change. The shared connection runs even with **Data & connections** collapsed.
   The CSV reads **Tabs Min**, never **My Min** or fantasy-platform player IDs. Match player,
   team, opponent and Eastern slate date; explicit browser OUT rows can supply zero, while
   absent CSV rows never imply zero. Live checks require a verified publication within two hours.
