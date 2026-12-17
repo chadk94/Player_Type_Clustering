@@ -1,6 +1,6 @@
 """Temporary, opt-in offensive matchup roles, isolated from season assignments."""
 from dataclasses import dataclass, field
-from datetime import date
+from datetime import date, timedelta
 import json
 import math
 
@@ -9,8 +9,9 @@ import pandas as pd
 from import_minutes import TEAM_IDS
 from sportsbook_injuries import game_injuries, _approved_rotations
 
-ROLES = {2: 'Primary Ball Handler', 5: 'High Usage Wing'}
-WINGS = (0, 2, 4, 5, 6)
+ROLES = {2: 'Primary Ball Handler', 6: 'Secondary Playmaker', 5: 'High Usage Wing',
+         0: 'Catch & Shoot Wing', 4: 'Spot-Up Role Player'}
+WINGS = tuple(ROLES)
 LINEUP = 'Matching lineups'
 ABSENCE = 'This absence'
 EAST = 'America/New_York'
@@ -72,6 +73,23 @@ class Change:
         return dict(pid=self.pid, old=self.old, new=self.new, starter=self.starter)
 
 
+@dataclass(frozen=True)
+class Candidate:
+    pid: int
+    name: str
+    old: int
+    usual: str
+    minutes: float
+    exposure: float
+    starter: bool
+
+    def change(self, new):
+        if type(new) is not int or new not in ROLES or new == self.old:
+            raise ValueError('Choose a different offensive role.')
+        return Change(self.pid, self.name, self.old, self.usual, new,
+                      self.minutes, self.exposure, self.starter)
+
+
 @dataclass
 class Review:
     team: str
@@ -89,18 +107,30 @@ class Review:
     active: set = field(default_factory=set)
     old: dict = field(default_factory=dict)
     minutes: dict = field(default_factory=dict)
+    candidates: list = field(default_factory=list)
+    pending_status: str = ''
 
-    def approval(self, selected, scope):
-        rows = [c.record() for c in self.changes if c.pid in selected]
-        if not rows or len(rows) != len(selected) or scope not in (LINEUP, ABSENCE):
-            raise ValueError('Select at least one current suggestion.')
+    def approval(self, selected, scope, *, custom=None):
+        if custom is None:
+            rows = [c.record() for c in self.changes if c.pid in selected]
+        else:
+            if set(custom) != set(selected):
+                raise ValueError('Review the selected players.')
+            rows = [c.change(custom[c.pid]).record() for c in self.candidates if c.pid in custom]
+        if not 1 <= len(rows) <= 2 or len(rows) != len(selected) or scope not in (LINEUP, ABSENCE):
+            raise ValueError('Select one or two eligible players.')
         return dict(team=self.team, star=self.star, scope=scope, day=self.day.isoformat(),
                     changes=rows, guards=[p for p in self.guards if p != self.star])
 
 
-def _review(team, day, rotation, info, base, roster, history, passing):
+def _review(team, day, rotation, info, base, roster, history, passing, *, awaiting_report=False):
     view = Review(team, day)
-    if not rotation or not info.submitted or not info.complete:
+    # A zero in the approved rotation can open a conditional review on the second
+    # night. Only a complete, confirmed report may populate the actual Out set.
+    back_end = (history is not None and 'day' in history
+                and history.day.eq(day - timedelta(days=1)).any())
+    awaiting = awaiting_report and not info.submitted and back_end
+    if not rotation or (not awaiting and (not info.submitted or not info.complete)):
         view.reason = 'Waiting for a complete injury report and approved rotation.'
         return view
     names = roster.loc[roster.TEAM_ABBREVIATION.eq(team)].set_index('PLAYER_ID')
@@ -116,7 +146,8 @@ def _review(team, day, rotation, info, base, roster, history, passing):
     view.starters = {pid for pid,p in players.items() if p['starter']}
     view.minutes = base['Projected minutes'].to_dict()
     view.old = names.OffCluster.dropna().astype(int).to_dict()
-    official = {int(pid):info.statuses.get(name) for pid,name in names.PLAYER_NAME.items()}
+    official = {int(pid):None if awaiting else info.statuses.get(name)
+                for pid,name in names.PLAYER_NAME.items()}
     for pid, status in official.items():
         p = players.get(pid)
         if status == 'Out':
@@ -128,7 +159,7 @@ def _review(team, day, rotation, info, base, roster, history, passing):
             view.out.add(pid)
         elif p and p['minutes'] > 0 and view.minutes.get(pid, 0) > 0 and status in (None, 'Available', 'Probable'):
             view.active.add(pid)
-            if status != 'Probable':
+            if not awaiting and status != 'Probable':
                 view.available.add(pid)
     games = list(history.GAME_ID.drop_duplicates())
     recent = set(games[-10:])
@@ -138,7 +169,7 @@ def _review(team, day, rotation, info, base, roster, history, passing):
         return view
     played = history[history.MIN.gt(0)]
     samples = {int(pid):h for pid,h in played.groupby('pid')}
-    stars = []
+    stars, pending = [], []
     for pid,h in samples.items():
         view.appearances[pid] = h.day.max()
         if pid not in official or len(h) < 6:
@@ -148,13 +179,22 @@ def _review(team, day, rotation, info, base, roster, history, passing):
         if mpg >= 18 and (usage >= .25 or h.AST.sum()*36/h.MIN.sum() >= 5 or view.old.get(pid) == 2):
             if pid not in view.active:
                 view.guards.append(pid)
-        if pid in view.out and mpg >= 26 and usage >= .25 and h.GAME_ID.isin(recent).sum() >= 4:
-            stars.append((usage, pid))
+        if mpg >= 26 and usage >= .25 and h.GAME_ID.isin(recent).sum() >= 4:
+            if pid in view.out:
+                stars.append((usage, pid))
+            elif (back_end and (awaiting or official[pid] in ('Questionable', 'Doubtful'))
+                  and pid in players and players[pid]['minutes'] == 0 and view.minutes.get(pid) == 0):
+                pending.append((usage, pid))
     view.guards.sort()
-    if not stars:
+    if not stars and not pending:
+        if awaiting:
+            view.reason = 'Waiting for a complete injury report.'
+            return view
         view.reason = 'No new qualifying absence.'
         return view
-    view.usage, view.star = max(stars)
+    view.usage, view.star = max(stars or pending)
+    if not stars:
+        view.pending_status = official[view.star] or 'Report pending'
     view.name = names.at[view.star,'PLAYER_NAME']
     star_games = samples[view.star]
     # Count observed games without a teammate after his debut. Never infer today's
@@ -178,14 +218,21 @@ def _review(team, day, rotation, info, base, roster, history, passing):
         proposed[lead] = 2
     if proposed.get(shooter, view.old[shooter]) != 2 and base.at[shooter,'FGA']*36/view.minutes[shooter] >= 15:
         proposed[shooter] = 5
-    for pid, role in proposed.items():
+    for pid in candidates:
         h = samples[pid]
         exposure = float(h.loc[h.GAME_ID.isin(without), 'MIN'].sum())
-        if role != view.old[pid] and exposure >= 60:
-            view.changes.append(Change(pid, names.at[pid,'PLAYER_NAME'], int(view.old[pid]),
-                names.at[pid,'OffArchetype'], role, float(view.minutes[pid]), exposure, pid in view.starters))
-    if not view.changes:
+        if exposure >= 60:
+            view.candidates.append(Candidate(pid, names.at[pid,'PLAYER_NAME'], int(view.old[pid]),
+                names.at[pid,'OffArchetype'], float(view.minutes[pid]), exposure, pid in view.starters))
+    eligible = {c.pid:c for c in view.candidates}
+    view.changes = [eligible[pid].change(role) for pid,role in proposed.items()
+                    if pid in eligible and role != view.old[pid]]
+    if not view.candidates:
         view.reason = 'No role change met the role and 60-minute history checks.'
+    elif view.pending_status:
+        view.reason = f'B2B · {view.name} at 0 min · {view.pending_status} · Conditional review'
+    elif not view.changes:
+        view.reason = 'No automatic suggestion. Choose roles manually.'
     return view
 
 
@@ -200,8 +247,13 @@ def review_game(game, bundle, roster, base, history, passing, report, now, *, st
         if team in rotations:
             rotations[team] = [dict(p, starter=p['player_id'] in ids) for p in rotations[team]]
     injuries = game_injuries(game, report[2], roster, base.set_index('PLAYER_ID')['Projected minutes'].to_dict(), bundle)
-    return {t:_review(t, day, rotations.get(t), injuries[t], base, roster, history.get(t), passing)
-            for t in teams}
+    result = {}
+    for t in teams:
+        entry = report[2].get((day, f"{game['Away']}@{game['Home']}", t), {})
+        awaiting = entry.get('submitted') is False and not entry.get('partial') and not entry.get('players')
+        result[t] = _review(t, day, rotations.get(t), injuries[t], base, roster, history.get(t),
+                            passing, awaiting_report=awaiting)
+    return result
 
 
 def resolve(rule, view):
@@ -214,6 +266,8 @@ def resolve(rule, view):
         return {}, 'Outside the approved dates'
     if rule['scope'] == ABSENCE and (view.appearances.get(star, date.min) >= start or star in view.available):
         return {}, 'Expired after return'
+    if view.pending_status and star == view.star:
+        return {}, 'Waiting for confirmed Out'
     if star not in view.out or star not in view.appearances:
         return {}, view.reason if not view.old else 'Paused · no confirmed absence'
     if [pid for pid in view.guards if pid != star] != rule['guards']:
@@ -254,7 +308,8 @@ def decode_rules(raw, season):
             for item in rule['changes']:
                 if set(item) != {'pid','old','new','starter'} or type(item['starter']) is not bool:
                     return []
-                if type(item['old']) is not int or item['old'] not in WINGS or type(item['new']) is not int or item['new'] not in ROLES:
+                if (type(item['old']) is not int or item['old'] not in WINGS or type(item['new']) is not int
+                        or item['new'] not in ROLES or item['new'] == item['old']):
                     return []
                 ids.append(item['pid'])
             if any(type(p) is not int or p<=0 for p in ids) or len({rule['star'],*[r['pid'] for r in rule['changes']]})!=1+len(rule['changes']):

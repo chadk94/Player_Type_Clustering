@@ -75,38 +75,68 @@ def _id(value):
 
 def _review_controls(ui, state, view, game, preview, report, existing):
     key = 'role_' + _id([view.team, view.day.isoformat(), view.star, view.guards,
-                         [c.record() for c in view.changes], existing])
-    ui.markdown(f'**{view.team} · {view.name} OUT** · {view.usage:.1%} usage')
+                         [c.record() for c in view.changes],
+                         [(c.pid,c.old,c.starter) for c in view.candidates], existing])
+    if view.pending_status:
+        ui.markdown(f'**{view.team} · If {view.name} sits** · {view.usage:.1%} usage')
+        ui.caption(f'B2B back end · 0 approved minutes · {view.pending_status}. '
+                   'Approved changes wait for the NBA to confirm Out and the lineup to match.')
+    else:
+        ui.markdown(f'**{view.team} · {view.name} OUT** · {view.usage:.1%} usage')
+    saved = {r['pid']:r['new'] for r in existing['changes']} if existing else {}
+    manual = not view.changes
+    if view.changes and view.candidates:
+        suggested = {c.pid:c.new for c in view.changes}
+        manual = ui.toggle('Choose roles manually', key=key+'_manual',
+                           value=any(suggested.get(p) != r for p,r in saved.items()))
+    options = view.changes
+    if manual:
+        ui.caption('Preview new offensive roles for up to two players. Your season roles stay unchanged.')
+        options = []
+        for c in sorted(view.candidates, key=lambda player: -player.minutes):
+            choices = [c.old] + [v for v in ROLES if v != c.old]
+            new = ui.selectbox(f'{c.name} · {c.minutes:g} min · {"Starter" if c.starter else "Bench"}',
+                               choices, index=choices.index(saved.get(c.pid,c.old)),
+                               format_func=lambda v, old=c.old: ROLES[v] + (' (usual)' if v == old else ''),
+                               key=f'{key}_choice_{c.pid}', help=f'{c.exposure:g} previous minutes without {view.name}')
+            if new != c.old:
+                options.append(c.change(new))
+        if len(options) > 2:
+            ui.warning('Keep at most two role changes in this approval.')
+            return
     selected = []
-    checked = {r['pid'] for r in existing['changes']} if existing else None
-    for c in view.changes:
-        if ui.checkbox(f'{c.name} · {c.usual} → {ROLES[c.new]}', key=f'{key}_{c.pid}',
-                       value=checked is None or c.pid in checked):
+    for c in options:
+        if manual or ui.checkbox(f'{c.name} · {c.usual} → {ROLES[c.new]}', key=f'{key}_{c.pid}',
+                                 value=not existing or saved.get(c.pid)==c.new):
             selected.append(c.pid)
-        ui.caption(f'{"Starter" if c.starter else "Bench"} · {c.minutes:g} min · '
-                   f'{c.exposure:g} previous minutes without {view.name}')
+        if not manual:
+            ui.caption(f'{"Starter" if c.starter else "Bench"} · {c.minutes:g} min · '
+                       f'{c.exposure:g} previous minutes without {view.name}')
     if not selected:
-        ui.caption('Select a suggested role to preview it. Existing approvals stay in effect until removed or replaced.')
+        if existing:
+            ui.caption('Existing approvals stay in effect until removed or replaced.')
+        elif not manual:
+            ui.caption('Select a role change to preview it.')
         return
     scope = ui.radio('Apply these roles for', [LINEUP, ABSENCE], index=int(bool(existing and existing['scope']==ABSENCE)), horizontal=True, key=key+'_scope')
     condition = ', '.join(f'{c.name} {"starts" if c.starter else "comes off the bench"}'
-                          for c in view.changes if c.pid in selected)
+                          for c in options if c.pid in selected)
     if scope == LINEUP:
-        ui.caption(f'Any game this season with {view.name} confirmed out and the same roles in your approved rotation. {condition}.')
+        ui.caption(f'Any game this season with {view.name} confirmed out and the same lineup conditions. {condition}.')
     else:
         ui.caption(f'Until {view.name} returns. Starter changes or a change in key playmakers pause the approval.')
-    rule = view.approval(selected, scope)
+    rule = view.approval(selected, scope, custom={c.pid:c.new for c in options} if manual else None)
     changes = {r['pid']:r['new'] for r in rule['changes']}
     try:
         original, revised, basis = preview(game, view.team, changes)
         original = original.rename(columns={'FG3M':'3PM'})
         revised = revised.rename(columns={'FG3M':'3PM'})
         records = []
-        for c in view.changes:
+        for c in options:
             if c.pid not in changes:
                 continue
             before, after = original.loc[c.pid], revised.loc[c.pid]
-            records.append(dict(Player=c.name, **{s:f'{before[s]:.2f} → {after[s]:.2f}'
+            records.append(dict(Player=c.name, Role=f'{c.usual} → {ROLES[c.new]}', **{s:f'{before[s]:.2f} → {after[s]:.2f}'
                 if pd.notna(before[s]) and pd.notna(after[s]) else '—'
                 for s in ('PTS','REB','AST','3PM','PRA')}))
         ui.caption('Usual → Preview · ' + basis)
@@ -118,6 +148,8 @@ def _review_controls(ui, state, view, game, preview, report, existing):
         ui.caption('These roles are already approved.')
         return
     label = 'Replace approval' if existing else 'Approve selected'
+    if view.pending_status:
+        label = 'Replace conditional approval' if existing else 'Approve if confirmed out'
     if ui.button(label, type='primary', key=key+'_approve_'+_id(rule), disabled=state['pending']):
         now = pd.Timestamp.now(tz='UTC')
         if not fresh(report, now) or now >= game['GameTimeUTC']:
@@ -161,7 +193,7 @@ def render_roles(ui, state, roster, games, review, preview, report, refresh, *, 
             view = views.get(team,(None,None))[0]
             _, status = resolve(rule, view)
             with ui.container(border=True):
-                ui.markdown(f"**{team} · {names.get(rule['star'],'Former player')} out** · {rule['scope']} · {status}")
+                ui.markdown(f"**{team} · If {names.get(rule['star'],'Former player')} is out** · {rule['scope']} · {status}")
                 ui.caption(' · '.join(f"{names.get(r['pid'],'Former player')} → {ROLES[r['new']]} "
                                      f"({'starter' if r['starter'] else 'bench'})" for r in rule['changes']))
                 if ui.button('Remove approval', key='role_remove_'+_id(rule), disabled=state['pending']):
@@ -169,7 +201,7 @@ def render_roles(ui, state, roster, games, review, preview, report, refresh, *, 
     if not games:
         ui.info('No upcoming games with approved minutes. Sync your approved rotations for the slate.')
     elif ready:
-        choices = {team: (view,game) for team,(view,game) in views.items() if view.changes}
+        choices = {team: (view,game) for team,(view,game) in views.items() if view.changes or view.candidates}
         if choices:
             team = ui.selectbox('Team to review', sorted(choices), key='role_review_team')
             view, game = choices[team]
@@ -183,9 +215,13 @@ def render_roles(ui, state, roster, games, review, preview, report, refresh, *, 
             for team,(view,_) in sorted(views.items()):
                 ui.caption(f"{team} · {view.reason or 'Ready to review'}")
     with ui.expander('How approvals work'):
-        ui.write('A suggestion requires a confirmed Out with zero minutes in your approved lineup, at least 25% usage, '
+        ui.write('An active change requires a confirmed Out with zero minutes in your approved lineup. '
+                 'On the second night of a back-to-back, zero approved and projected minutes let you preview changes '
+                 'while the team report is pending or the player is Questionable or Doubtful. '
+                 'To qualify for review, the absent player needs at least 25% usage, '
                  'six team appearances, four in the last ten team games and 26 minutes per game over up to ten appearances.')
         ui.write('Guards and wings need 24+ projected minutes and 60+ earlier minutes in completed team games the absent player missed since his team debut. '
-                 'The leading creator and shot taker are evaluated using their current rates. Each new opponent gets a fresh matchup calculation.')
+                 'You can choose roles manually even when the leading creator and shooter already have the suggested roles. '
+                 'Each new opponent gets a fresh matchup calculation.')
         ui.write('The default matches the selected players’ starter or bench assignments and other key absences. '
                  'Unverified reports, lineup conflicts or changes to key playmakers pause the rule. Approvals are saved privately in this browser for this season.')

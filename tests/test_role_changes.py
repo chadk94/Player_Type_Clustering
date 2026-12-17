@@ -98,6 +98,71 @@ class RoleTests(unittest.TestCase):
         v.guards.append(5)
         self.assertFalse(resolve(recurring,v)[0])
 
+    def pending_back_to_back(self):
+        # A late game that started on the previous Eastern slate.
+        self.logs.loc[self.logs.GAME_ID.eq('10'),'GAME_DATE']='2026-10-21T01:30Z'
+        self.bundle['approvals'][0]['players'][-1]['injury_status']='Unconfirmed'
+        self.statuses.clear()
+        entry=self.report[self.day,'BOS@DET','BOS']
+        entry['submitted']=False
+        return entry
+
+    def test_pending_review_needs_confirmation_and_matching_rotation(self):
+        entry=self.pending_back_to_back()
+        v=self.review()
+        self.assertEqual((v.star,v.pending_status),(7,'Report pending'))
+        self.assertFalse(v.out or v.available)
+        rule=v.approval([1],LINEUP,custom={1:6})
+        self.assertEqual(resolve(rule,v),({},'Waiting for confirmed Out'))
+        entry['submitted']=True
+        for status in ('Questionable','Doubtful','Available','Probable',None):
+            self.statuses['Player 7']=status
+            v=self.review()
+            self.assertEqual(bool(v.candidates),status in ('Questionable','Doubtful'))
+            self.assertFalse(resolve(rule,v)[0])
+        self.statuses['Player 7']='Out'
+        self.assertEqual(resolve(rule,self.review()),({1:6},'Active'))
+        self.assertFalse(resolve(rule,self.review(31))[0])
+        self.statuses['Player 1']='Questionable'
+        self.assertFalse(resolve(rule,self.review())[0])
+        self.statuses.pop('Player 1')
+        self.base.loc[self.base.PLAYER_ID.eq(7),'Projected minutes']=12.
+        self.assertFalse(resolve(rule,self.review())[0])
+
+    def test_pending_review_is_limited_to_verified_back_to_back_zeroes(self):
+        entry=self.pending_back_to_back()
+        self.assertFalse(self.review(31).candidates)
+        entry['partial']=True
+        self.assertFalse(self.review().candidates)
+        entry['partial']=False
+        self.logs.loc[self.logs.GAME_ID.eq('10'),'GAME_DATE']='2026-10-20T01:30Z'
+        self.assertFalse(self.review().candidates)
+        self.pending_back_to_back()
+        self.bundle['approvals'][0]['players'][-1]['minutes']=22
+        self.assertFalse(self.review().candidates)
+        self.pending_back_to_back()
+        self.bundle['approvals'][0]['players'][-1]['minutes']=0
+        self.base.loc[self.base.PLAYER_ID.eq(7),'Projected minutes']=12.
+        self.assertFalse(self.review().candidates)
+        self.base.loc[self.base.PLAYER_ID.eq(7),'Projected minutes']=0.
+        del self.report[self.day,'BOS@DET','BOS']
+        self.assertFalse(self.review().candidates)
+
+    def test_manual_roles_available_when_leaders_already_match(self):
+        self.roster.loc[self.roster.PLAYER_ID.eq(2),'OffCluster']=2
+        self.roster.loc[self.roster.PLAYER_ID.eq(1),'OffCluster']=5
+        self.base.loc[self.base.PLAYER_ID.eq(5),'Projected minutes']=23.
+        self.logs.loc[(self.logs.GAME_ID.eq('6')) & (self.logs.ESPN_PLAYER_ID.eq('6')),'ESPN_PLAYER_ID']='10'
+        v=self.review()
+        self.assertFalse(v.changes)
+        self.assertEqual([c.pid for c in v.candidates],[1,2,3,4])
+        rule=v.approval([1,3],ABSENCE,custom={1:0,3:6})
+        self.assertEqual(decode_rules(json.dumps([rule]),'2026-27'),[rule])
+        self.assertEqual(resolve(rule,v)[0],{1:0,3:6})
+        for bad in ({1:5},{2:8},{1:0,2:6,3:2},{5:2},{6:2},{7:2},{}):
+            with self.assertRaises(ValueError):
+                v.approval(list(bad),LINEUP,custom=bad)
+
     def test_weak_inputs_pause_existing_and_block_suggestions(self):
         rule=self.review().approval([1],LINEUP)
         for age in [-3,31]:
@@ -143,6 +208,41 @@ class RoleTests(unittest.TestCase):
 
 
 class RoleControlTests(unittest.TestCase):
+    def test_pending_team_without_suggestions_is_reviewable_but_opt_in(self):
+        from streamlit.testing.v1 import AppTest
+        app=AppTest.from_string("""
+import streamlit as st
+import pandas as pd
+from role_changes import Review, Candidate
+from role_changes_view import render_roles, STATE
+now=pd.Timestamp.now(tz='UTC')
+v=Review('DAL',now.date(),star=3,name='Absent player',usage=.26,pending_status='Report pending',
+    candidates=[Candidate(1,'Wing',6,'Secondary Playmaker',32.,88.,True)])
+roster=pd.DataFrame({'PLAYER_ID':[1,3],'PLAYER_NAME':['Wing','Absent player']})
+game=dict(Away='DAL',Home='PHI',GameTimeUTC=now+pd.Timedelta(hours=4))
+s=st.session_state.setdefault(STATE,dict(rules=[],pending=False,error=False))
+s['pending']=False
+def preview(game,team,changes):
+    f=pd.DataFrame([dict(PTS=15.,AST=5.,REB=5.,FG3M=2.,PRA=25.)],index=[1])
+    return f,f+1,'Test'
+render_roles(st,s,roster,[game],lambda g,r:{'DAL':v},preview,(now,'',{}),lambda:None)
+""",default_timeout=12).run()
+        self.assertFalse(app.exception)
+        self.assertEqual(app.selectbox[0].value,'DAL')
+        self.assertEqual(app.selectbox[1].value,6)
+        self.assertFalse(app.dataframe)
+        app.selectbox[1].set_value(2).run()
+        self.assertFalse(app.exception)
+        self.assertEqual(app.radio[0].value,LINEUP)
+        self.assertEqual(app.dataframe[0].value.iloc[0]['Role'],'Secondary Playmaker → Primary Ball Handler')
+        self.assertEqual(app.session_state.role_change_storage['rules'],[])
+        next(b for b in app.button if b.label=='Approve if confirmed out').click().run()
+        self.assertFalse(app.exception)
+        self.assertTrue(any('Waiting for confirmed Out' in m.value for m in app.markdown))
+        self.assertEqual(app.session_state.role_change_storage['rules'][0]['changes'][0]['new'],2)
+        next(b for b in app.button if b.label=='Remove approval').click().run()
+        self.assertEqual(app.session_state.role_change_storage['rules'],[])
+
     def test_default_scope_single_approval_reopen_and_undo(self):
         from streamlit.testing.v1 import AppTest
         app=AppTest.from_string("""
