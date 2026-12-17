@@ -109,6 +109,7 @@ class Review:
     minutes: dict = field(default_factory=dict)
     candidates: list = field(default_factory=list)
     pending_status: str = ''
+    rotation_conflicts: list = field(default_factory=list)
 
     def approval(self, selected, scope, *, custom=None):
         if custom is None:
@@ -153,8 +154,11 @@ def _review(team, day, rotation, info, base, roster, history, passing, *, awaiti
         if status == 'Out':
             if p is None or p['minutes'] != 0 or view.minutes.get(pid) != 0:
                 if p is not None or view.minutes.get(pid, 0) > 0:
-                    view.reason = 'An Out designation conflicts with the rotation. Check approved minutes.'
-                    return view
+                    # Keep the other players reviewable. Never allocate the
+                    # missing minutes here or activate a rule on this rotation.
+                    minutes = p['minutes'] if p and p['minutes'] else view.minutes.get(pid)
+                    detail = f'{minutes:g} min' if pd.notna(minutes) else 'minutes unverified'
+                    view.rotation_conflicts.append(f"{names.at[pid,'PLAYER_NAME']} ({detail})")
                 continue
             view.out.add(pid)
         elif p and p['minutes'] > 0 and view.minutes.get(pid, 0) > 0 and status in (None, 'Available', 'Probable'):
@@ -186,7 +190,11 @@ def _review(team, day, rotation, info, base, roster, history, passing, *, awaiti
                   and pid in players and players[pid]['minutes'] == 0 and view.minutes.get(pid) == 0):
                 pending.append((usage, pid))
     view.guards.sort()
+    if view.rotation_conflicts:
+        view.reason = 'Out with conflicting minutes · ' + ', '.join(view.rotation_conflicts)
     if not stars and not pending:
+        if view.rotation_conflicts:
+            return view
         if awaiting:
             view.reason = 'Waiting for a complete injury report.'
             return view
@@ -204,7 +212,7 @@ def _review(team, day, rotation, info, base, roster, history, passing, *, awaiti
                   and view.old.get(pid) in WINGS and pid in samples
                   and all(math.isfinite(base.at[pid,k]) for k in ('AST','FGA'))]
     if not candidates:
-        view.reason = 'No eligible wing or guard with 24+ projected minutes.'
+        view.reason = view.reason or 'No eligible wing or guard with 24+ projected minutes.'
         return view
     def lead_score(pid):
         s = passing.get(pid, {})
@@ -227,6 +235,8 @@ def _review(team, day, rotation, info, base, roster, history, passing, *, awaiti
     eligible = {c.pid:c for c in view.candidates}
     view.changes = [eligible[pid].change(role) for pid,role in proposed.items()
                     if pid in eligible and role != view.old[pid]]
+    if view.rotation_conflicts:
+        return view
     if not view.candidates:
         view.reason = 'No role change met the role and 60-minute history checks.'
     elif view.pending_status:
@@ -264,6 +274,8 @@ def resolve(rule, view):
     start = date.fromisoformat(rule['day'])
     if rule['team'] != view.team or start > view.day:
         return {}, 'Outside the approved dates'
+    if view.rotation_conflicts:
+        return {}, 'Paused · ' + view.reason
     if rule['scope'] == ABSENCE and (view.appearances.get(star, date.min) >= start or star in view.available):
         return {}, 'Expired after return'
     if view.pending_status and star == view.star:

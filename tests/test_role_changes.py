@@ -163,6 +163,26 @@ class RoleTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 v.approval(list(bad),LINEUP,custom=bad)
 
+    def test_another_out_with_minutes_allows_preview_but_pauses_the_team(self):
+        old=self.review().approval([2],LINEUP)
+        self.statuses['Player 1']='Out'
+        v=self.review()
+        self.assertEqual(v.star,7)
+        self.assertEqual(v.rotation_conflicts,['Player 1 (40 min)'])
+        self.assertNotIn(1,[c.pid for c in v.candidates])
+        rule=v.approval([2],LINEUP,custom={2:5})
+        for saved in (old,rule):
+            self.assertFalse(resolve(saved,v)[0])
+            self.assertIn('Player 1',resolve(saved,v)[1])
+        rotation=self.bundle['approvals'][0]['players']
+        rotation[0].update(minutes=0,starter=False)
+        for p in rotation[1:6]:
+            p.update(minutes=48,starter=True)
+        self.assertFalse(resolve(rule,self.review())[0])
+        self.base.loc[self.base.PLAYER_ID.eq(1),'Projected minutes']=0.
+        self.base.loc[self.base.PLAYER_ID.between(2,6),'Projected minutes']=48.
+        self.assertEqual(resolve(rule,self.review()),({2:5},'Active'))
+
     def test_weak_inputs_pause_existing_and_block_suggestions(self):
         rule=self.review().approval([1],LINEUP)
         for age in [-3,31]:

@@ -83,6 +83,9 @@ def _review_controls(ui, state, view, game, preview, report, existing):
                    'Approved changes wait for the NBA to confirm Out and the lineup to match.')
     else:
         ui.markdown(f'**{view.team} · {view.name} OUT** · {view.usage:.1%} usage')
+    if view.rotation_conflicts:
+        ui.warning('Out but still in the rotation · ' + ', '.join(view.rotation_conflicts) +
+                   '. This preview uses the current minutes. Role changes stay paused until you correct the rotation and the lineup matches.')
     saved = {r['pid']:r['new'] for r in existing['changes']} if existing else {}
     manual = not view.changes
     if view.changes and view.candidates:
@@ -150,6 +153,8 @@ def _review_controls(ui, state, view, game, preview, report, existing):
     label = 'Replace approval' if existing else 'Approve selected'
     if view.pending_status:
         label = 'Replace conditional approval' if existing else 'Approve if confirmed out'
+    if view.rotation_conflicts:
+        label = 'Replace conditional approval' if existing else 'Approve once rotation matches'
     if ui.button(label, type='primary', key=key+'_approve_'+_id(rule), disabled=state['pending']):
         now = pd.Timestamp.now(tz='UTC')
         if not fresh(report, now) or now >= game['GameTimeUTC']:
