@@ -126,6 +126,7 @@ from minutes_sync import render_sync, validate_feed
 from test_approved_minutes import example
 bundle,roster=example()
 feed={'bundles':[bundle],'forecast_review':{'through':'2026-12-15','rows':[[1610612738,1,7,5.2,31.]]}}
+feed['conditional_rotations']=[{'case_id':'preview'}]
 connection='https://script.google.com/macros/s/example/exec#'+'a'*64
 linked=validate_feed(feed,roster,'2026-27')
 if 'nba_minutes_link' not in st.session_state:
@@ -141,6 +142,28 @@ with patch('minutes_sync.connection_component',return_value=lambda **kw: SimpleN
         self.assertEqual(app.session_state['visits'],2)
         self.assertEqual(app.session_state['custom_minutes_2'],33)
         self.assertEqual(app.session_state['nba_minutes_link']['forecast_review']['rows'][0][3],5.2)
+        linked=app.session_state['nba_minutes_link']
+        self.assertEqual(linked['conditional_rotations'],[{'case_id':'preview'}])
+        self.assertNotIn('conditional_rotations',linked['bundle'])
+
+    def test_private_scenarios_without_approvals_do_not_block_startup(self):
+        from streamlit.testing.v1 import AppTest
+        app = AppTest.from_string('''
+import streamlit as st
+from types import SimpleNamespace
+from unittest.mock import patch
+from approved_minutes import render_import
+from test_approved_minutes import example
+_,roster=example()
+feed={'bundles':[], 'conditional_rotations':[{'case_id':'preview'}]}
+connection='https://script.google.com/macros/s/example/exec#'+'b'*64
+with patch('minutes_sync.connection_component',return_value=lambda **kw: SimpleNamespace(connection={'ready':True,'connection':connection})), patch('minutes_sync.read_feed',return_value=feed):
+    assert render_import(st,roster,'2026-27') is None
+st.success('Preview available')
+''').run(timeout=10)
+        self.assertFalse(app.exception)
+        self.assertEqual(app.success[0].value,'Preview available')
+        self.assertEqual(app.session_state['nba_minutes_link']['conditional_rotations'],[{'case_id':'preview'}])
 
     def test_approved_dates_revisions_and_zero_minutes_reach_projections(self):
         first, roster = example()

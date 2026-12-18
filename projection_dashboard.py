@@ -922,15 +922,15 @@ def render_all_team_players(ui, games, book_name, date, schedule, now, snapshots
                              {g['key']: g for g in games}, book_name, date, notes)
 
 
-def render_team_projections(ui, team_rates, game_frames, approved_bundle=None, trial_context=None):
+def render_team_projections(ui, team_rates, game_frames, approved_bundle=None, trial_context=None, *, conditional=None):
     ui.html('<style>' + Path(__file__).with_name('team_projection_readability.css').read_text() + '</style>')
     with ui.container(key='team_projection_readable'):
-        _render_team_projections(ui, team_rates, game_frames, approved_bundle, trial_context)
+        _render_team_projections(ui, team_rates, game_frames, approved_bundle, trial_context, conditional=conditional)
 
 
-def _render_team_projections(ui, team_rates, game_frames, approved_bundle=None, trial_context=None):
+def _render_team_projections(ui, team_rates, game_frames, approved_bundle=None, trial_context=None, *, conditional=None):
     ui.subheader('🏀 Team Projections')
-    ui.caption('Team totals and player projections use the same saved minutes and adjustments as Sportsbook Edges. Games stay available until one hour after tip-off.')
+    ui.caption('One game and All games use the same minutes and adjustments as Sportsbook Edges. Conditional IN / OUT previews are separate and close at tip-off.')
     now = pd.Timestamp(datetime.now(timezone.utc))
     snapshots = st.session_state.setdefault('team_projection_snapshots', {})
     for key in list(snapshots):
@@ -952,6 +952,19 @@ def _render_team_projections(ui, team_rates, game_frames, approved_bundle=None, 
     if not games:
         ui.info('No upcoming games or games within one hour of scheduled tip-off were found for this date. Choose another date.')
         return
+    views = ['One game', 'All games — player projections']
+    if conditional:
+        views.append('Conditional IN / OUT')
+    view = ui.radio('Projection view', views, horizontal=True, key='team_projection_view')
+    if view == 'Conditional IN / OUT':
+        from conditional_preview import render
+        # The normal view also keeps just-started games. Hypotheses are pregame only.
+        scheduled = schedule[schedule.GameStatus.str.strip().str.lower().eq('scheduled')]
+        pending = upcoming_team_games(scheduled, now=now)
+        if schedule.attrs.get('schedule_is_backup'):
+            pending = [g for g in pending if g['GameTimeUTC'] > now]
+        render(ui, pending, schedule, date, book_name, now, SEASON, approved_bundle, conditional)
+        return
     if approved_bundle:
         uncovered = [f"{g['Away']} @ {g['Home']}" for g in games
                      if unmatched_minutes_message(approved_bundle, g['Away'], g['Home'], g['GameTimeUTC'])]
@@ -960,8 +973,6 @@ def _render_team_projections(ui, team_rates, game_frames, approved_bundle=None, 
             ui.warning('Games without an approved rotation in this file: '+', '.join(uncovered)+
                        '. Import the full slate to use your saved minutes for these games.')
     by_key = {game['key']: game for game in games}
-    view = ui.radio('Projection view', ['One game', 'All games — player projections'],
-                    horizontal=True, key='team_projection_view')
     if view == 'All games — player projections':
         render_all_team_players(ui, games, book_name, date, schedule, now, snapshots,
             team_rates, game_frames, approved_bundle)
@@ -1271,6 +1282,13 @@ def render_live_dashboard(ui, roster):
         @lru_cache(maxsize=16)
         def game_roster_on(day):
             return roster_for_approved_games(source_roster, SEASON, day, approved_bundle)
+
+        def project_exact_minutes(game_roster, minutes):
+            # Reuse the same unrounded model inputs, without sharing results between scenarios.
+            return build_projections(game_roster, history, teams, players, opening_games=OPENING_GAMES,
+                fallback=fallback, approved_minutes=minutes, archetype_priors=archetype_priors,
+                assist_samples=assist_samples, steal_samples=steal_samples, block_samples=block_samples)
+
         @lru_cache(maxsize=64)
         def own_projections_for_game(team, opponent, start):
             blocked = blocked_matchup_message(approved_bundle, team, opponent, start)
@@ -1286,8 +1304,7 @@ def render_live_dashboard(ui, roster):
             changed_ids = set(minutes).union(moved.PLAYER_ID)
             key = (tuple(sorted(minutes.items())), tuple(moved.itertuples(index=False, name=None)))
             if key not in game_projection_cache:
-                changed = build_projections(game_roster[game_roster.PLAYER_ID.isin(changed_ids)], history, teams, players,
-                    opening_games=OPENING_GAMES, fallback=fallback, approved_minutes=minutes, archetype_priors=archetype_priors, assist_samples=assist_samples, steal_samples=steal_samples, block_samples=block_samples)
+                changed = project_exact_minutes(game_roster[game_roster.PLAYER_ID.isin(changed_ids)], minutes)
                 game_projection_cache[key] = pd.concat(
                     [projections[~projections.PLAYER_ID.isin(changed_ids)], changed], ignore_index=True)
             return game_projection_cache[key]
@@ -2145,10 +2162,53 @@ def render_live_dashboard(ui, roster):
             ui.warning('Game edge rankings are temporarily unavailable. Refresh live data to retry.')
         render_probability_tracking(ui, probability_observations, logs, 'edges')
 
+    def conditional_frames(case, linked, schedule, book_name):
+        """Independent paired preview. No approvals, picks or team snapshots are written."""
+        from conditional_rotations import scenario_roles, scenario_roster
+        day = case.tip.tz_convert(roles.EAST).date()
+        current = scenario_roster(case, game_roster_on(day), linked=linked)
+        a, h = case.game['Away'], case.game['Home']
+        rules = [r for r in role_state['rules'] if r['team'] in (a,h)]
+        report = edge_injury_report() if rules else None
+        now = pd.Timestamp.now(tz='UTC')
+        frames = {}
+        for side in ('IN', 'OUT'):
+            minutes = {p['player_id']:p['minutes'] for rows in case.rotation(side).values() for p in rows}
+            base = project_exact_minutes(current.copy(), minutes)
+            base['Minutes source'] = 'Conditional ' + side
+            changes = scenario_roles(case, side, rules, current, base,
+                role_history(day) if rules else {}, assist_samples, report, now)
+            labeled, effective = roles.apply_roles(base, current, changes)
+            opponents = base.Team.map({a:h, h:a})
+            before = apply_matchup(labeled.assign(Opponent=opponents), effective, teams, prior_effects, current_effects)
+            frames[side] = base, before, before
+        # Match exactly once. Both alternatives use the same line or both stay uncalibrated.
+        api_key = get_odds_api_key()
+        if api_key and book_name in BOOKS:
+            try:
+                events = scheduled_book_games(sportsbook_events(api_key), schedule)
+                matched = [e for e in events if (e['Home'],e['Away']) == (h,a)
+                           and abs(e['GameTimeUTC'] - case.game['GameTimeUTC']) <= EVENT_TIME_TOLERANCE]
+                if len(matched) == 1:
+                    event = {**matched[0], 'commence_time':matched[0]['GameTimeUTC'].isoformat()}
+                    book = BOOKS[book_name]
+                    lines = load_team_game_lines(event, book, api_key)
+                    targets = market_targets(lines, event, book, allow_saved=True)
+                    adjusted = {side:(base, before, calculate_team_adjustments(
+                        ProjectionNotes(), before.copy(), targets, event, team_rates))
+                        for side,(base,before,_) in frames.items()}
+                    if all('Market team total' in f and f['Market team total'].notna().all()
+                           for _,_,f in adjusted.values()):
+                        basis = ('Saved ' if uses_saved_lines(lines) else '') + book_name
+                        return adjusted, basis + ' team targets held constant for both scenarios.'
+            except (OddsFeedError, requests.RequestException, ValueError, TypeError, KeyError, AttributeError):
+                pass
+        return frames, 'No matching team targets. Both scenarios use matchup projections before market adjustments.'
+
     @st.fragment(run_every='1h')
     def render_team_page():
         render_team_projections(ui, team_rates, game_frames, approved_bundle,
-                                {'rates': defensive_trial_rates, 'logs': logs})
+                                {'rates': defensive_trial_rates, 'logs': logs}, conditional=conditional_frames)
 
     # Only monitor teams with saved approvals. Rebuild the visible page if a
     # relevant status changes or the report expires while it is already open.

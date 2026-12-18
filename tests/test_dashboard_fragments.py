@@ -720,6 +720,51 @@ render_live_dashboard(st, pd.read_csv(ROOT / 'preseason_archetypes.csv'))
         self.schedule.clear.assert_called_once_with(dashboard.SEASON, self.app.date_input(key='matchup_date').value)
         self.assertEqual([m.call_count for m in (self.live, self.logs, self.imported, self.build)], counts)
 
+    def test_conditional_team_view_without_approvals_never_updates_normal_snapshots(self):
+        from approved_minutes import digest
+        now = pd.Timestamp.now(tz='UTC')
+        tip = now + pd.Timedelta(hours=2)
+        day = tip.tz_convert('America/New_York').date()
+        self.schedule.return_value = pd.DataFrame([
+            dict(TEAM_ID=TEAM_IDS[side],Opponent=opp,Venue=venue,GameTimeUTC=tip.isoformat(),GameStatus='Scheduled')
+            for side,opp,venue in [('HOU','ATL','home'),('ATL','HOU','away')]])
+        teams = []
+        for team in ('ATL','HOU'):
+            rows = []
+            for i,p in enumerate(self.roster[self.roster.TEAM_ABBREVIATION.eq(team)].head(7).itertuples()):
+                j = 6-i if team=='ATL' and i in (0,6) else i
+                rows.append([int(p.PLAYER_ID),p.PLAYER_NAME,40 if i<6 else 0,i<5,40 if j<6 else 0,j<5])
+            teams.append(dict(team_id=TEAM_IDS[team], team=team, players=rows))
+        pid, name = teams[0]['players'][0][:2]
+        raw = dict(schema='nba_conditional_v1', game_date=str(day), game_key=f"{day}_{TEAM_IDS['ATL']}_{TEAM_IDS['HOU']}",
+                   away_team_id=TEAM_IDS['ATL'], home_team_id=TEAM_IDS['HOU'], team_id=TEAM_IDS['ATL'],
+                   player_id=pid, play_pct=50., teams=teams, shared_at=now.isoformat(), tipoff_at=tip.isoformat())
+        raw['case_id'] = digest(raw)
+        self.app.session_state['nba_minutes_link'] = {'conditional_rotations':[raw]}
+        self.app.date_input(key='team_projection_date').set_value(day).run()
+        self.assert_no_errors()
+        view = self.app.radio(key='team_projection_view')
+        snapshots = dict(self.app.session_state['team_projection_snapshots'])
+        self.fragment_id = self.fragment_for(view)
+        view.set_value('Conditional IN / OUT').run()
+        self.assert_no_errors()
+        next(s for s in self.app.selectbox if s.label=='Conditional rotation').select(raw['case_id']).run()
+        self.assert_no_errors()
+        comparison = next(d.value for d in self.app.dataframe if 'Min IN' in d.value).set_index('Player')
+        self.assertEqual(comparison.loc[name,'Min IN'],40)
+        self.assertEqual(comparison.loc[name,'Min OUT'],0)
+        self.assertGreater(comparison.loc[name,'PTS IN'],0)
+        self.assertEqual(comparison.loc[name,'PTS OUT'],0)
+        scenario = self.app.radio(key='conditional_side_'+raw['case_id'])
+        self.fragment_id = self.fragment_for(scenario)
+        scenario.set_value('OUT').run()
+        self.assert_no_errors()
+        players = next(d.value for d in self.app.dataframe if 'Starter' in d.value)
+        self.assertNotIn(name,players.Player.tolist())
+        self.assertEqual(players.groupby('Team').Min.sum().to_dict(),{'ATL':240,'HOU':240})
+        self.assertEqual(players.groupby('Team').Starter.sum().to_dict(),{'ATL':5,'HOU':5})
+        self.assertEqual(self.app.session_state['team_projection_snapshots'],snapshots)
+
     def test_all_game_player_rankings_match_single_game_and_sort_without_rebuilding(self):
         start = (pd.Timestamp.now(tz='UTC')+pd.Timedelta(hours=4)).isoformat()
         self.schedule.return_value = pd.DataFrame([

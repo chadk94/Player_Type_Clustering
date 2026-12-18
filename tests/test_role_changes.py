@@ -42,6 +42,25 @@ class RoleTests(unittest.TestCase):
         report=(self.now-pd.Timedelta(minutes=age),'',self.report)
         return review_game(self.game,self.bundle,self.roster,self.base,history,{},report,self.now)['BOS']
 
+    def test_conditional_rule_only_activates_in_out_branch_without_mutating_report(self):
+        from conditional_rotations import Case, scenario_roles
+        rule = self.review().approval([2],LINEUP)
+        self.statuses['Player 7']='Questionable'
+        report = (self.now,'',self.report)
+        teams = {a['team']:[[p['player_id'],p['player_name'],p['minutes'],p['starter'],p['minutes'],p['starter']]
+                           for p in a['players']] for a in self.bundle['approvals']}
+        teams['BOS'][6][2:4]=[40,False]
+        teams['BOS'][5][2:4]=[0,False]
+        case = Case('preview',self.game,7,'Player 7',50.,self.now,self.game['GameTimeUTC'],teams)
+        history = history_for_roles(self.logs,self.names,self.day)
+        for side, expected in (('IN',{}),('OUT',{2:2})):
+            base = self.base.copy()
+            minutes = {p['player_id']:p['minutes'] for rows in case.rotation(side).values() for p in rows}
+            base['Projected minutes'] = base.PLAYER_ID.map(minutes)
+            changes = scenario_roles(case,side,[rule],self.roster,base,history,{},report,self.now)
+            self.assertEqual(changes,expected)
+            self.assertEqual(self.statuses['Player 7'],'Questionable')
+
     def test_tabs_starters_drive_matching_rules_without_editing_the_approval(self):
         original = self.review()
         saved = original.approval([2],LINEUP)

@@ -140,6 +140,7 @@ def render_sync(roster, season):
     changed = state.get('connection') != connection
     previous_id = (state.get('bundle') or {}).get('bundle_id')
     previous_review = state.get('forecast_review')
+    previous_cases = state.get('conditional_rotations')
     waiting_for_first_result = state.get('pending') and not state.get('bundle')
     now = datetime.now(timezone.utc)
     if changed:
@@ -166,11 +167,15 @@ def render_sync(roster, season):
             state['bundle'] = validate_feed(data, roster, season)
             # The optional review is separate from approval IDs and model cache keys.
             state['forecast_review'] = data.get('forecast_review')
+            # Hypotheses are separate from approval IDs, caches and browser storage.
+            # Validate each against the selected schedule only in the preview.
+            state['conditional_rotations'] = data.get('conditional_rotations') or None
             state['published_at'] = data.get('published_at')
             state['error'] = None
             state['success_at'] = snapshot.checked_at.strftime('%b %d, %I:%M %p UTC')
         except (ValueError, KeyError, TypeError) as exc:
             state['error'] = str(exc)
+            state.pop('conditional_rotations', None)
         state['feed_revision'] = snapshot.revision
     if state.get('pending'):
         st.caption('Checking NBA model minutes in the background…' +
@@ -195,8 +200,11 @@ def render_sync(roster, season):
     if connection and state.get('bundle'):
         n = len(state['bundle']['approvals'])
         st.caption(f"NBA model linked · {n} approved team rotations · Auto-refresh every {FEED_REFRESH_SECONDS}s · Last checked {state.get('success_at')}.")
-    elif connection and not state.get('error') and not state.get('pending'):
+    elif connection and not state.get('error') and not state.get('pending') and not state.get('conditional_rotations'):
         st.info('NBA model linked. Approve both teams in a game to sync its minutes.')
+    if state.get('conditional_rotations'):
+        st.caption('Shared IN / OUT pairs are available under Team Projections → Conditional IN / OUT. '
+                   'An approved rotation is still required to update regular projections.')
     current_id = (state.get('bundle') or {}).get('bundle_id')
     if first_restore or changed or previous_id != current_id or (waiting_for_first_result and not state.get('pending')):
         # Only an actual rotation change refreshes projections. Timer checks stay in this panel.
@@ -205,5 +213,5 @@ def render_sync(roster, season):
         if previous_id and current_id and previous_id != current_id and not changed:
             st.toast('New approved minutes received. Refreshing projections.', icon='✅')
         st.rerun()
-    elif previous_review != state.get('forecast_review'):
+    elif previous_review != state.get('forecast_review') or previous_cases != state.get('conditional_rotations'):
         st.rerun()
