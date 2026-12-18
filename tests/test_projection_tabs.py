@@ -117,11 +117,25 @@ class ProjectionTabsTests(unittest.TestCase):
             for a,h,_,_ in games for team,opp,venue in [(a,h,'away'),(h,a,'home')]])
         case.mock('get_odds_api_key',return_value='test-key')
         case.mock('sportsbook_events',return_value=events)
-        props = case.mock('sportsbook_props', side_effect=lambda game,*a,**kw:
-                          dict(next(e for e in events if e['id']==game),bookmakers=[]))
+        saved = {game: tip - pd.Timedelta(minutes=age) for game, age in [('ATL', 160), ('CLE', 140)]}
+        def prices(game, *args, force=False):
+            if force:
+                saved[game] += pd.Timedelta(minutes=5)
+            return {**next(e for e in events if e['id']==game), 'bookmakers': [],
+                    fixtures.dashboard.SOURCE: dict(saved_at=saved[game].isoformat(), fallback=False, reused=True)}
+        props = case.mock('sportsbook_props', side_effect=prices)
         totals = case.mock('sportsbook_game_lines',return_value={})
         disk = case.mock('saved_game_inputs',return_value=None)
+        def check_time(game):
+            columns = list(case.app.columns)
+            index = next(i for i, col in enumerate(columns)
+                         if any(b.label == 'Refresh sportsbook edges' for b in col.button))
+            notes = [c.value for c in case.app.caption if 'FanDuel props' in c.value]
+            self.assertEqual(len(notes), 1)
+            self.assertIn(notes[0], [c.value for c in columns[index - 1].caption])
+            self.assertIn(saved[game].tz_convert('America/Denver').strftime('%I:%M %p %Z').lstrip('0'), notes[0])
         self.switch(LABELS[2])
+        check_time('ATL')
         disk.assert_not_called()
         before = props.call_count, totals.call_count
         case.fragment_id = case.storage.resolve_target('prepare_saved_edges')[0]
@@ -138,6 +152,7 @@ class ProjectionTabsTests(unittest.TestCase):
         choose('edges_game','CLE')
         for view in ('More robust plays','All plays'):
             choose('edges_review_view',view)
+            check_time('CLE')
             refresh = next(b for b in case.app.button if b.label=='Refresh sportsbook edges')
             self.assertEqual(refresh.proto.type,'primary')
             props.reset_mock()
@@ -145,6 +160,7 @@ class ProjectionTabsTests(unittest.TestCase):
             case.fragment_id = case.fragment_for(refresh)
             refresh.click().run()
             case.assert_no_errors()
+            check_time('CLE')
             for fetch in (props,totals):
                 forced = [c.args[:2] for c in fetch.call_args_list if c.kwargs.get('force')]
                 self.assertEqual(forced,[('CLE','fanduel')])

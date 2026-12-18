@@ -479,6 +479,15 @@ def render_sportsbook_refresh(ui, event, book, api_key, key, *, props=True, prom
     return True
 
 
+def render_edge_price_status(target, payload, book_name, combined):
+    """Use the selected game's loaded prices, including their original saved times."""
+    note = edge_price_summary(payload, book_name,
+        game_saved='Saved game lines' in combined and combined['Saved game lines'].any(),
+        game_time=combined['Game lines saved UTC'].iloc[0] if not combined.empty and 'Game lines saved UTC' in combined else None)
+    if note:
+        target.caption(note)
+
+
 def edge_inputs(combined, payload, game, book, now):
     """Reparse prices and their freshness on every visit, including cache hits."""
     if any(payload.get(k) != game[k] for k in ('id', 'home_team', 'away_team')):
@@ -1889,7 +1898,8 @@ def render_live_dashboard(ui, roster):
                 return
         idle_game()
 
-    def render_robust_slate(games, book_name, api_key, day, direction, stats, search, show_recent):
+    def render_robust_slate(games, book_name, api_key, day, direction, stats, search, show_recent,
+                            *, refresh_id, refresh_target):
         """Review every verified upcoming event; keep per-event quotes and save IDs."""
         reviews, projections_by_game, observations, coverage = [], [], [], []
         saved_prop_games, saved_total_games = 0, 0
@@ -1916,6 +1926,8 @@ def render_live_dashboard(ui, roster):
                     row['Spread/total'] = combined['Game lines source'].iloc[0]
                 if 'Saved game lines' in combined and combined['Saved game lines'].any():
                     saved_total_games += 1
+                if game['id'] == refresh_id:
+                    render_edge_price_status(refresh_target, payload, book_name, combined)
                 edges, captured = edge_snapshot(combined, payload, game, BOOKS[book_name], datetime.now(timezone.utc))
                 # Count all qualifying categories/directions, independent of display filters.
                 edges, _ = filter_game_edges(edges, True, 'Both', EDGE_STATS, '')
@@ -1986,7 +1998,8 @@ def render_live_dashboard(ui, roster):
     @st.fragment(run_every='1h')
     def render_edges_page():
         probability_observations = []
-        title, refresh_target, refresh_button = ui.columns([3, 2, 2], vertical_alignment='center')
+        title, refresh_target, refresh_button = ui.columns([12, 13, 10], vertical_alignment='center')
+        refresh_target = refresh_target.container(gap=None)
         title.subheader('💰 Sportsbook Edges')
         # All plays stays game-scoped; only the opt-in robust view loads the slate.
         try:
@@ -2073,7 +2086,8 @@ def render_live_dashboard(ui, roster):
                 refresh_game(by_id[game_id])
                 edge_alerts(None, games)
                 probability_observations = render_robust_slate(games, edge_book_name, edge_key, edge_date,
-                    edge_direction, selected_stats, player_search, show_recent)
+                    edge_direction, selected_stats, player_search, show_recent,
+                    refresh_id=game_id, refresh_target=refresh_target)
             else:
                 by_id = {game['id']:game for game in games}
                 labels = {game['id']:f"{game['Away']} @ {game['Home']} · {game['GameTimeUTC'].tz_convert('America/Denver'):%I:%M %p %Z}" for game in games}
@@ -2099,7 +2113,6 @@ def render_live_dashboard(ui, roster):
                     notice = unmatched_minutes_message(approved_bundle, game['Away'], game['Home'], game['GameTimeUTC'])
                     if notice:
                         ui.warning(notice)
-                    prices = ui.empty()
                     payload = sportsbook_props(game_id,BOOKS[edge_book_name],edge_key)
                     with ui.expander('Game projection details', expanded=False):
                         render_source(ui, payload, edge_book_name)
@@ -2110,11 +2123,7 @@ def render_live_dashboard(ui, roster):
                         if not combined.empty:
                             market_event = {**game,'commence_time':game['GameTimeUTC'].isoformat()}
                             combined = team_projection_preview(ui,combined,market_event,BOOKS[edge_book_name],edge_key,team_rates)
-                    price_note = edge_price_summary(payload, edge_book_name,
-                        game_saved='Saved game lines' in combined and combined['Saved game lines'].any(),
-                        game_time=combined['Game lines saved UTC'].iloc[0] if not combined.empty and 'Game lines saved UTC' in combined else None)
-                    if price_note:
-                        prices.caption(price_note)
+                    render_edge_price_status(refresh_target, payload, edge_book_name, combined)
                     ranked, probability_observations = edge_snapshot(combined, payload, game, BOOKS[edge_book_name], datetime.now(timezone.utc))
                     ranked, total_edges = filter_game_edges(ranked, plays_only, edge_direction, selected_stats, player_search)
                     reviewed = ranked

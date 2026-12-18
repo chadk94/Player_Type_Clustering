@@ -258,8 +258,8 @@ def edge_price_summary(payload, book, *, game_saved, game_time, now=None):
     if not props_saved and not game_saved:
         return f'{book} · Retrieved {props}' if props else ''
     label = ':orange[**Saved lines — not live**]'
-    if props_saved and game_saved and props == game:
-        return f'{label} · {book} props + spread/total {props}'.rstrip()
+    if props_saved and game_saved and props and props == game:
+        return f'{label} · {props} (props + spread/total)'
     parts = [label]
     if props_saved:
         parts.append(f'{book} props {props}'.rstrip())
