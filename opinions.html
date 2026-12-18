@@ -7,19 +7,22 @@
     </div>
   </div>
   <form id="accounts" class="panel" hidden>
-    <label>Accounts to follow on X
+    <label>Accounts for private searches and imports
       <input id="handles" placeholder="@handle, @handle" maxlength="800" autocomplete="off" required>
     </label>
-    <div class="actions"><button class="primary">Save accounts</button><span class="quiet">Paste handles or profile links, separated by spaces or commas.</span></div>
+    <div class="actions"><button class="primary">Save accounts</button><span class="quiet">Paste handles or profile links. Manage public List membership on X.</span></div>
   </form>
-  <section id="x-feed" class="panel top" aria-label="X feed" hidden>
-    <div><strong id="x-count"></strong>
-      <p class="quiet">Newest posts first, excluding reposts. See new posts on X and paste picks here for review.</p>
+  <section id="x-feed" class="panel" aria-label="Public X List">
+    <div class="top">
+      <div><strong>NBA Prop Opinions</strong><span class="quiet"> · Public X List</span>
+        <p class="quiet" id="x-status" role="status"></p>
+      </div>
+      <div class="actions">
+        <button id="x-retry" type="button" hidden>Retry</button>
+        <a id="x-list" target="_top" rel="noopener noreferrer">View List on X</a>
+      </div>
     </div>
-    <div class="actions">
-      <button id="x-open" class="primary" type="button">Open live X feed ↗</button>
-      <a id="x-tab" target="_blank" rel="noopener noreferrer">Open in tab</a>
-    </div>
+    <div id="x-slot"></div>
   </section>
   <section id="composer" class="panel" hidden>
     <div class="sources" aria-label="Source">

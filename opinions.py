@@ -37,7 +37,7 @@ def _component(runtime, html, css, js):
 def render_opinions(day, roster, schedule):
     path = Path(__file__)
     js = '\n'.join(path.with_name(f).read_text() for f in
-                   ('opinion_storage.mjs', 'opinion_import.mjs', 'opinions.mjs'))
+                   ('opinion_storage.mjs', 'opinion_import.mjs', 'opinion_timeline.mjs', 'opinions.mjs'))
     _component(st.runtime.get_instance(), path.with_suffix('.html').read_text(),
                path.with_suffix('.css').read_text(), js)(
         data=dict(day=day.isoformat(), players=slate_players(roster, schedule)),

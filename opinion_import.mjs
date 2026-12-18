@@ -24,18 +24,6 @@ export function opinionSearch(sources,day) {
     return 'https://x.com/search?f=live&q='+encodeURIComponent(query);
 }
 
-// X renders its own Latest results. Never read the window or navigate it
-// again on a timer, since the user may have opened a thread or started typing.
-export function openOpinionFeed(sources, browser) {
-    const href=opinionSearch(sources);
-    const {availWidth,availHeight,availLeft=0,availTop=0}=browser.screen;
-    const width=Math.min(620,Math.max(400,Math.round(availWidth*.36)),availWidth);
-    const height=Math.min(950,availHeight);
-    const left=availLeft+availWidth-width;
-    browser.open(href,'_blank','popup,noopener,noreferrer,resizable,scrollbars,'+
-        'width='+width+',height='+height+',left='+left+',top='+availTop);
-}
-
 export function postTime(url) {
     // X Snowflake timestamp, used only for reviewed links.
     if (!url) return null;

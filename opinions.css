@@ -14,9 +14,12 @@
 .quiet,.origin,.sub {font-size:.875rem;color:var(--muted)}
 .panel,.game {border:1px solid var(--line);border-radius:.8rem;overflow:hidden;margin:.85rem 0}
 .panel {padding:1rem;background:var(--tint);display:grid;gap:.85rem}
-#x-feed {display:flex;border-left:4px solid #329287}
-#x-feed .quiet {margin-top:.2rem}
-#x-tab {font-size:.875rem}
+#x-feed {border-left:4px solid #329287;grid-template-columns:minmax(0,1fr);gap:0}
+#x-status:not(:empty) {margin-top:.2rem}
+#x-list {font-size:.93rem;font-weight:600;padding:.45rem .15rem}
+#x-slot {height:0;overflow:hidden}
+#x-slot.ready {height:auto;margin-top:.8rem}
+#x-slot iframe {display:block;width:100%;max-width:550px;margin:0 auto;border:0;background:white}
 button,input,select,textarea {font:inherit;font-size:.93rem;color:inherit;background:var(--surface);
   border:1px solid var(--line);border-radius:.45rem;min-width:0;max-width:100%;padding:.48rem .7rem}
 button {font-weight:550;cursor:pointer;white-space:nowrap}

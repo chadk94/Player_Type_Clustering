@@ -1193,11 +1193,15 @@ changed. This release publishes the previously local fallback to the hosted app.
 ## Opinions
 
 Open **Opinions** or use `?view=opinions` to review research by slate, game and player.
-Save your X handles once under **X accounts**. **Open live X feed** opens
-X's Latest search in a companion window with all saved accounts, excluding reposts.
-The search sends the handles to X and spans dates. Use **Open in tab** if the
-browser blocks the window. X handles sign-in, results and updates. The editor
-also offers a search for the selected slate date. Copy posts with their
+The public **NBA Prop Opinions** List uses X's embedded timeline in an isolated
+frame. **View List on X** opens the List in the same tab. If X fails to render
+within ten seconds, the frame collapses and **Retry** reloads only the widget.
+Manage the public membership on X. Only public List information is included
+in the widget. It cannot access the dashboard's private browser storage.
+
+Save your own handles under **X accounts** for imports and optional Latest
+and slate-date searches. These searches send the handles to X when opened.
+Changing the saved handles leaves the public List unchanged. Copy posts with their
 handles and review the suggested fields before saving. Use
 manual entry for image-only picks. For ETR and YouTube, add a reference link
 and a note, or paste a matchup excerpt or transcript to extract up to two

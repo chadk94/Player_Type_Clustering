@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {opinionDrafts,opinionSearch,openOpinionFeed,researchSummary,suggestOpinion,postTime} from '../opinion_import.mjs';
+import {opinionDrafts,opinionSearch,researchSummary,suggestOpinion,postTime} from '../opinion_import.mjs';
+import {mountOpinionList,OP_LIST_ID,OP_LIST_URL} from '../opinion_timeline.mjs';
 import {OP_KEY,parseSources,sourceURL,saveOpinions,readOpinions,opinionCounts,validOpinion} from '../opinion_storage.mjs';
 
 const day='2026-12-15',sources=['testA','testB','testC','testD'];
@@ -19,20 +20,59 @@ test('normalize links and construct one date-limited four-author search',()=>{
     assert.match(query,/since:2026-12-15 until:2026-12-16/);
 });
 
-test('a single private companion opens all authors in Latest across dates',()=>{
+test('private searches keep all authors across dates without a popup',()=>{
     const authors=Array.from({length:8},(_,i)=>'author_'+i);
-    const opens=[],browser={screen:{availWidth:1400,availHeight:820},open:(...args)=>opens.push(args)};
-    openOpinionFeed(authors,browser);
-    assert.equal(opens.length,1);
-    const [url,target,features]=opens[0],feed=new URL(url);
+    const feed=new URL(opinionSearch(authors));
     assert.equal(feed.origin+feed.pathname,'https://x.com/search');
     assert.equal(feed.searchParams.get('f'),'live');
     assert.equal(feed.searchParams.get('q'),'('+authors.map(h=>'from:'+h).join(' OR ')+') -filter:retweets');
-    assert.equal(target,'_blank');
-    assert.match(features,/popup,noopener,noreferrer/);
-    assert.throws(()=>openOpinionFeed([],browser));
-    assert.throws(()=>openOpinionFeed(['abc OR something'],browser));
-    assert.equal(opens.length,1);
+    assert.throws(()=>opinionSearch([]));
+    assert.throws(()=>opinionSearch(['abc OR something']));
+});
+
+test('public List loads in isolation, rejects unrelated messages and has a same-tab fallback',()=>{
+    const markup=readFileSync(new URL('../opinions.html',import.meta.url),'utf8');
+    assert.match(markup,/<a id="x-list" target="_top" rel="noopener noreferrer">View List on X/);
+    const retry={},status={},link={},classes=new Set();
+    let frame, listener, timeout;
+    const slot={ownerDocument:{createElement(tag){
+        assert.equal(tag,'iframe');
+        return {contentWindow:{},setAttribute(name,value){this[name]=value;}};
+    }},classList:{add:v=>classes.add(v),remove:v=>classes.delete(v)},replaceChildren(child){frame=child;}};
+    const browser={addEventListener:(type,fn)=>{listener=fn;},removeEventListener:()=>{listener=null;},
+        setTimeout(fn,ms){assert.equal(ms,10000);timeout=fn;return 1;},clearTimeout(){timeout=null;}};
+    const dispose=mountOpinionList(s=>({'#x-retry':retry,'#x-status':status,'#x-list':link,'#x-slot':slot})[s],browser);
+    assert.equal(link.href,'https://x.com/i/lists/2133725785760383431');
+    assert.ok(frame.srcdoc.includes('/lists/'+OP_LIST_ID+'?'));
+    assert.match(frame.srcdoc,/https:\/\/platform\.x\.com\/widgets\.js/);
+    assert.doesNotMatch(frame.srcdoc,/localStorage|sessionStorage|document\.cookie/);
+    assert.doesNotMatch(frame.sandbox,/allow-same-origin|allow-top-navigation/);
+    const old=frame.contentWindow;
+    const ready={origin:'null',source:old,data:'op-list-ready'};
+    listener({...ready,origin:'https://other.example'});
+    listener({...ready,source:{}});
+    assert.equal(classes.size,0);
+    timeout();
+    assert.equal(frame,undefined);
+    assert.equal(link.href,OP_LIST_URL);
+    assert.equal(retry.hidden,false);
+    retry.onclick();
+    listener(ready);
+    assert.equal(classes.size,0);
+    listener({...ready,source:frame.contentWindow});
+    assert.ok(classes.has('ready'));
+    assert.equal(timeout,null);
+    assert.equal(retry.textContent,'Refresh');
+    retry.onclick();
+    listener({...ready,source:frame.contentWindow,data:'op-list-error'});
+    assert.equal(frame,undefined);
+    assert.equal(classes.size,0);
+    assert.equal(retry.textContent,'Retry');
+    retry.onclick();
+    dispose();
+    assert.equal(frame,undefined);
+    assert.equal(timeout,null);
+    assert.equal(listener,null);
 });
 
 test('bulk import matches reviewed authors, milestones, aliases and roster IDs',()=>{
@@ -96,7 +136,7 @@ test('daily local storage deduplicates, edits and fails closed on bad or missing
 });
 
 test('combined Streamlit module has no backend writes, HTML injection or network reads',async()=>{
-    const js=['opinion_storage.mjs','opinion_import.mjs','opinions.mjs'].map(f=>readFileSync(new URL('../'+f,import.meta.url),'utf8')).join('\n');
-    assert.doesNotMatch(js,/setStateValue|setTriggerValue|innerHTML|fetch\(|XMLHttpRequest|sendBeacon/);
+    const js=['opinion_storage.mjs','opinion_import.mjs','opinion_timeline.mjs','opinions.mjs'].map(f=>readFileSync(new URL('../'+f,import.meta.url),'utf8')).join('\n');
+    assert.doesNotMatch(js,/setStateValue|setTriggerValue|innerHTML|fetch\(|XMLHttpRequest|sendBeacon|window\.open\(|browser\.open\(/);
     assert.equal(typeof (await import('data:text/javascript;base64,'+Buffer.from(js).toString('base64'))).default,'function');
 });
