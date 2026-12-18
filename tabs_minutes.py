@@ -207,7 +207,7 @@ def _remember_browser_result(roster, games):
 def render_tabs_comparison(ui,roster,games):
     with ui.expander('TabsNBA minutes comparison',expanded=False):
         mode=ui.radio('Tabs connection',['Browser connection','CSV upload'],horizontal=True,key='tabs_minutes_mode',on_change=_refresh_dashboard)
-        ui.caption('Fresh, complete rotations blend 50/50 with your minutes, including healthy-player zeroes. Explicit Tabs OUT statuses stay at zero. Players omitted from a complete 240-minute browser rotation count as zero for that source. Team minutes stay at 240; your saved rotation is preserved.')
+        ui.caption('Activated IN / OUT teams use your exact approved rotation. Other teams blend 50/50 with fresh, complete Tabs minutes, including healthy zeroes. Explicit Tabs OUT statuses stay at zero. Players omitted from a complete 240-minute browser rotation count as zero for that source. Team minutes stay at 240.')
         if mode=='CSV upload':return render_tabs_upload(ui,roster,games)
         previous=st.session_state.get('tabs_browser_last_result')
         result=_browser_component(st.runtime.get_instance())(data={'previous':previous,

@@ -1,5 +1,5 @@
 """Private import of explicitly approved, game-specific NBA minutes."""
-from datetime import date
+from datetime import date, datetime
 from hashlib import sha256
 import json
 import math
@@ -14,6 +14,26 @@ class RosterProfileError(ValueError):
 
 def digest(value):
     return sha256(json.dumps(value, sort_keys=True, separators=(',', ':'), allow_nan=False).encode()).hexdigest()
+
+
+def _validate_conditional_result(record):
+    """A confirmed branch is valid only inside its own complete, checksummed approval."""
+    result = record['conditional_result']
+    if not isinstance(result, dict) or type(result.get('player_id')) is not int or result['player_id'] <= 0:
+        raise ValueError('Invalid conditional approval identity.')
+    player = next((p for p in record['players'] if p['player_id'] == result['player_id']), None)
+    side = result.get('side')
+    if (player is None or side not in ('IN', 'OUT')
+            or player['injury_status'] != ('Available' if side == 'IN' else 'Out')
+            or (player['minutes'] > 0) != (side == 'IN')):
+        raise ValueError('Conditional approval conflicts with the reported status or rotation.')
+    try:
+        report = datetime.fromisoformat(result['report_at'].replace('Z', '+00:00'))
+        approved = datetime.fromisoformat(record['approved_at'].replace('Z', '+00:00'))
+        if report.tzinfo is None or approved.tzinfo is None or report > approved:
+            raise ValueError
+    except (AttributeError, KeyError, TypeError, ValueError) as exc:
+        raise ValueError('Conditional approval needs a verified report time at or before approval.') from exc
 
 
 def validate_bundle(content, roster, season, *, allow_roster_moves=False, check_profiles=True, allow_missing_profiles=False):
@@ -79,6 +99,8 @@ def validate_bundle(content, roster, season, *, allow_roster_moves=False, check_
                 total += minutes
             if abs(total-240) > 1e-6 or starters != 5:
                 raise ValueError('Every approved team needs 240 minutes and five starters')
+            if 'conditional_result' in record:
+                _validate_conditional_result(record)
         if seen != set(required): raise ValueError('Both teams must be approved for every game')
         return bundle
     except (KeyError, TypeError, json.JSONDecodeError) as exc:
@@ -106,23 +128,38 @@ def for_matchup(bundle, roster, team, opponent, start):
     return result
 
 
-def approved_absences_for_matchup(bundle, team, opponent, start):
-    """Keep explicit injury zeroes scoped to the approved game, not future games."""
+def _matchup_approvals(bundle, team, opponent, start):
+    """Keep injury zeroes and activated rotations scoped to one approved game."""
     if not bundle or start is None or team not in TEAM_IDS or opponent not in TEAM_IDS:
-        return {}
+        return []
     timestamp = pd.Timestamp(start)
     if timestamp.tzinfo is None:
-        return {}
+        return []
     day = str(timestamp.tz_convert('America/New_York').date())
     ids = {TEAM_IDS[team], TEAM_IDS[opponent]}
     matches = [g for g in bundle['games'] if g['game_date'] == day and
                {g['away_team_id'], g['home_team_id']} == ids]
     if len(matches) != 1:
-        return {}
+        return []
     key = matches[0]['game_key']
-    return {p['player_id']: p['injury_status'] for a in bundle['approvals']
-            if a['game_key'] == key and a['team_id'] in ids for p in a['players']
+    return [a for a in bundle['approvals'] if a['game_key'] == key and a['team_id'] in ids]
+
+
+def approved_absences_for_matchup(bundle, team, opponent, start):
+    return {p['player_id']: p['injury_status'] for a in _matchup_approvals(bundle, team, opponent, start)
+            for p in a['players']
             if p['minutes'] == 0 and p['injury_status'] in ('Out', 'Doubtful')}
+
+
+def activated_rotations(bundle, team, opponent, start):
+    """Only the current approval can request exact conditional minutes and starters."""
+    active = {}
+    for record in _matchup_approvals(bundle, team, opponent, start):
+        result = record.get('conditional_result')
+        if result:
+            name = next(p['player_name'] for p in record['players'] if p['player_id'] == result['player_id'])
+            active[record['team']] = f"Approved {result['side']} · {name}"
+    return active
 
 
 def blocked_matchup_message(bundle, team, opponent, start):

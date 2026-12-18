@@ -231,7 +231,7 @@ def minutes_source_detail(row):
         stamp=pd.to_datetime(row.get('Tabs source time'),utc=True,errors='coerce')
         time=stamp.tz_convert('America/Denver').strftime('%b %d at %I:%M %p %Z') if pd.notna(stamp) else 'the last successful connection'
         lines.append(f'Using saved Tabs minutes from {time}; live check pending.')
-    if status.startswith('Pending'):
+    if status.startswith(('Pending', 'Approved IN', 'Approved OUT')):
         lines.append(status)
     return '\n'.join(lines)
 

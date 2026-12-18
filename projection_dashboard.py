@@ -72,7 +72,8 @@ from points_tracking import snapshot as probability_snapshot, render_probability
 from opponent_selection import render_opponent_selector
 from player_navigation import (apply_pending_navigation, selected_game_context,
                                render_player_navigation, queue_player_selection, send_player_navigation)
-from approved_minutes import render_import, for_matchup, approved_absences_for_matchup, projection_gaps, game_minutes_caption, unmatched_minutes_message, blocked_matchup_message
+from approved_minutes import (render_import, for_matchup, approved_absences_for_matchup, activated_rotations,
+                              projection_gaps, game_minutes_caption, unmatched_minutes_message, blocked_matchup_message)
 from import_minutes import TEAM_IDS
 from schedule_feed import load_daily_schedule, ScheduleMemory
 from b2b_schedule import render_team_edge_heading
@@ -955,6 +956,9 @@ def _render_team_projections(ui, team_rates, game_frames, approved_bundle=None, 
     views = ['One game', 'All games — player projections']
     if conditional:
         views.append('Conditional IN / OUT')
+        if 'conditional_watching' in st.session_state:
+            from conditional_preview import follow_activation
+            follow_activation(st.session_state, games, approved_bundle)
     view = ui.radio('Projection view', views, horizontal=True, key='team_projection_view')
     if view == 'Conditional IN / OUT':
         from conditional_preview import render
@@ -986,6 +990,9 @@ def _render_team_projections(ui, team_rates, game_frames, approved_bundle=None, 
         return
     game = by_key[selected]
     ui.subheader(f"{game['Away']} @ {game['Home']} — {book_name}")
+    active = activated_rotations(approved_bundle, game['Away'], game['Home'], game['GameTimeUTC'])
+    for team, source in active.items():
+        ui.success(f'{team} · {source} · Using the exact preapproved lineup.')
     with ui.expander('Adjustment details'):
         result = team_game_projection(ui, game, book_name, schedule, now, snapshots,
             team_rates, game_frames, approved_bundle, allow_refresh=True)
@@ -1040,7 +1047,7 @@ def _render_team_projections(ui, team_rates, game_frames, approved_bundle=None, 
                      on_select=lambda: queue_player_selection(widget_key, player_rows, game, book_name),
                      selection_mode=['single-row', 'single-cell'])
         send_player_navigation()
-        ui.caption('Fresh, complete TabsNBA rotations blend 50/50 with your minutes, including healthy-player zeroes; explicit Tabs OUT statuses stay at zero and the team stays at 240. Your saved rotation remains intact. Missing or stale Tabs data retains your minutes.')
+        ui.caption('Activated IN / OUT lineups use your exact minutes and starters. Other complete rotations blend 50/50 with fresh TabsNBA minutes. Healthy zeroes are included and explicit Tabs OUT statuses stay at zero. Missing or stale Tabs data retains your minutes.')
     with ui.expander('Where the assist and three-point targets come from'):
         inputs = ['Market team total', 'Expected team FGM', 'Expected team FGA', 'Team 3PA target', 'Team assist rate', 'Team three attempt rate']
         if set(inputs).issubset(final):
@@ -1317,8 +1324,12 @@ def render_live_dashboard(ui, roster):
             refs = st.session_state.get('tabs_minutes_reference')
             now = pd.Timestamp.now(tz='UTC')
             absences = approved_absences_for_matchup(approved_bundle, team, opponent, start)
-            plan = rotation_plan_cache.get((own, refs, game, absences), now,
-                lambda: minutes_plan(own, refs, game, now, approved_absences=absences), lambda: source_deadlines(refs))
+            active = activated_rotations(approved_bundle, team, opponent, start)
+            for code, source in active.items():
+                own.loc[own.Team.eq(code), 'Minutes source'] = source
+            plan = rotation_plan_cache.get((own, refs, game, absences, active), now,
+                lambda: minutes_plan(own, refs, game, now, approved_absences=absences, activated=active),
+                lambda: source_deadlines(refs))
             return own, *plan
 
         def project_for_game(team, opponent, start, mode='blended'):
@@ -1814,7 +1825,7 @@ def render_live_dashboard(ui, roster):
         event = {**game, 'commence_time':game['GameTimeUTC'].isoformat()}
         for mode in ('yours','tabs'):
             base, before = game_frames(game['Away'], game['Home'], game['GameTimeUTC'], mode)
-            valid_teams = base.loc[base['Minutes blend status'].str.startswith('50/50'), 'Team'].unique()
+            valid_teams = base.loc[base['Minutes comparison available'], 'Team'].unique()
             if len(valid_teams):
                 if cached_lines is None:
                     final = team_projection_preview(ProjectionNotes(), before, event, book, api_key, team_rates)
@@ -2140,7 +2151,7 @@ def render_live_dashboard(ui, roster):
                         render_ranked_edges(ui, ranked, display_columns, roster, current_effects, game,
                                             edge_book_name, edge_date, combined)
                     with ui.expander('Review assumptions and scenario comparisons'):
-                        ui.write('Minutes: projections use a 50/50 average of your complete rotation and fresh TabsNBA minutes. Healthy-player zeroes are averaged; explicit Tabs OUT statuses stay at zero. An omitted player counts as zero only in a fresh, fully matched 240-minute browser rotation. Active allocations are adjusted to keep 240 minutes. The flag checks the full model separately under each source and warns if either leaves 5% projection gap or less, or gives the player zero minutes. No extra three-minute stress is added. Both source rotations must be complete; missing/stale Tabs data retains your minutes and stays unchecked. Your saved rotation is never overwritten.')
+                        ui.write('Activated IN / OUT teams use your exact approved rotation. Other teams use a 50/50 average of your complete rotation and fresh TabsNBA minutes. Healthy zeroes are averaged and explicit Tabs OUT statuses stay at zero. An omitted player counts as zero only in a fresh, fully matched 240-minute browser rotation. Active allocations are adjusted to keep 240 minutes. The flag checks each complete source separately and warns if either leaves a projection gap of 5% or less, or gives the player zero minutes. Missing or stale Tabs data retains your minutes and stays unchecked. Your saved rotation is never overwritten.')
                         ui.write('Role: compare up to 5 recent appearances with up to 10 preceding appearances, holding shooting conversion and minutes fixed. Points use shot/free-throw volume; threes use attempts; assists use verified potential assists and passes made. At least 3 recent and 5 preceding games are required. Rebounds compare the last 5 appearances with the preceding 5–10, using rebounds per minute; a 20% decline flags Overs and a 20% increase flags Unders. The rebound comparison uses the recent rate at your projected minutes, without changing the main model. Steal and block role checks remain unchecked. Other role scenarios retain team targets and normalized archetype effects.')
                         ui.write('Q flags: a key questionable or doubtful teammate flags Unders. For Overs, it flags when that teammate is excluded (0 minutes) or their rotation minutes are unknown; positive projected minutes count as already included. The player’s own questionable/doubtful status, opponent uncertainty and Out players still assigned minutes flag both directions. The game banner keeps all key unresolved players visible, including those that do not flag a particular bet. This is a screening rule, not an estimated injury boost.')
                         ui.write('More robust: the main pick must have positive EV. The blended projection, each source rotation, recent-role projection and both source-plus-role scenarios must each retain more than 5% directional projection gap. Both teams need complete injury reports no older than 30 minutes and no adverse availability warning. A fresh Tabs stat projection must also clear more than 5% projection gap on our side against the price-adjusted market projection; neutral, opposing and missing comparisons do not qualify. Missing branches are not guessed. These are sensitivity checks, not a backtested selection rule.')

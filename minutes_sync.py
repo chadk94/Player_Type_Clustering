@@ -200,6 +200,11 @@ def render_sync(roster, season):
     if connection and state.get('bundle'):
         n = len(state['bundle']['approvals'])
         st.caption(f"NBA model linked · {n} approved team rotations · Auto-refresh every {FEED_REFRESH_SECONDS}s · Last checked {state.get('success_at')}.")
+        for record in state['bundle']['approvals']:
+            result = record.get('conditional_result')
+            if result:
+                name = next(p['player_name'] for p in record['players'] if p['player_id'] == result['player_id'])
+                st.caption(f"{record['game_date']} · {record['team']} · {name} {result['side']} · Exact preapproved lineup")
     elif connection and not state.get('error') and not state.get('pending') and not state.get('conditional_rotations'):
         st.info('NBA model linked. Approve both teams in a game to sync its minutes.')
     if state.get('conditional_rotations'):

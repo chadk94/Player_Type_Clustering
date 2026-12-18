@@ -7,6 +7,24 @@ from conditional_rotations import validate
 from team_projection_view import TEAM_STATS, team_projection_tables
 
 
+def follow_activation(state, games, approved):
+    """Open the live matchup only for the exact private preview being watched."""
+    watching = state.pop('conditional_watching', None)
+    if not watching or not approved or state.get('team_projection_view') != 'Conditional IN / OUT':
+        return
+    case_id, game_key, team, subject, shared, selection, widget = watching
+    if (state.get(widget) != case_id or state.get('conditional_file') is not None
+            or not any(g['key'] == selection for g in games)):
+        return
+    for record in approved['approvals']:
+        result = record.get('conditional_result')
+        if (result and record['game_key'] == game_key and record['team_id'] == team
+                and result['player_id'] == subject and pd.Timestamp(record['approved_at']) > shared):
+            state['team_projection_view'] = 'One game'
+            state['team_projection_game'] = selection
+            return
+
+
 def _tables(case, frames):
     totals, players, warnings = [], {}, []
     for side, (base, before, final) in frames.items():
@@ -67,7 +85,7 @@ def render(ui, games, schedule, date, book_name, now, season, approved, project)
         upload = ui.file_uploader('Upload one IN / OUT file', type=['json'], key='conditional_file')
     linked = upload is None
     source = st.session_state.get('nba_minutes_link', {}).get('conditional_rotations') if linked else [upload.getvalue()]
-    cases, duplicates = {}, set()
+    cases, duplicates, identities = {}, set(), {}
     for raw in source if isinstance(source, list) else []:
         if linked and isinstance(raw, dict) and raw.get('game_date') != date.isoformat():
             continue
@@ -80,6 +98,8 @@ def render(ui, games, schedule, date, book_name, now, season, approved, project)
         if key in cases:
             duplicates.add(key)
         cases[key] = case
+        if linked:
+            identities[case.key] = raw['game_key'], raw['team_id']
     if duplicates:
         ui.warning('Conflicting versions were skipped. Share a single current pair from the NBA model.')
     options = {c.key:c for key,c in cases.items() if key not in duplicates}
@@ -99,6 +119,10 @@ def render(ui, games, schedule, date, book_name, now, season, approved, project)
     if choice not in options:
         return
     case = options[choice]
+    if linked:
+        # Remember only identifiers for navigation, never a copy of the minutes.
+        st.session_state['conditional_watching'] = (
+            choice, *identities[choice], case.player_id, case.shared, case.game['key'], widget)
     stamp = case.shared.tz_convert('America/New_York')
     ui.caption(('Private link' if linked else 'Uploaded file') +
                f' · Shared {stamp:%b %d, %I:%M %p} ET · Clear the selection to close.')

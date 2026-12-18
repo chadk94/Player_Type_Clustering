@@ -36,7 +36,7 @@ def match_lineups(cards, bundle, roster, today):
             (row.PLAYER_NAME, getattr(row,'WorkbookPlayerName',None)) if pd.notna(n)}
     matches = {}
     for rec in bundle.get('approvals', []):
-        if rec['game_date'] != today or rec.get('starters_confirmed'):
+        if rec['game_date'] != today or rec.get('starters_confirmed') or rec.get('conditional_result'):
             continue
         team = rec['team']
         group = [c for c in cards if isinstance(c,dict) and c.get('day')==today
@@ -73,7 +73,9 @@ def starting_fives(game, bundle, matches):
         source = 'Confirmed' if rec.get('starters_confirmed') else 'Approved rotation'
         ids = {p['player_id'] for p in rec['players'] if p['starter']}
         hit = matches.get((rec['game_key'],team))
-        if hit:
+        if rec.get('conditional_result'):
+            source = 'Approved ' + rec['conditional_result']['side']
+        elif hit:
             status, ids = hit
             source = 'TabsNBA ' + status
         groups[team] = (source, ids)

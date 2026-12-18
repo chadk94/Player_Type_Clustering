@@ -765,6 +765,82 @@ render_live_dashboard(st, pd.read_csv(ROOT / 'preseason_archetypes.csv'))
         self.assertEqual(players.groupby('Team').Starter.sum().to_dict(),{'ATL':5,'HOU':5})
         self.assertEqual(self.app.session_state['team_projection_snapshots'],snapshots)
 
+    def test_conditional_preview_becomes_exact_live_lineup_and_manual_reapproval_releases_it(self):
+        from minutes_sync import validate_feed
+        now = pd.Timestamp.now(tz='UTC')
+        tip = now + pd.Timedelta(hours=2)
+        day = tip.tz_convert('America/New_York').date()
+        selected = self.app.selectbox(key='projection_player').value
+        self.mock('next_team_game', return_value=dict(Opponent='HOU', GameTimeUTC=tip.isoformat()))
+        self.schedule.return_value = pd.DataFrame([
+            dict(TEAM_ID=TEAM_IDS[side],Opponent=opp,Venue=venue,GameTimeUTC=tip.isoformat(),GameStatus='Scheduled')
+            for side,opp,venue in [('HOU','ATL','home'),('ATL','HOU','away')]])
+        game = dict(game_date=str(day),game_key=f"{day}_{TEAM_IDS['ATL']}_{TEAM_IDS['HOU']}",
+                    away_team_id=TEAM_IDS['ATL'],home_team_id=TEAM_IDS['HOU'])
+        teams, references = [], []
+        for team, opponent in [('ATL','HOU'),('HOU','ATL')]:
+            pool = self.roster[self.roster.TEAM_ABBREVIATION.eq(team)].copy()
+            pool['selected'] = pool.PLAYER_NAME.eq(selected)
+            pool = pool.sort_values(['selected','PROJECTED_MIN'],ascending=False).head(7)
+            rows = []
+            for i,p in enumerate(pool.itertuples()):
+                j = 6-i if team=='ATL' and i in (0,6) else i
+                rows.append([int(p.PLAYER_ID),p.PLAYER_NAME,40 if i<6 else 0,i<5,40 if j<6 else 0,j<5])
+                references.append(dict(PLAYER_ID=int(p.PLAYER_ID),Team=team,Opponent=opponent,
+                    game_date=str(day),minutes=[30.,42.,42.,42.,42.,42.,0.][i],
+                    source='TabsNBA',updated_at=now.isoformat(),independent=True,source_status='Projected'))
+            teams.append(dict(team_id=TEAM_IDS[team], team=team, players=rows))
+        self.mock('render_tabs_comparison',return_value=pd.DataFrame(references))
+        pid, name = teams[0]['players'][0][:2]
+        self.assertEqual(selected,name)
+        shared = dict(**game, schema='nba_conditional_v1', team_id=TEAM_IDS['ATL'], player_id=pid,
+                      play_pct=50., teams=teams, shared_at=(now-pd.Timedelta(hours=1)).isoformat(),
+                      tipoff_at=tip.isoformat())
+        shared['case_id'] = digest(shared)
+        self.app.session_state['nba_minutes_link'] = {'conditional_rotations':[shared]}
+        self.app.date_input(key='team_projection_date').set_value(day).run()
+        view = self.app.radio(key='team_projection_view')
+        self.fragment_id = self.fragment_for(view)
+        view.set_value('Conditional IN / OUT').run()
+        self.assert_no_errors()
+        next(s for s in self.app.selectbox if s.label=='Conditional rotation').select(shared['case_id']).run()
+        self.assert_no_errors()
+        self.assertIn('conditional_watching',self.app.session_state)
+        self.app.session_state['nba_minutes_link'] = {'conditional_rotations':None}
+        self.fragment_id = None
+
+        for version,side in enumerate(('OUT','IN',None),1):
+            records = []
+            for team in teams:
+                index = 4 if side=='OUT' else 2
+                players=[dict(player_id=p[0],player_name=p[1],minutes=p[index],starter=p[index+1],
+                              injury_status='Out' if side=='OUT' and p[0]==pid else 'Available')
+                         for p in team['players']]
+                record = dict(schema='nba_approved_minutes_v1',game_key=game['game_key'],game_date=str(day),
+                    team_id=team['team_id'],team=team['team'],players=players,approval_version=version,
+                    opponent_id=TEAM_IDS['HOU' if team['team']=='ATL' else 'ATL'],approved_by='test',warnings=[],
+                    approved_at=now.isoformat())
+                if side and team['team']=='ATL':
+                    record['conditional_result']=dict(player_id=pid,side=side,report_at=now.isoformat())
+                records.append(record)
+            pack = dict(schema='nba_approved_slate_v1',games=[game],approvals=records)
+            pack['bundle_id'] = digest(pack)
+            self.imported.return_value = validate_feed(dict(bundles=[pack]),self.roster,'2026-27')
+            self.app.run()
+            self.assert_no_errors()
+            self.assertEqual(self.app.radio(key='team_projection_view').value,'One game')
+            players = next(d.value for d in self.app.dataframe
+                           if 'Player' in d.value and 'Stat baseline' in d.value and 'PRA' in d.value)
+            expected = {'OUT':0., 'IN':40., None:35.}[side]
+            if side=='OUT':
+                self.assertNotIn(name,players.Player.values)
+                self.assertEqual(players.loc[players.Player.eq(teams[0]['players'][6][1]),'Projected minutes'].item(),40.)
+            else:
+                self.assertEqual(players.loc[players.Player.eq(name),'Projected minutes'].item(),expected)
+            self.assertEqual(players.loc[players.Player.eq(teams[1]['players'][0][1]),'Projected minutes'].item(),35.)
+            self.assertTrue(any(f'Automatic setting: {expected:.1f} minutes' in c.value for c in self.app.caption))
+            self.assertEqual(players.groupby('Team')['Projected minutes'].sum().to_dict(),{'ATL':240.,'HOU':240.})
+
     def test_all_game_player_rankings_match_single_game_and_sort_without_rebuilding(self):
         start = (pd.Timestamp.now(tz='UTC')+pd.Timedelta(hours=4)).isoformat()
         self.schedule.return_value = pd.DataFrame([
