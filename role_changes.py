@@ -12,6 +12,8 @@ from sportsbook_injuries import game_injuries, _approved_rotations
 ROLES = {2: 'Primary Ball Handler', 6: 'Secondary Playmaker', 5: 'High Usage Wing',
          0: 'Catch & Shoot Wing', 4: 'Spot-Up Role Player'}
 WINGS = tuple(ROLES)
+MIN_PROJECTED_MINUTES = 24
+MIN_SUGGESTION_MINUTES = 60
 LINEUP = 'Matching lineups'
 ABSENCE = 'This absence'
 EAST = 'America/New_York'
@@ -111,6 +113,11 @@ class Review:
     pending_status: str = ''
     rotation_conflicts: list = field(default_factory=list)
 
+    def can_change_role(self, pid):
+        minutes = self.minutes.get(pid, 0)
+        return (pid in self.active and self.old.get(pid) in WINGS
+                and math.isfinite(minutes) and minutes >= MIN_PROJECTED_MINUTES)
+
     def approval(self, selected, scope, *, custom=None):
         if custom is None:
             rows = [c.record() for c in self.changes if c.pid in selected]
@@ -208,38 +215,42 @@ def _review(team, day, rotation, info, base, roster, history, passing, *, awaiti
     # Count observed games without a teammate after his debut. Never infer today's
     # injury from a missing box, Q tag, or zero-minute projection.
     without = set(games[games.index(star_games.GAME_ID.iloc[0])+1:]) - set(star_games.GAME_ID)
-    candidates = [pid for pid in sorted(view.active) if view.minutes[pid] >= 24
-                  and view.old.get(pid) in WINGS and pid in samples
-                  and all(math.isfinite(base.at[pid,k]) for k in ('AST','FGA'))]
-    if not candidates:
-        view.reason = view.reason or 'No eligible wing or guard with 24+ projected minutes.'
+    for pid in sorted(view.active):
+        if not view.can_change_role(pid):
+            continue
+        h = samples.get(pid)
+        exposure = float(h.loc[h.GAME_ID.isin(without), 'MIN'].sum()) if h is not None else 0.
+        view.candidates.append(Candidate(pid, names.at[pid,'PLAYER_NAME'], int(view.old[pid]),
+            names.at[pid,'OffArchetype'], float(view.minutes[pid]), exposure, pid in view.starters))
+    if not view.candidates:
+        view.reason = view.reason or f'No eligible wing or guard with {MIN_PROJECTED_MINUTES}+ projected minutes.'
         return view
+
+    # Rank the same leaders as before, then apply the history cutoff to their
+    # suggestions. A short sample must not promote a different player.
+    leaders = [c.pid for c in view.candidates if c.pid in samples
+               and all(k in base and pd.notna(base.at[c.pid,k]) and math.isfinite(base.at[c.pid,k])
+                       for k in ('AST','FGA'))]
+
     def lead_score(pid):
         s = passing.get(pid, {})
         potential = (s.get('potential', 0.) + 200 * s.get('prior_potential_rate', 0.)) / (s.get('box_min', 0.) + 200)
         return .5 * base.at[pid,'AST'] + .25 * potential * view.minutes[pid]
 
     proposed = {}
-    lead = max(candidates, key=lead_score)
-    shooter = max(candidates, key=lambda pid:base.at[pid,'FGA'])
-    if star_games.AST.sum()*36/star_games.MIN.sum() >= 5 and base.at[lead,'AST']*36/view.minutes[lead] >= 4:
-        proposed[lead] = 2
-    if proposed.get(shooter, view.old[shooter]) != 2 and base.at[shooter,'FGA']*36/view.minutes[shooter] >= 15:
-        proposed[shooter] = 5
-    for pid in candidates:
-        h = samples[pid]
-        exposure = float(h.loc[h.GAME_ID.isin(without), 'MIN'].sum())
-        if exposure >= 60:
-            view.candidates.append(Candidate(pid, names.at[pid,'PLAYER_NAME'], int(view.old[pid]),
-                names.at[pid,'OffArchetype'], float(view.minutes[pid]), exposure, pid in view.starters))
-    eligible = {c.pid:c for c in view.candidates}
+    if leaders:
+        lead = max(leaders, key=lead_score)
+        shooter = max(leaders, key=lambda pid:base.at[pid,'FGA'])
+        if star_games.AST.sum()*36/star_games.MIN.sum() >= 5 and base.at[lead,'AST']*36/view.minutes[lead] >= 4:
+            proposed[lead] = 2
+        if proposed.get(shooter, view.old[shooter]) != 2 and base.at[shooter,'FGA']*36/view.minutes[shooter] >= 15:
+            proposed[shooter] = 5
+    eligible = {c.pid:c for c in view.candidates if c.exposure >= MIN_SUGGESTION_MINUTES}
     view.changes = [eligible[pid].change(role) for pid,role in proposed.items()
                     if pid in eligible and role != view.old[pid]]
     if view.rotation_conflicts:
         return view
-    if not view.candidates:
-        view.reason = 'No role change met the role and 60-minute history checks.'
-    elif view.pending_status:
+    if view.pending_status:
         view.reason = f'B2B · {view.name} at 0 min · {view.pending_status} · Conditional review'
     elif not view.changes:
         view.reason = 'No automatic suggestion. Choose roles manually.'
@@ -287,8 +298,7 @@ def resolve(rule, view):
     changes = {}
     for row in rule['changes']:
         pid = row['pid']
-        if (pid not in view.active or view.old.get(pid) != row['old'] or pid not in view.appearances
-                or not (view.minutes.get(pid, 0) >= 24)):
+        if not view.can_change_role(pid) or view.old.get(pid) != row['old']:
             return {}, 'Review needed · player role or minutes changed'
         if (pid in view.starters) != row['starter']:
             return {}, 'Paused · lineup differs' if rule['scope'] == LINEUP else 'Review needed · starter changed'

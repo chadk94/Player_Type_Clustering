@@ -174,13 +174,55 @@ class RoleTests(unittest.TestCase):
         self.logs.loc[(self.logs.GAME_ID.eq('6')) & (self.logs.ESPN_PLAYER_ID.eq('6')),'ESPN_PLAYER_ID']='10'
         v=self.review()
         self.assertFalse(v.changes)
-        self.assertEqual([c.pid for c in v.candidates],[1,2,3,4])
+        self.assertEqual([c.pid for c in v.candidates],[1,2,3,4,6])
+        self.assertEqual(v.candidates[-1].exposure,40)
         rule=v.approval([1,3],ABSENCE,custom={1:0,3:6})
         self.assertEqual(decode_rules(json.dumps([rule]),'2026-27'),[rule])
         self.assertEqual(resolve(rule,v)[0],{1:0,3:6})
-        for bad in ({1:5},{2:8},{1:0,2:6,3:2},{5:2},{6:2},{7:2},{}):
+        for bad in ({1:5},{2:8},{1:0,2:6,3:2},{5:2},{7:2},{}):
             with self.assertRaises(ValueError):
                 v.approval(list(bad),LINEUP,custom=bad)
+
+    def test_manual_guard_at_24_minutes_and_automatic_cutoff_at_60(self):
+        self.base.loc[self.base.PLAYER_ID.eq(2),'Projected minutes']=24.
+        # The lead guard played 31 and 26 minutes in the two games without the star.
+        # Keep team totals valid with another player covering the remaining minutes.
+        for game in ('6','8'):
+            row = self.logs.GAME_ID.eq(game) & self.logs.ESPN_PLAYER_ID.eq('2')
+            self.logs = pd.concat([self.logs, self.logs[row].assign(ESPN_PLAYER_ID='10',MIN=0)],
+                                  ignore_index=True)
+        for minutes in (26,28,29):
+            for game,played in [('6',31),('8',minutes)]:
+                mask = self.logs.GAME_ID.eq(game)
+                self.logs.loc[mask & self.logs.ESPN_PLAYER_ID.eq('2'),'MIN']=played
+                self.logs.loc[mask & self.logs.ESPN_PLAYER_ID.eq('10'),'MIN']=40-played
+            v=self.review()
+            guard=next(c for c in v.candidates if c.pid==2)
+            self.assertEqual((guard.minutes,guard.exposure),(24,31+minutes))
+            self.assertEqual([c.pid for c in v.changes], [2,1] if minutes==29 else [1])
+            if minutes<29:
+                with self.assertRaises(ValueError):
+                    v.approval([2],LINEUP)
+            rule=v.approval([2],LINEUP,custom={2:2})
+            self.assertEqual(resolve(rule,v),({2:2},'Active'))
+        self.base.loc[self.base.PLAYER_ID.eq(2),'Projected minutes']=23.9
+        self.assertNotIn(2,[c.pid for c in self.review().candidates])
+        self.assertFalse(resolve(rule,self.review())[0])
+
+    def test_manual_new_teammate_and_no_automatic_candidates(self):
+        # Only the absent star has a matched game log for this team.
+        self.names={7:self.names[7]}
+        self.roster.loc[self.roster.PLAYER_ID.eq(1),'OffCluster']=8
+        self.statuses['Player 3']='Questionable'
+        self.base.loc[self.base.PLAYER_ID.eq(6),'AST']=float('nan')
+        v=self.review()
+        self.assertFalse(v.changes)
+        self.assertEqual([(c.pid,c.exposure) for c in v.candidates],[(2,0),(4,0),(5,0),(6,0)])
+        rule=v.approval([2,6],ABSENCE,custom={2:2,6:5})
+        self.assertEqual(resolve(rule,self.review()),({2:2,6:5},'Active'))
+        self.statuses['Player 6']='Doubtful'
+        self.assertFalse(resolve(rule,self.review())[0])
+        self.assertNotIn(6,[c.pid for c in self.review().candidates])
 
     def test_another_out_with_minutes_allows_preview_but_pauses_the_team(self):
         old=self.review().approval([2],LINEUP)

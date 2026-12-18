@@ -8,7 +8,8 @@ from uuid import uuid4
 import pandas as pd
 import streamlit as st
 
-from role_changes import ABSENCE, LEGACY_FEARS, LINEUP, ROLES, decode_rules, resolve, fresh
+from role_changes import (ABSENCE, LEGACY_FEARS, LINEUP, MIN_PROJECTED_MINUTES,
+                          MIN_SUGGESTION_MINUTES, ROLES, decode_rules, resolve, fresh)
 
 STATE = 'role_change_storage'
 
@@ -94,7 +95,8 @@ def _review_controls(ui, state, view, game, preview, report, existing):
                            value=any(suggested.get(p) != r for p,r in saved.items()))
     options = view.changes
     if manual:
-        ui.caption('Preview new offensive roles for up to two players. Your season roles stay unchanged.')
+        ui.caption(f'Preview roles for up to two active guards or wings projected for {MIN_PROJECTED_MINUTES}+ minutes. '
+                   'Your season roles stay unchanged.')
         options = []
         for c in sorted(view.candidates, key=lambda player: -player.minutes):
             choices = [c.old] + [v for v in ROLES if v != c.old]
@@ -225,8 +227,9 @@ def render_roles(ui, state, roster, games, review, preview, report, refresh, *, 
                  'while the team report is pending or the player is Questionable or Doubtful. '
                  'To qualify for review, the absent player needs at least 25% usage, '
                  'six team appearances, four in the last ten team games and 26 minutes per game over up to ten appearances.')
-        ui.write('Guards and wings need 24+ projected minutes and 60+ earlier minutes in completed team games the absent player missed since his team debut. '
-                 'You can choose roles manually even when the leading creator and shooter already have the suggested roles. '
+        ui.write(f'You can manually change any active guard or wing projected for {MIN_PROJECTED_MINUTES}+ minutes, '
+                 'even if this is the first game the star has missed. '
+                 f'Automatic suggestions require {MIN_SUGGESTION_MINUTES}+ minutes in games the star missed after his team debut. '
                  'Each new opponent gets a fresh matchup calculation.')
         ui.write('The default matches the selected players’ starter or bench assignments and other key absences. '
                  'Unverified reports, lineup conflicts or changes to key playmakers pause the rule. Approvals are saved privately in this browser for this season.')
