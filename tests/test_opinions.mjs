@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {opinionDrafts,opinionSearch,researchSummary,suggestOpinion,postTime} from '../opinion_import.mjs';
+import {opinionDrafts,opinionSearch,openOpinionFeed,researchSummary,suggestOpinion,postTime} from '../opinion_import.mjs';
 import {OP_KEY,parseSources,sourceURL,saveOpinions,readOpinions,opinionCounts,validOpinion} from '../opinion_storage.mjs';
 
 const day='2026-12-15',sources=['testA','testB','testC','testD'];
@@ -17,6 +17,22 @@ test('normalize links and construct one date-limited four-author search',()=>{
     const query=new URL(opinionSearch(sources,day)).searchParams.get('q');
     assert.match(query,/from:testA OR from:testB OR from:testC OR from:testD/);
     assert.match(query,/since:2026-12-15 until:2026-12-16/);
+});
+
+test('a single private companion opens all authors in Latest across dates',()=>{
+    const authors=Array.from({length:8},(_,i)=>'author_'+i);
+    const opens=[],browser={screen:{availWidth:1400,availHeight:820},open:(...args)=>opens.push(args)};
+    openOpinionFeed(authors,browser);
+    assert.equal(opens.length,1);
+    const [url,target,features]=opens[0],feed=new URL(url);
+    assert.equal(feed.origin+feed.pathname,'https://x.com/search');
+    assert.equal(feed.searchParams.get('f'),'live');
+    assert.equal(feed.searchParams.get('q'),'('+authors.map(h=>'from:'+h).join(' OR ')+') -filter:retweets');
+    assert.equal(target,'_blank');
+    assert.match(features,/popup,noopener,noreferrer/);
+    assert.throws(()=>openOpinionFeed([],browser));
+    assert.throws(()=>openOpinionFeed(['abc OR something'],browser));
+    assert.equal(opens.length,1);
 });
 
 test('bulk import matches reviewed authors, milestones, aliases and roster IDs',()=>{

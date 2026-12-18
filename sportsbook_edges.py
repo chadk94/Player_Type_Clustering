@@ -85,7 +85,7 @@ def scheduled_book_games(events, schedule, now=None):
     return sorted({g['id']:g for g in games}.values(),key=lambda g:(g['GameTimeUTC'],g['Away']))
 
 
-def game_edges(matchups, payload, event, bookmaker, now=None, plays_only=True, direction='Both', stats=None, player_search='', quotes_by_player=None, ev_candidates=False):
+def game_edges(matchups, payload, event, bookmaker, now=None, plays_only=True, direction='Both', stats=None, player_search='', quotes_by_player=None, ev_candidates=False, *, yield_control=None):
     """All eligible distinct player-stat edges in one event/book, strongest % first.
 
     Legacy consumers use the projection/implied-mean gap. The dashboard requests
@@ -103,6 +103,8 @@ def game_edges(matchups, payload, event, bookmaker, now=None, plays_only=True, d
             continue
         if player.get('Status') != 'Available' or player.get('Matchup status') != 'Available':
             continue
+        if yield_control is not None:
+            yield_control()
         preview = pd.DataFrame({'Stat':STAT_ORDER,
             'Projected':[player.get('FG3M' if stat=='3PM' else stat,np.nan) for stat in STAT_ORDER]})
         preview['Baseline'] = [sum(player.get(f'Baseline {part}',np.nan) for part in ['PTS','REB','AST']) if stat=='PRA' else player.get('Baseline '+('FG3M' if stat=='3PM' else stat),np.nan) for stat in STAT_ORDER]

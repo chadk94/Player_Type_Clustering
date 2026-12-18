@@ -2,6 +2,7 @@
 from datetime import datetime, timezone
 from functools import lru_cache
 from edge_calculation_cache import GameCalculationCache, source_deadlines
+from edge_precompute import IdleEdges, saved_game_inputs, yield_to_dashboard
 from background_feed import BackgroundFeed
 from injury_audio import voice_clip
 from steal_deflections import StealDeflectionFeed, POLICY_VERSION as STEAL_POLICY_VERSION
@@ -58,7 +59,7 @@ from minutes_blend import minutes_plan
 from todays_plays import render_shortlist
 from news_watch import monitor_watches, render_watch_ledger
 from play_previews import preview_frames, preview_cards, preview_batch, recheck_saved_plays
-from projection_tabs import render_projection_pages
+from projection_tabs import LABELS, PAGE_KEY, render_projection_pages
 from opinions import render_opinions
 import role_changes as roles
 from role_changes_view import render_roles, saved_rules
@@ -446,12 +447,13 @@ def sportsbook_game_lines(event_id, bookmaker, _api_key, *, force=False):
                      bookmakers=bookmaker,markets='spreads,totals',oddsFormat='american')
 
 
-def render_sportsbook_refresh(ui, event, book, api_key, key, *, props=True):
+def render_sportsbook_refresh(ui, event, book, api_key, key, *, props=True, prominent=False):
     """An explicit paid refresh is scoped to this game/book, never the whole slate."""
     start = pd.Timestamp(event.get('commence_time', event.get('GameTimeUTC')))
     if pd.isna(start) or start.tzinfo is None or start <= pd.Timestamp.now(tz='UTC'):
         return False
-    if not ui.button('Refresh sportsbook lines', key=key,
+    style = dict(type='primary', icon=':material/refresh:', width='stretch') if prominent else {}
+    if not ui.button('Refresh sportsbook edges' if prominent else 'Refresh sportsbook lines', key=key, **style,
                      help=('Fetch this game and sportsbook only. Up to 17 credits for FanDuel props/alternates plus spread/total.'
                            if props else 'Fetch this game’s spread/total only. Up to 2 credits.')):
         return False
@@ -474,6 +476,44 @@ def render_sportsbook_refresh(ui, event, book, api_key, key, *, props=True):
     else:
         ui.caption('Sportsbook refresh completed for this game and book.')
     return True
+
+
+def edge_inputs(combined, payload, game, book, now):
+    """Reparse prices and their freshness on every visit, including cache hits."""
+    if any(payload.get(k) != game[k] for k in ('id', 'home_team', 'away_team')):
+        raise OddsFeedError('Sportsbook matchup could not be verified.')
+    quotes = game_quotes(payload, combined.get('Player', []), book, now=now)
+    prices = pd.concat(quotes) if quotes else pd.DataFrame()
+    signature = hashlib.sha256()
+    # The human-readable elapsed time changes every minute. Retain the actual
+    # source timestamps, saved/live flags, markets and projection inputs.
+    for frame in (combined.drop(columns=['Game lines source'], errors='ignore'), prices):
+        signature.update(repr(tuple(frame.columns)).encode())
+        signature.update(pd.util.hash_pandas_object(frame).to_numpy().tobytes())
+    key = (game['id'], game['GameTimeUTC'], game['Away'], game['Home'], book, signature.digest())
+    return key, quotes
+
+
+def calculate_game_edges(combined, payload, game, book, now, quotes, context, yield_control=None):
+    """The same calculation for a requested game and a saved-price preview."""
+    ranked, _ = game_edges(combined, payload, game, book, now=now, plays_only=False,
+                           quotes_by_player=quotes, ev_candidates=True, yield_control=yield_control)
+    if yield_control is not None:
+        yield_control()
+    probabilities = game_quote_probabilities(combined, payload, book, context,
+        prop_quote, ('PTS', *COUNT_STATS), now=now, quotes_by_player=quotes)
+    ranked = ranked.merge(probabilities[['PLAYER_ID', 'Team', 'Stat', *PROBABILITY_COLUMNS]],
+                          on=['PLAYER_ID', 'Team', 'Stat'], how='left', validate='many_to_one', sort=False)
+    if yield_control is not None:
+        yield_control()
+    ranked = add_minutes_cushion(add_play_ev(ranked), combined) if not ranked.empty else ranked
+    observations = []
+    event = {**game, 'commence_time': game['GameTimeUTC'].isoformat()}
+    for row in probabilities.to_dict('records'):
+        saved = probability_snapshot(row, event, book, context, 'Top Sportsbook Edges', now=now)
+        if saved:
+            observations.append(saved)
+    return ranked, observations
 
 
 def history_version():
@@ -1719,6 +1759,7 @@ def render_live_dashboard(ui, roster):
     # One session-local set per league snapshot. Check quote freshness at every
     # interaction before reusing calculated probabilities, minute cushions or EV.
     edge_cache = {}
+    prepared = IdleEdges()
     review_cache = GameCalculationCache()
     # Logs/matches belong to this immutable dashboard snapshot. Reuse role checks
     # across game switches; new minutes, quotes, passing or injury inputs miss.
@@ -1766,31 +1807,59 @@ def render_live_dashboard(ui, roster):
         return cases
 
     def edge_snapshot(combined, payload, game, book, now):
-        if any(payload.get(k) != game[k] for k in ('id', 'home_team', 'away_team')):
-            raise OddsFeedError('Sportsbook matchup could not be verified.')
-        quotes = game_quotes(payload, combined.get('Player', []), book, now=now)
-        prices = pd.concat(quotes) if quotes else pd.DataFrame()
-        signature = hashlib.sha256()
-        for frame in (combined, prices):
-            signature.update(pd.util.hash_pandas_object(frame).to_numpy().tobytes())
-        key = (game['id'], game['GameTimeUTC'], book, signature.digest())
+        key, quotes = edge_inputs(combined, payload, game, book, now)
         if key not in edge_cache:
-            ranked, _ = game_edges(combined, payload, game, book, now=now, plays_only=False, quotes_by_player=quotes, ev_candidates=True)
-            probabilities = game_quote_probabilities(combined, payload, book, probability_context,
-                prop_quote, ('PTS', *COUNT_STATS), now=now, quotes_by_player=quotes)
-            ranked = ranked.merge(probabilities[['PLAYER_ID', 'Team', 'Stat', *PROBABILITY_COLUMNS]],
-                                  on=['PLAYER_ID', 'Team', 'Stat'], how='left', validate='many_to_one', sort=False)
-            ranked = add_minutes_cushion(add_play_ev(ranked), combined) if not ranked.empty else ranked
-            observations = []
-            event = {**game, 'commence_time':game['GameTimeUTC'].isoformat()}
-            for row in probabilities.to_dict('records'):
-                saved = probability_snapshot(row, event, book, probability_context, 'Top Sportsbook Edges', now=now)
-                if saved:
-                    observations.append(saved)
+            result = prepared.take(key)
+            if result is None:
+                result = calculate_game_edges(combined, payload, game, book, now, quotes, probability_context)
             if len(edge_cache) >= 16:
                 del edge_cache[next(iter(edge_cache))]
-            edge_cache[key] = ranked, observations
+            edge_cache[key] = result
         return edge_cache[key]
+
+    def prepare_remaining_games(games, selected, book, api_key):
+        remaining = [g for g in games if g['id'] != selected]
+        if not remaining:
+            return
+        # A change to the game, filters or tab replaces/removes this fragment.
+        # The initial render only arms the timer. Do no work on the user's click.
+        initial = True
+        @st.fragment(key='prepare_saved_edges', run_every='4s')
+        def idle_game():
+            nonlocal initial
+            if initial:
+                initial = False
+                return
+            if (not remaining or st.session_state.get(PAGE_KEY) != LABELS[2]
+                    or st.session_state.get('jae_action_job')):
+                return
+            game = remaining.pop(0)
+            now = datetime.now(timezone.utc)
+            if game['GameTimeUTC'] <= now:
+                return
+            try:
+                saved = saved_game_inputs(game, book, api_key, SPORTSBOOK_REFRESH_SECONDS)
+                if not saved:
+                    return
+                payload, lines = saved
+                _, before = game_frames(game['Away'], game['Home'], game['GameTimeUTC'])
+                if before.empty:
+                    return
+                event = {**game, 'commence_time': game['GameTimeUTC'].isoformat()}
+                combined = team_projection_from_lines(ProjectionNotes(), before, event, book, team_rates, lines)
+                key, quotes = edge_inputs(combined, payload, game, book, now)
+                if key in edge_cache or key in prepared.jobs:
+                    return
+                if any(q['Market status'].eq('Current').any() for q in quotes.values()):
+                    return
+                context = {int(p): probability_context[int(p)] for p in combined.PLAYER_ID
+                           if int(p) in probability_context}
+                prepared.submit(key, calculate_game_edges, combined.copy(), payload, game.copy(),
+                                book, now, quotes, context, yield_to_dashboard)
+            except (OddsFeedError, ValueError, KeyError, TypeError, IndexError, OSError, AttributeError):
+                # Unavailable games still go through the normal checks on demand.
+                return
+        idle_game()
 
     def render_robust_slate(games, book_name, api_key, day, direction, stats, search, show_recent):
         """Review every verified upcoming event; keep per-event quotes and save IDs."""
@@ -1889,7 +1958,8 @@ def render_live_dashboard(ui, roster):
     @st.fragment(run_every='1h')
     def render_edges_page():
         probability_observations = []
-        ui.subheader('💰 Sportsbook Edges')
+        title, refresh_target, refresh_button = ui.columns([3, 2, 2], vertical_alignment='center')
+        title.subheader('💰 Sportsbook Edges')
         # All plays stays game-scoped; only the opt-in robust view loads the slate.
         try:
             edge_key = get_odds_api_key()
@@ -1932,7 +2002,7 @@ def render_live_dashboard(ui, roster):
                 render_watch_ledger(edge_date, saved_cards)
                 ui.caption('Automatic injury flags for the selected game appear below. Your watchlist covers every game.')
             with ui.expander('Display options & flag guide', expanded=False):
-                ui.caption('Prices refresh hourly while the app is open. Refresh sportsbook lines checks this game early. Game projection details shows the quote times.')
+                ui.caption('Prices refresh hourly while the app is open. Refresh sportsbook edges checks only the game and sportsbook shown at the top. Game projection details shows the quote times.')
                 ui.caption('Positive EV qualifies a play. We compare both quoted sides and rank players by their highest expected return per $100 risked. Pushes return the stake. Projection gap is under Show extra columns. More robust plays retains the minutes, role, injury and Tabs checks across all games. Steals and blocks Unders still require −160 or better.')
                 ui.caption('🔴 Negative EV: the modeled win/loss probabilities and quoted price imply a negative expected return. Excluded by the positive-EV filter; visible when showing all plays.')
                 ui.caption('🟠 Minutes risk: the play fails with your minutes or TabsNBA’s · Gray Minutes unverified: a full source rotation is missing · 🟣 ROLE: recent role works against the bet · 🔵 Q: availability could hurt this bet. Click a badge for details. More robust requires more than 5% projection gap under both sources and the role checks.')
@@ -1955,9 +2025,24 @@ def render_live_dashboard(ui, roster):
                 return
             games = scheduled_book_games(edge_events,edge_schedule,now=now)
             st.session_state['edges_minutes_source'] = 'TabsNBA'
+            def refresh_game(game):
+                book = BOOKS[edge_book_name]
+                key = f"edges_sportsbook_refresh_{book}_{game['id']}"
+                with refresh_button:
+                    if render_sportsbook_refresh(ui, game, book, edge_key, key, prominent=True):
+                        load_play_frames.cache_clear()
+                        load_play_preview.cache_clear()
             if not games:
                 ui.info('No upcoming regular-season games with a verified sportsbook event were found for this date. Choose another date. Lines are never substituted from a different game.')
             elif review_view == 'More robust plays':
+                by_id = {g['id']:g for g in games}
+                selected = st.session_state.get('edges_last_game')
+                game_id = refresh_target.selectbox('Game to refresh', list(by_id),
+                    index=list(by_id).index(selected) if selected in by_id else 0,
+                    format_func=lambda i: f"{by_id[i]['Away']} @ {by_id[i]['Home']} · {edge_book_name}",
+                    key='edges_refresh_game', label_visibility='collapsed')
+                st.session_state['edges_last_game'] = game_id
+                refresh_game(by_id[game_id])
                 edge_alerts(None, games)
                 probability_observations = render_robust_slate(games, edge_book_name, edge_key, edge_date,
                     edge_direction, selected_stats, player_search, show_recent)
@@ -1965,24 +2050,28 @@ def render_live_dashboard(ui, roster):
                 by_id = {game['id']:game for game in games}
                 labels = {game['id']:f"{game['Away']} @ {game['Home']} · {game['GameTimeUTC'].tz_convert('America/Denver'):%I:%M %p %Z}" for game in games}
                 if st.session_state.get('edges_game') not in by_id:
-                    st.session_state['edges_game'] = games[0]['id']
+                    last = st.session_state.get('edges_last_game')
+                    st.session_state['edges_game'] = last if last in by_id else games[0]['id']
                 game_id = ui.pills('Choose a game',list(by_id),format_func=lambda value:labels[value],selection_mode='single',key='edges_game')
                 edge_alerts(by_id.get(game_id), games)
                 if game_id is None:
                     ui.info('Select a game to see its top edges.')
                 else:
                     game = by_id[game_id]
+                    # Streamlit cleans up the pills while the slate view is open.
+                    # Remember the last explicit target separately across views.
+                    st.session_state['edges_last_game'] = game_id
                     blocked = blocked_matchup_message(approved_bundle, game['Away'], game['Home'], game['GameTimeUTC'])
                     if blocked:
                         ui.warning(blocked)
                         return
+                    refresh_target.markdown(f"**{game['Away']} @ {game['Home']}** · {edge_book_name}")
+                    refresh_game(game)
                     game_projections, combined = game_frames(game['Away'], game['Home'], game['GameTimeUTC'])
                     notice = unmatched_minutes_message(approved_bundle, game['Away'], game['Home'], game['GameTimeUTC'])
                     if notice:
                         ui.warning(notice)
-                    with ui.container(horizontal=True, vertical_alignment='center'):
-                        render_sportsbook_refresh(ui, game, BOOKS[edge_book_name], edge_key, 'edges_sportsbook_refresh')
-                        prices = ui.empty()
+                    prices = ui.empty()
                     payload = sportsbook_props(game_id,BOOKS[edge_book_name],edge_key)
                     with ui.expander('Game projection details', expanded=False):
                         render_source(ui, payload, edge_book_name)
@@ -1998,7 +2087,7 @@ def render_live_dashboard(ui, roster):
                         game_time=combined['Game lines saved UTC'].iloc[0] if not combined.empty and 'Game lines saved UTC' in combined else None)
                     if price_note:
                         prices.caption(price_note)
-                    ranked, probability_observations = edge_snapshot(combined, payload, game, BOOKS[edge_book_name], now)
+                    ranked, probability_observations = edge_snapshot(combined, payload, game, BOOKS[edge_book_name], datetime.now(timezone.utc))
                     ranked, total_edges = filter_game_edges(ranked, plays_only, edge_direction, selected_stats, player_search)
                     reviewed = ranked
                     if not ranked.empty:
@@ -2049,6 +2138,7 @@ def render_live_dashboard(ui, roster):
                         if not combined.empty:
                             ui.dataframe(combined[['Player','Team','Opponent','Projected minutes','Minutes source','Off samples','Def samples','Stat baseline','Matchup data','Status','Matchup status']],hide_index=True,width='stretch')
                         ui.caption('Players with zero/unavailable minutes, incomplete statistical profiles, or missing archetype matchup history do not enter the rankings. Manual minutes on Player vs Opponent affect that preview only.')
+                    prepare_remaining_games(games, game_id, BOOKS[edge_book_name], edge_key)
         except OddsFeedError as exc:
             ui.info(str(exc))
         except (requests.RequestException,ValueError,KeyError,TypeError):
@@ -2139,10 +2229,19 @@ def render_live_dashboard(ui, roster):
             return preview_frames(query, get_odds_api_key(), lambda day: today_schedule(SEASON,day),
                 game_frames, lambda before,event,book,lines: team_projection_from_lines(
                     ProjectionNotes(),before,event,book,team_rates,lines), now=pd.Timestamp.now(tz='UTC'))
+        card_cache = GameCalculationCache()
         @lru_cache(maxsize=48)
         def load_play_preview(event, day, game, book, minute):
-            return preview_cards(event, load_play_frames(event, day, game, book, minute),
-                starters=lambda game: starting_fives(game, approved_bundle, lineup_matches))
+            frames = load_play_frames(event, day, game, book, minute)
+            if not frames:
+                return {}
+            starters = starting_fives(frames['game'], approved_bundle, lineup_matches)
+            # Still validate the schedule and update underlying projections each
+            # minute. The relative price age caption is never shown on a card.
+            final = frames['final'].drop(columns=['Game lines source'], errors='ignore')
+            inputs = (event, day, game, book, 'Game lines source' in frames['final'], final, starters)
+            return card_cache.get(inputs, pd.Timestamp.now(tz='UTC'),
+                lambda: preview_cards(event, frames, starters=lambda _: starters))
         def recheck_plays(picks):
             now = pd.Timestamp.now(tz='UTC')
             return recheck_saved_plays(picks, lambda *args: load_play_frames(*args, int(now.timestamp() // 60)),
@@ -2155,6 +2254,9 @@ def render_live_dashboard(ui, roster):
         monitor_watches(tabs_games, game_roster_on, edge_injury_report, saved_cards)
         render_projection_pages(ui, roster, [
             render_player_page, render_best_matchups_page, render_edges_page,
-            lambda: render_shortlist(ui, saved_cards, recheck_plays), render_team_page,
+            # Leave the component, callbacks and delivery polling mounted on
+            # hidden tabs. Only its visible player hovers need projection cards.
+            lambda: render_shortlist(ui, saved_cards if st.session_state.get(PAGE_KEY) == LABELS[3] else None,
+                                     recheck_plays), render_team_page,
             lambda: render_archetypes_page(ui, roster), render_roles_page, opinions_page,
         ], background_edges=edge_alerts)

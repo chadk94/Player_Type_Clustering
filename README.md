@@ -85,9 +85,14 @@ or interacting with a view also retrieves any due prices. There is no background
 price polling after the app is closed. Minute sliders and display-only controls
 reuse their loaded snapshot.
 
-**Refresh sportsbook lines** overrides the hourly wait for the selected game/book.
-Player and Edges pages retrieve that game's standard props plus spread/total (up
-to 10 credits); Team Projections can refresh just its spread/total (up to 2).
+**Refresh sportsbook edges** in the Edges header overrides the hourly wait for
+the displayed game and book. In **More robust plays**, use the adjacent game
+selector to choose the refresh target. The Player page calls this **Refresh
+sportsbook lines**. Both actions request props and game lines and may use paid
+credits. Team Projections can refresh just its spread and total.
+When a single game is open, idle time on Edges can prepare other games one at
+a time from saved responses. Every visit still validates the current inputs,
+prices and review checks. The background calculation cannot request new odds.
 Concurrent sessions share the request lock and disk cache. The free event lookup
 retains its five-minute cache. A manually refreshed game total takes precedence
 over an older whole-slate response for its first hour; after expiry normal refresh
@@ -1188,8 +1193,12 @@ changed. This release publishes the previously local fallback to the hosted app.
 ## Opinions
 
 Open **Opinions** or use `?view=opinions` to review research by slate, game and player.
-Save your X handles once under **X accounts**. Open the combined search, copy
-posts with their handles and review the suggested fields before saving. Use
+Save your X handles once under **X accounts**. **Open live X feed** opens
+X's Latest search in a companion window with all saved accounts, excluding reposts.
+The search sends the handles to X and spans dates. Use **Open in tab** if the
+browser blocks the window. X handles sign-in, results and updates. The editor
+also offers a search for the selected slate date. Copy posts with their
+handles and review the suggested fields before saving. Use
 manual entry for image-only picks. For ETR and YouTube, add a reference link
 and a note, or paste a matchup excerpt or transcript to extract up to two
 relevant sentences for review. The app does not fetch articles, videos or posts.

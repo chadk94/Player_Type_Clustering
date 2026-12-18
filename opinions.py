@@ -1,5 +1,6 @@
 """Public slate and roster only. Research notes stay in the browser."""
 from functools import lru_cache
+from hashlib import sha256
 from pathlib import Path
 
 import streamlit as st
@@ -27,15 +28,17 @@ def slate_players(roster, schedule):
 
 
 @lru_cache(maxsize=1)
-def _component(runtime):
-    path = Path(__file__)
-    return st.components.v2.component('player_opinions_v1',
-        html=path.with_suffix('.html').read_text(), css=path.with_suffix('.css').read_text(),
-        js='\n'.join(path.with_name(f).read_text() for f in
-                     ('opinion_storage.mjs', 'opinion_import.mjs', 'opinions.mjs')))
+def _component(runtime, html, css, js):
+    # A running dashboard can pick up new controls without a server restart.
+    version = sha256('\0'.join((html, css, js)).encode()).hexdigest()[:12]
+    return st.components.v2.component(f'player_opinions_{version}', html=html, css=css, js=js)
 
 
 def render_opinions(day, roster, schedule):
-    _component(st.runtime.get_instance())(
+    path = Path(__file__)
+    js = '\n'.join(path.with_name(f).read_text() for f in
+                   ('opinion_storage.mjs', 'opinion_import.mjs', 'opinions.mjs'))
+    _component(st.runtime.get_instance(), path.with_suffix('.html').read_text(),
+               path.with_suffix('.css').read_text(), js)(
         data=dict(day=day.isoformat(), players=slate_players(roster, schedule)),
         key='opinions_' + day.isoformat())

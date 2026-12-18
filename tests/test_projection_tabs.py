@@ -65,13 +65,21 @@ class ProjectionTabsTests(unittest.TestCase):
             case.app.session_state[key+'_matchups'] = [query]
         case.app.run()
         case.assert_no_errors()
-        previews = [json.loads(c.proto.json)['previews'] for c in case.app.get('bidi_component')
-                    if c.proto.component_name.startswith(('todays_plays_', 'play_news_watch_'))]
-        self.assertEqual(len(previews), 2)
-        self.assertEqual(previews[0], previews[1])
-        card = previews[0][0]['cards']['1642847']
+        def shortlist():
+            return next(json.loads(c.proto.json) for c in case.app.get('bidi_component')
+                        if c.proto.component_name.startswith('todays_plays_'))
+        self.assertIsNone(shortlist()['previews'])
+        watch = next(json.loads(c.proto.json)['previews'] for c in case.app.get('bidi_component')
+                     if c.proto.component_name.startswith('play_news_watch_'))
+        self.switch(LABELS[3])
+        self.assertEqual(shortlist()['previews'], watch)
+        card = watch[0]['cards']['1642847']
         self.assertEqual(card['role'], 'Secondary Playmaker')
         self.assertEqual(len(card['stats']) + len(card['details']), 19)
+        self.switch(LABELS[5])
+        self.assertIsNone(shortlist()['previews'])
+        self.switch(LABELS[3])
+        self.assertEqual(shortlist()['previews'], watch)
 
     def test_older_play_review_uses_the_dashboard_without_fetching_prices(self):
         case = self.case
@@ -95,6 +103,51 @@ class ProjectionTabsTests(unittest.TestCase):
         self.assertIn('Price checks pending', labels)
         self.assertIn('Minutes unverified', labels)
         fixtures.dashboard.read_feed.assert_not_called()
+
+    def test_idle_reads_stay_offline_and_manual_refresh_follows_the_chosen_game(self):
+        case = self.case
+        tip = pd.Timestamp.now(tz='UTC') + pd.Timedelta(hours=2)
+        games = [('ATL','HOU','Atlanta Hawks','Houston Rockets'),
+                 ('CLE','CHA','Cleveland Cavaliers','Charlotte Hornets')]
+        events = [dict(id=a, away_team=away, home_team=home, commence_time=tip.isoformat())
+                  for a, h, away, home in games]
+        case.schedule.return_value = pd.DataFrame([
+            dict(TEAM_ID=fixtures.TEAM_IDS[team],Opponent=opp,Venue=venue,
+                 GameTimeUTC=tip,GameStatus='Scheduled')
+            for a,h,_,_ in games for team,opp,venue in [(a,h,'away'),(h,a,'home')]])
+        case.mock('get_odds_api_key',return_value='test-key')
+        case.mock('sportsbook_events',return_value=events)
+        props = case.mock('sportsbook_props', side_effect=lambda game,*a,**kw:
+                          dict(next(e for e in events if e['id']==game),bookmakers=[]))
+        totals = case.mock('sportsbook_game_lines',return_value={})
+        disk = case.mock('saved_game_inputs',return_value=None)
+        self.switch(LABELS[2])
+        disk.assert_not_called()
+        before = props.call_count, totals.call_count
+        case.fragment_id = case.storage.resolve_target('prepare_saved_edges')[0]
+        case.app.run()
+        case.assert_no_errors()
+        self.assertEqual(disk.call_args.args[0]['id'],'CLE')
+        self.assertEqual((props.call_count,totals.call_count),before)
+        self.switch(LABELS[2])
+        def choose(key,value):
+            w = next(b for b in case.app.get('button_group') if b.key==key)
+            case.fragment_id = case.fragment_for(w)
+            w.set_value(value).run()
+            case.assert_no_errors()
+        choose('edges_game','CLE')
+        for view in ('More robust plays','All plays'):
+            choose('edges_review_view',view)
+            refresh = next(b for b in case.app.button if b.label=='Refresh sportsbook edges')
+            self.assertEqual(refresh.proto.type,'primary')
+            props.reset_mock()
+            totals.reset_mock()
+            case.fragment_id = case.fragment_for(refresh)
+            refresh.click().run()
+            case.assert_no_errors()
+            for fetch in (props,totals):
+                forced = [c.args[:2] for c in fetch.call_args_list if c.kwargs.get('force')]
+                self.assertEqual(forced,[('CLE','fanduel')])
 
     def test_player_minutes_and_archetype_filter_survive_navigation(self):
         case = self.case

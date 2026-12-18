@@ -53,6 +53,7 @@ export default function({data:{day,players},parentElement}) {
     }
     q('#add').onclick=()=>{if(!review.hidden) return; add(compose.hidden);message('');};
     q('#sources').onclick=()=>accounts(q('#accounts').hidden);
+    q('#x-open').onclick=guard(()=>openOpinionFeed(opinionSources(localStorage),window));
     q('#accounts').onsubmit=guard(()=>{
         sources=parseSources(q('#handles').value);
         localStorage.setItem(OP_SOURCES,sources.join(','));
@@ -60,12 +61,17 @@ export default function({data:{day,players},parentElement}) {
         message(sources.length+' X accounts saved in this browser.');
     });
     function sourceView() {
+        q('#x-feed').hidden=!sources.length;
+        if(sources.length) {
+            q('#x-count').textContent='Latest on X · '+sources.length+(sources.length===1?' account':' accounts');
+            q('#x-tab').href=opinionSearch(sources);
+        } else q('#x-tab').removeAttribute('href');
         const x=platform==='X', video=platform==='YouTube';
         for(const b of all('[data-source]')) b.setAttribute('aria-pressed',String(b.dataset.source===platform));
         const quick=q('#quick');
         quick.replaceChildren();
         if(x && sources.length) {
-            quick.append(link('Search all on X ↗',opinionSearch(sources,day)));
+            quick.append(link('Search '+day+' on X ↗',opinionSearch(sources,day)));
             for(const s of sources) quick.append(link('@'+s,'https://x.com/'+s));
         }
         options(q('#author'),sources.map(s=>[s,'@'+s]),'Detect from text');
@@ -73,7 +79,7 @@ export default function({data:{day,players},parentElement}) {
         q('#channelLabel').hidden=!video;
         q('#urlLabel span').textContent=video?'Video link · timestamps supported':x?'Post link · optional':'ETR article link · optional';
         q('#url').placeholder=video?'https://youtu.be/…?t=90':x?'https://x.com/…/status/…':'https://establishtherun.com/…';
-        q('#hint').textContent=x ? 'Open the combined search and copy posts with their @handles, or select one account for a single post. Review the player and line before saving.' :
+        q('#hint').textContent=x ? 'Copy posts with their @handles, or select one account for a single post. Review the player and line before saving.' :
             'Paste one matchup or segment at a time. Review two key sentences extracted here in your browser, or write your own note. Links are saved for reference.';
         q('#prompt').textContent=x?'Post text':video?'Transcript or notes':'Matchup column or notes';
         textarea.placeholder=x?'Paste one or several posts. Use Add manually for an image or link.':

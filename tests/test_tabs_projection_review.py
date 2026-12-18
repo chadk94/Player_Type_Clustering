@@ -1,5 +1,6 @@
 import copy
 import unittest
+from unittest.mock import patch
 from datetime import date
 
 import numpy as np
@@ -33,6 +34,20 @@ def edge(**kwargs):
 class TabsProjectionTests(unittest.TestCase):
     def refs(self, data=None):
         return parse_tabs_browser_snapshot(data or snapshot(), ROSTER, [GAME], NOW)[0]
+
+    def test_share_reference_only_within_one_player_game_and_timestamp(self):
+        from edge_review import minute_reference
+        rows = pd.DataFrame([edge(), edge(Stat='PTS'), edge(Play='Under'),
+                             edge(PLAYER_ID=2), edge(PLAYER_ID=2, Stat='REB'), edge(Team='DEN')])
+        refs = self.refs()
+        expected = [tabs_projection_check(row, refs, GAME, NOW) for _, row in rows.iterrows()]
+        with patch('tabs_projection_review.minute_reference', wraps=minute_reference) as lookup:
+            result = add_tabs_projection_review(rows, refs, GAME, NOW)
+            self.assertEqual(lookup.call_count, 3)
+            pd.testing.assert_frame_equal(result[list(expected[0])], pd.DataFrame(expected), check_exact=True)
+            stale = add_tabs_projection_review(rows, refs, GAME, NOW+pd.Timedelta(days=1))
+            self.assertEqual(lookup.call_count, 6)
+            self.assertTrue(stale['Tabs projection flag'].eq('Unavailable').all())
 
     def test_prices_change_verdict_even_when_projection_and_line_are_unchanged(self):
         refs=self.refs();refs['Tabs projection PTS']=7.8

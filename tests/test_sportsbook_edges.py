@@ -66,6 +66,17 @@ class GameEdgeTests(unittest.TestCase):
         self.assertEqual(len(rows), 25)
         self.assertTrue(rows['Edge %'].le(5).any())
 
+    def test_background_yields_do_not_change_rankings_or_player_values(self):
+        args = self.players, self.payload, self.event, 'fanduel'
+        options = dict(now=self.now, plays_only=False, ev_candidates=True,
+                       quotes_by_player=game_quotes(self.payload, self.players.Player, 'fanduel', now=self.now))
+        expected, count = game_edges(*args, **options)
+        yields = []
+        actual, total = game_edges(*args, **options, yield_control=lambda: yields.append(True))
+        self.assertEqual(len(yields), len(self.players))
+        self.assertEqual(count, total)
+        pd.testing.assert_frame_equal(actual, expected, check_exact=True)
+
     def test_ev_candidates_do_not_drop_available_over_for_negative_mean_gap(self):
         players = self.players.iloc[:1].assign(FG3M=1.)
         quote = pd.DataFrame([{'Stat': '3PM', 'Book line': 1.5, 'Book implied total': 2.,

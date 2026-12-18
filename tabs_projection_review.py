@@ -41,7 +41,7 @@ def tabs_stat_values(row, *, unedited=False):
             for stat in TABS_STATS}
 
 
-def tabs_projection_check(row, references, game, as_of):
+def tabs_projection_check(row, references, game, as_of, *, lookup=None):
     result = {'Tabs projection flag': 'Unavailable', 'Tabs stat projection': np.nan, 'Tabs edge %': np.nan,
               'Tabs projection detail': 'No fresh, unedited Tabs stat projection for this player and game.',
               'Tabs projection technical': TECHNICAL}
@@ -57,7 +57,7 @@ def tabs_projection_check(row, references, game, as_of):
         return result
     if implied is None or implied <= 0:
         return result
-    reference = minute_reference(references, row, game, as_of)
+    reference = lookup(row) if lookup is not None else minute_reference(references, row, game, as_of)
     if reference is None or reference.source != 'TabsNBA' or reference.minutes <= 0 or reference.get('source_status') == 'Out':
         return result
     if not reference.get('requires_source_timestamp', False):
@@ -87,8 +87,17 @@ def tabs_projection_check(row, references, game, as_of):
 
 
 def add_tabs_projection_review(edges, references, game, as_of):
+    # Reuse only the matched reference, including a missing/ambiguous match.
+    # Lines, prices and decisions are still evaluated independently for every prop.
+    matched = {}
+    def lookup(row):
+        key = (row.get('PLAYER_ID'), row.get('Team'), row.get('Opponent'))
+        if key not in matched:
+            matched[key] = minute_reference(references, row, game, as_of)
+        return matched[key]
+
     out = edges.copy()
-    checks = [tabs_projection_check(row, references, game, as_of) for _, row in out.iterrows()]
+    checks = [tabs_projection_check(row, references, game, as_of, lookup=lookup) for _, row in out.iterrows()]
     for column in ('Tabs projection flag', 'Tabs stat projection', 'Tabs edge %', 'Tabs projection detail', 'Tabs projection technical'):
         out[column] = [check[column] for check in checks]
     if 'Robust play' in out:

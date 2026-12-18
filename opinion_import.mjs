@@ -14,9 +14,26 @@ const OP_MARKETS = [
 ];
 
 export function opinionSearch(sources,day) {
-    const next = new Date(Date.parse(day)+86400000).toISOString().slice(0,10);
-    const query='('+sources.map(s=>'from:'+s).join(' OR ')+') -filter:retweets since:'+day+' until:'+next;
+    if(!sources.length || sources.length>12 || sources.some(s=>!/^[a-zA-Z0-9_]{1,15}$/.test(s)))
+        throw Error('Choose valid X accounts first.');
+    let query='('+sources.map(s=>'from:'+s).join(' OR ')+') -filter:retweets';
+    if(day) {
+        const next = new Date(Date.parse(day)+86400000).toISOString().slice(0,10);
+        query+=' since:'+day+' until:'+next;
+    }
     return 'https://x.com/search?f=live&q='+encodeURIComponent(query);
+}
+
+// X renders its own Latest results. Never read the window or navigate it
+// again on a timer, since the user may have opened a thread or started typing.
+export function openOpinionFeed(sources, browser) {
+    const href=opinionSearch(sources);
+    const {availWidth,availHeight,availLeft=0,availTop=0}=browser.screen;
+    const width=Math.min(620,Math.max(400,Math.round(availWidth*.36)),availWidth);
+    const height=Math.min(950,availHeight);
+    const left=availLeft+availWidth-width;
+    browser.open(href,'_blank','popup,noopener,noreferrer,resizable,scrollbars,'+
+        'width='+width+',height='+height+',left='+left+',top='+availTop);
 }
 
 export function postTime(url) {
