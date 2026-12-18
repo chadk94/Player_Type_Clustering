@@ -176,7 +176,7 @@ PLAYER_ID,PLAYER_NAME,WorkbookPlayerName,TEAM_ABBREVIATION,TEAM_ID,SEASON_ID,PRO
 1643018,LJ Cryer,LJ Cryer,GSW,1610612744,22026,0.0,,False,False,missing_historical_profile,2.0,Primary Ball Handler,manual_override,0.0,Non POA Guard,manual_override
 1642502,Malevy Leons,Malevy Leons,GSW,1610612744,22026,0.0,,False,False,missing_historical_profile,4.0,Spot-Up Role Player,manual_override,12.0,Non-POA Wing,manual_override
 1630541,Moses Moody,Moses Moody,GSW,1610612744,22026,0.0,22025.0,True,False,preseason_historical_prior,0.0,Catch & Shoot Wing,analyst_review,6.0,Long Wing/Secondary POA,analyst_review
-1641708,Amen Thompson,Amen Thompson,HOU,1610612745,22026,34.0,22025.0,True,True,preseason_historical_prior,2.0,Primary Ball Handler,historical_named_role,11.0,POA Defender,manual_override
+1641708,Amen Thompson,Amen Thompson,HOU,1610612745,22026,34.0,22025.0,True,True,preseason_historical_prior,6.0,Secondary Playmaker,manual_override,11.0,POA Defender,manual_override
 1631095,Jabari Smith Jr.,Jabari Smith Jr.,HOU,1610612745,22026,32.0,22025.0,True,True,preseason_historical_prior,9.0,Stretch Big,historical_named_role,5.0,Big Wing Defender,historical_named_role
 201142,Kevin Durant,Kevin Durant,HOU,1610612745,22026,32.0,22025.0,True,True,preseason_historical_prior,5.0,High Usage Wing,historical_named_role,5.0,Big Wing Defender,historical_named_role
 1630578,Alperen Sengun,Alperen Sengun,HOU,1610612745,22026,30.0,22025.0,True,True,preseason_historical_prior,7.0,Dominant Big,analyst_review,7.0,Turtles,analyst_review

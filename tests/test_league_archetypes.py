@@ -23,7 +23,7 @@ class LeagueArchetypeTests(unittest.TestCase):
         self.assertEqual(set(before.loc[missing, 'PLAYER_ID']), set(review.PLAYER_ID))
         self.assertTrue(before.loc[missing, 'PROJECTED_MIN'].eq(0).all())
         december = pd.concat([pd.read_csv(ROOT/'data/audit'/f'roles_approved_2026-12-{day}.csv')
-                              for day in (13, 16)])
+                              for day in (13, 16, 18)])
         for kind in ['Off','Def']:
             self.assertTrue(after[kind+'Cluster'].isin(named_roles(load_rules(), kind.lower())).all())
             # Only the explicitly approved side may differ from an existing October assignment.
@@ -133,6 +133,20 @@ class LeagueArchetypeTests(unittest.TestCase):
                 self.assertEqual(player[prefix+'Cluster'], role)
                 self.assertEqual(player[prefix+'Archetype'], row.Applied)
                 self.assertEqual(player[prefix+'AssignmentSource'], 'manual_override')
+
+    def test_amen_thompson_approval_changes_only_offense(self):
+        approved = pd.read_csv(ROOT/'data/audit/roles_approved_2026-12-18.csv')
+        self.assertEqual(approved.values.tolist(), [
+            [1, 1641708, 'Amen Thompson', 'Off', 'Primary Ball Handler', 'Secondary Playmaker']])
+        roster = pd.read_csv(ROOT/'preseason_archetypes.csv').set_index('PLAYER_ID')
+        for side, file, cluster, label in (
+                ('Off', 'player_clusters_detailed.csv', 6, 'Secondary Playmaker'),
+                ('Def', 'def_player_clusters_detailed.csv', 11, 'POA Defender')):
+            export = pd.read_csv(ROOT/file).set_index('PLAYER_ID')
+            for frame, prefix in ((roster, side), (export, '')):
+                row = frame.loc[1641708]
+                self.assertEqual((row[prefix+'Cluster'], row[prefix+'Archetype'],
+                                  row[prefix+'AssignmentSource']), (cluster, label, 'manual_override'))
 
     def test_regeneration_keeps_zero_minute_roles_without_fabricating_features(self):
         expected = pd.read_csv(ROOT/'preseason_archetypes.csv').set_index('PLAYER_ID')

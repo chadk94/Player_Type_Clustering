@@ -147,6 +147,7 @@ PLAYER_ID,Player,Team,In original 100,Previous offense,Offense,Previous defense,
 1643018,LJ Cryer,GSW,False,,Primary Ball Handler,,Non POA Guard,manual_override,manual_override
 1642502,Malevy Leons,GSW,False,,Spot-Up Role Player,,Non-POA Wing,manual_override,manual_override
 1630541,Moses Moody,GSW,False,,Catch & Shoot Wing,,Long Wing/Secondary POA,analyst_review,analyst_review
+1641708,Amen Thompson,HOU,False,Primary Ball Handler,Secondary Playmaker,POA Defender,POA Defender,manual_override,manual_override
 1630578,Alperen Sengun,HOU,False,Dominant Big,Dominant Big,High Stock + D,Turtles,analyst_review,analyst_review
 1631106,Tari Eason,HOU,True,Uncategorized,Spot-Up Role Player,Long Wing/Secondary POA,High Stock + D,analyst_review,analyst_review
 203500,Steven Adams,HOU,True,Traditional Center,Traditional Center,Cluster 10 (unnamed),Turtles,analyst_review,analyst_review
