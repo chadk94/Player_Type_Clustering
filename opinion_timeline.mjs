@@ -40,7 +40,7 @@ export function mountOpinionList(q,browser) {
     }
     function unavailable() {
         clear();
-        status.textContent='X couldn’t display posts here. Use the List link or try again.';
+        status.textContent='X couldn’t display posts here. View the List in a new tab or retry.';
         retry.textContent='Retry';
         retry.hidden=false;
     }

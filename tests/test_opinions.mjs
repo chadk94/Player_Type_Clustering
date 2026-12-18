@@ -30,9 +30,9 @@ test('private searches keep all authors across dates without a popup',()=>{
     assert.throws(()=>opinionSearch(['abc OR something']));
 });
 
-test('public List loads in isolation, rejects unrelated messages and has a same-tab fallback',()=>{
+test('public List loads in isolation, rejects unrelated messages and has a link compatible with Streamlit Cloud',()=>{
     const markup=readFileSync(new URL('../opinions.html',import.meta.url),'utf8');
-    assert.match(markup,/<a id="x-list" target="_top" rel="noopener noreferrer">View List on X/);
+    assert.match(markup,/<a id="x-list" target="_blank" rel="noopener noreferrer"[^>]*>View List on X/);
     const retry={},status={},link={},classes=new Set();
     let frame, listener, timeout;
     const slot={ownerDocument:{createElement(tag){

@@ -1194,7 +1194,8 @@ changed. This release publishes the previously local fallback to the hosted app.
 
 Open **Opinions** or use `?view=opinions` to review research by slate, game and player.
 The public **NBA Prop Opinions** List uses X's embedded timeline in an isolated
-frame. **View List on X** opens the List in the same tab. If X fails to render
+frame. **View List on X** opens a regular tab when clicked. Chrome also offers
+**Open link in split view** on right-click. If X fails to render
 within ten seconds, the frame collapses and **Retry** reloads only the widget.
 Manage the public membership on X. Only public List information is included
 in the widget. It cannot access the dashboard's private browser storage.
