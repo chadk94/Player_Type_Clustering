@@ -1315,14 +1315,17 @@ def render_live_dashboard(ui, roster):
             minutes = for_matchup(approved_bundle, game_roster, team, opponent, start)
             current_teams = roster.set_index('PLAYER_ID').TEAM_ID
             moved = game_roster.loc[game_roster.TEAM_ID.ne(game_roster.PLAYER_ID.map(current_teams)), ['PLAYER_ID', 'TEAM_ID']]
+            # A temporary approval can disappear entirely on the next slate.
+            # Those IDs never occur in 'moved', which starts from the new roster.
+            base = projections if day == today else projections.loc[projections.PLAYER_ID.isin(game_roster.PLAYER_ID)]
             if not minutes and moved.empty:
-                return projections
+                return base
             changed_ids = set(minutes).union(moved.PLAYER_ID)
-            key = (tuple(sorted(minutes.items())), tuple(moved.itertuples(index=False, name=None)))
+            key = (day, tuple(sorted(minutes.items())), tuple(moved.itertuples(index=False, name=None)))
             if key not in game_projection_cache:
                 changed = project_exact_minutes(game_roster[game_roster.PLAYER_ID.isin(changed_ids)], minutes)
                 game_projection_cache[key] = pd.concat(
-                    [projections[~projections.PLAYER_ID.isin(changed_ids)], changed], ignore_index=True)
+                    [base[~base.PLAYER_ID.isin(changed_ids)], changed], ignore_index=True)
             return game_projection_cache[key]
 
         rotation_plan_cache = GameCalculationCache()
@@ -1410,15 +1413,17 @@ def render_live_dashboard(ui, roster):
             return matchup_frame_cache[key]
 
         @lru_cache(maxsize=128)
-        def manual_player_unit(player_id):
-            return build_projections(roster[roster.PLAYER_ID.eq(player_id)], history, teams, players,
+        def manual_player_unit(player_id, day):
+            source = roster if day == today else game_roster_on(day)
+            return build_projections(source[source.PLAYER_ID.eq(player_id)], history, teams, players,
                 opening_games=OPENING_GAMES, fallback=fallback, minutes_overrides={player_id:1.},
-                archetype_priors=archetype_priors, assist_samples=assist_samples, steal_samples=steal_samples, block_samples=block_samples, matched_players=matched_players)
+                archetype_priors=archetype_priors, assist_samples=assist_samples, steal_samples=steal_samples,
+                block_samples=block_samples, matched_players=matched_players if day == today else None)
 
-        def manual_player_baseline(player_id, minutes):
+        def manual_player_baseline(player_id, minutes, day):
             # Individual rates are linear in minutes before opponent and team allocation.
             # Build the same manual model at one minute, including for inactive players.
-            unit = manual_player_unit(player_id)
+            unit = manual_player_unit(player_id, day)
             frame = unit.copy()
             if frame.iloc[0]['Minutes source'] != 'Manual adjustment':
                 return frame
@@ -1469,9 +1474,6 @@ def render_live_dashboard(ui, roster):
         with team_col:
             team = ui.selectbox('Player team', sorted(roster.TEAM_ABBREVIATION.unique()), key='projection_team')
         team_players = projections[projections.Team.eq(team)]
-        names = team_players.sort_values('Projected minutes',ascending=False).Player.tolist()
-        with player_col:
-            player_name = ui.selectbox('Player',names,key='projection_player')
         upcoming = selected_game_context(st.session_state, team, st.session_state.get('projection_opponent'))
         try:
             team_record = teams[teams.TEAM_ABBREVIATION.eq(team)] if 'TEAM_ABBREVIATION' in teams else teams.iloc[:0]
@@ -1485,6 +1487,21 @@ def render_live_dashboard(ui, roster):
         selected_game = selected_game_context(st.session_state, team, opponent)
         if selected_game:
             upcoming = selected_game
+        scheduled_start = upcoming['GameTimeUTC'] if upcoming and upcoming['Opponent'] == opponent else None
+        player_day = pd.Timestamp(scheduled_start).tz_convert(roles.EAST).date() if scheduled_start is not None else today
+        player_roster = roster if player_day == today else game_roster_on(player_day)
+        # Keep the usual ordering for returning players and include game-only additions.
+        members = player_roster.loc[player_roster.TEAM_ABBREVIATION.eq(team)]
+        minutes_by_id = team_players.set_index('PLAYER_ID')['Projected minutes']
+        order = members.PLAYER_ID.map(minutes_by_id).sort_values(ascending=False)
+        names = members.loc[order.index, 'PLAYER_NAME'].tolist()
+        if not names:
+            ui.warning(f'No roster is available for {team} on {player_day}.')
+            return
+        with player_col:
+            if st.session_state.get('projection_player') not in names:
+                st.session_state.pop('projection_player', None)
+            player_name = ui.selectbox('Player', names, key='projection_player')
         if upcoming:
             next_time = pd.Timestamp(upcoming['GameTimeUTC']).tz_convert('America/Denver')
             game_label = 'Selected game' if selected_game else 'Current matchup' if next_time <= pd.Timestamp.now(tz='UTC') else 'Next scheduled game'
@@ -1509,7 +1526,7 @@ def render_live_dashboard(ui, roster):
             ui.button('Use automatic minutes',key=f'reset_minutes_{player_id}',on_click=reset_manual_minutes,
                       args=(flag_key,slider_key))
             if flag_key in st.session_state:
-                baseline = manual_player_baseline(player_id, custom_minutes)
+                baseline = manual_player_baseline(player_id, custom_minutes, player_day)
                 ui.caption('Custom minutes apply to this player’s projection in your current session. Use automatic minutes to return to approved game minutes when imported, otherwise the workbook/season-average setting.')
             if pd.isna(automatic_minutes):
                 ui.caption('Automatic minutes are unavailable. Adjust the slider to set your own minutes.')
@@ -1519,7 +1536,7 @@ def render_live_dashboard(ui, roster):
                 changes = {}
                 if 'Approved role' in team_matchups:
                     changes = team_matchups.set_index('PLAYER_ID')['Approved role'].dropna().astype(int).to_dict()
-                labeled, effective = roles.apply_roles(source, roster, changes)
+                labeled, effective = roles.apply_roles(source, player_roster, changes)
                 return apply_matchup(labeled, effective, teams, prior_effects, current_effects, opponent)
             if flag_key in st.session_state:
                 adjusted = custom_matchup(baseline)
@@ -1664,7 +1681,8 @@ def render_live_dashboard(ui, roster):
                             recent_source.loc[recent_source.PLAYER_ID.eq(player_id),column] = baseline.iloc[0][column]
                     if adjusted_on:
                         recent_source = custom_matchup(recent_source)
-                recent = recent_role_comparison(recent_source, roster, players, logs, SEASON, matched_players=matched_players)
+                recent = recent_role_comparison(recent_source, player_roster, players, logs, SEASON,
+                                                matched_players=matched_players if player_day == today else None)
                 comparison = add_recent_columns(comparison, recent, player_id)
                 display_columns[4:4] = RECENT_COLUMNS
                 ui.caption(RECENT_CAPTION)
@@ -1727,7 +1745,6 @@ def render_live_dashboard(ui, roster):
             adjusted_on = ui.toggle('Apply opponent matchup adjustments',value=True,key='opponent_adjustments')
             book_name = sportsbook_selector(ui, 'Sportsbook', key='projection_sportsbook')
             book_key = BOOKS[book_name]
-            scheduled_start = upcoming['GameTimeUTC'] if upcoming and upcoming['Opponent'] == opponent else None
             team_matchups = player_team_matchups(team, opponent, scheduled_start)
             market_event, game_lines, props, market_error = player_market_snapshot(
                 team, opponent, scheduled_start, book_key, ui=ui)

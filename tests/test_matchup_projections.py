@@ -33,6 +33,19 @@ class MatchupTests(unittest.TestCase):
         self.assertEqual(a.iloc[0]['Off samples'],1)
         self.assertEqual(a.iloc[0]['FG3M %'],a.iloc[0]['FG3A %'])
 
+    def test_unmatched_profile_preserves_baseline_and_other_players_matchups(self):
+        effects = matchup_effects(self.logs)
+        known = apply_matchup(self.base, self.roster, self.teams, effects, {})
+        missing = self.base.assign(PLAYER_ID=2, Player='New player')
+        both = apply_matchup(pd.concat([self.base, missing], ignore_index=True),
+                             self.roster, self.teams, effects, {})
+        pd.testing.assert_frame_equal(both.iloc[:1], known)
+        row = both.iloc[1]
+        self.assertEqual(row['Matchup status'], 'Baseline fallback — missing archetype')
+        self.assertEqual((row['Off samples'], row['Def samples']), (0, 0))
+        for stat in [*OFF_STATS, *DEF_STATS, 'REB', 'PRA']:
+            self.assertEqual(row[stat], missing.iloc[0][stat])
+
     def test_missing_current_history_keeps_prior_after_game_five(self):
         effects = matchup_effects(self.logs)
         early = apply_matchup(self.base,self.roster,self.teams,effects,{})

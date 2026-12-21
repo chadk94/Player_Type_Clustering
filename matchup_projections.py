@@ -158,12 +158,13 @@ def apply_matchup(baselines, roster, teams, prior_effects, current_effects, oppo
         target = opponent or row.get('Opponent','')
         row['Opponent'] = target
         row.update(PRIOR_GAMES_BY_FIELD)
-        player = clusters.loc[row['PLAYER_ID']]
+        # A missing profile uses the same baseline as an unassigned archetype.
+        player = clusters.loc[row['PLAYER_ID']] if row['PLAYER_ID'] in clusters.index else None
         missing_role = False
         fallback_stats = []
         sources = set()
         for kind,stats in [('Off',OFF_STATS),('Def',DEF_STATS)]:
-            cluster = player[f'{kind}Cluster']
+            cluster = player[f'{kind}Cluster'] if player is not None else np.nan
             unclassified = pd.isna(cluster)
             missing_role = missing_role or unclassified
             key = (kind,int(cluster),target) if pd.notna(cluster) else None

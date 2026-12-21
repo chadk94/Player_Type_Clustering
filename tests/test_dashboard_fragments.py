@@ -247,6 +247,68 @@ render_live_dashboard(st, pd.read_csv(ROOT / 'preseason_archetypes.csv'))
         shown = next(d.value for d in self.app.dataframe if 'Stat' in d.value and 'Projected' in d.value)
         self.assertTrue(shown.loc[shown.Stat.eq('PTS'), 'Projected'].notna().all())
 
+    def test_next_game_excludes_today_only_player_and_resets_stale_selection(self):
+        from test_linked_minutes_resilience import slate, seal, TIP
+        from minutes_sync import validate_feed
+        clock = self.mock('datetime', wraps=datetime)
+        clock.now.return_value = datetime(2026,11,18,12,tzinfo=timezone.utc)
+        raw = slate(self.roster, ('ATL','HOU'), None)
+        extra = 'One Day Reserve'
+        raw['approvals'][0]['players'][-1].update(player_id=9999997, player_name=extra)
+        self.imported.return_value = validate_feed(dict(bundles=[seal(raw)]), self.roster, '2026-27')
+        schedule = self.mock('next_team_game', return_value={'Opponent':'HOU','GameTimeUTC':TIP})
+        self.app.run()
+        self.assert_no_errors()
+        self.app.selectbox(key='projection_player').select(extra).run()
+        self.assert_no_errors()
+        self.assertEqual(self.app.slider[0].value, 40.)
+        # The automatic next-game preview can roll over before midnight Eastern.
+        plan = self.mock('minutes_plan', wraps=dashboard.minutes_plan)
+        schedule.return_value = {'Opponent':'HOU','GameTimeUTC':'2026-11-20T00:30:00Z'}
+        self.app.run()
+        self.assert_no_errors()
+        self.assertTrue(plan.called)
+        self.assertFalse(any(extra in call.args[0].Player.values for call in plan.call_args_list))
+        selector = self.app.selectbox(key='projection_player')
+        self.assertNotIn(extra, selector.options)
+        self.assertIn(selector.value, selector.options)
+        self.assertIn(f'{selector.value} vs HOU', [h.value for h in self.app.subheader])
+        schedule.return_value = {'Opponent':'HOU','GameTimeUTC':TIP}
+        self.app.run()
+        self.assert_no_errors()
+        self.assertIn(extra, self.app.selectbox(key='projection_player').options)
+
+    def test_next_game_only_addition_can_be_selected_and_previewed(self):
+        from test_linked_minutes_resilience import slate, seal, TIP
+        from minutes_sync import validate_feed
+        clock = self.mock('datetime', wraps=datetime)
+        clock.now.return_value = datetime(2026,11,17,18,tzinfo=timezone.utc)
+        raw = slate(self.roster, ('ATL','HOU'), None)
+        extra = 'Next Game Reserve'
+        raw['approvals'][0]['players'][-1].update(player_id=9999999, player_name=extra)
+        previous = slate(self.roster, ('ATL','HOU'), None)
+        for record in previous['games'] + previous['approvals']:
+            record['game_date'] = '2026-11-17'
+            record['game_key'] = record['game_key'].replace('2026-11-18', '2026-11-17')
+        for record in previous['approvals']:
+            record['approved_at'] = '2026-11-17T12:00:00Z'
+        previous['approvals'][0]['players'][-1].update(player_id=9999998, player_name='Earlier Reserve')
+        self.imported.return_value = validate_feed(dict(bundles=[seal(previous), seal(raw)]), self.roster, '2026-27')
+        self.mock('next_team_game', return_value={'Opponent':'HOU','GameTimeUTC':TIP})
+        plan = self.mock('minutes_plan', wraps=dashboard.minutes_plan)
+        self.app.run()
+        self.assert_no_errors()
+        self.assertTrue(plan.called)
+        self.assertFalse(any('Earlier Reserve' in call.args[0].Player.values for call in plan.call_args_list))
+        self.app.selectbox(key='projection_player').select(extra).run()
+        self.assert_no_errors()
+        self.assertEqual(self.app.slider[0].value, 40.)
+        self.fragment_id = self.fragment_for(self.app.slider[0])
+        self.app.slider[0].set_value(18.).run()
+        self.assert_no_errors()
+        self.assertIn(f'{extra} vs HOU', [h.value for h in self.app.subheader])
+        self.assertEqual(self.app.slider[0].value, 18.)
+
     def test_recent_role_toggle_preserves_player_model_and_reuses_snapshot(self):
         main = next(d.value for d in self.app.dataframe if 'Book implied total' in d.value and 'Projected' in d.value)
         counts = [m.call_count for m in (self.live,self.logs,self.effects,self.imported)]
