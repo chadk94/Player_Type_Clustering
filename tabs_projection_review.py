@@ -4,7 +4,7 @@ from math import isfinite
 import numpy as np
 import pandas as pd
 
-from edge_review import minute_reference
+from edge_review import minute_reference, reference_lookup
 from sportsbook_lines import PLAY_THRESHOLD_PCT, american_probability, signed_edge_pct
 
 TABS_STATS = ('PTS', 'REB', 'AST', '3PM', 'STL', 'BLK', 'TOV')
@@ -86,15 +86,10 @@ def tabs_projection_check(row, references, game, as_of, *, lookup=None):
                           'Tabs projection technical': technical})
 
 
-def add_tabs_projection_review(edges, references, game, as_of):
+def add_tabs_projection_review(edges, references, game, as_of, lookup=None):
     # Reuse only the matched reference, including a missing/ambiguous match.
     # Lines, prices and decisions are still evaluated independently for every prop.
-    matched = {}
-    def lookup(row):
-        key = (row.get('PLAYER_ID'), row.get('Team'), row.get('Opponent'))
-        if key not in matched:
-            matched[key] = minute_reference(references, row, game, as_of)
-        return matched[key]
+    lookup = lookup or reference_lookup(references, game, as_of, minute_reference)
 
     out = edges.copy()
     checks = [tabs_projection_check(row, references, game, as_of, lookup=lookup) for _, row in out.iterrows()]

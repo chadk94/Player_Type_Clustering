@@ -37,6 +37,11 @@ class BackgroundFeed:
         with self.lock:
             self.next_check = 0.
 
+    def peek(self):
+        """Read the last delivered value without starting or rescheduling a request."""
+        with self.lock:
+            return deepcopy(self.value)
+
     def _collect(self, refresh_after):
         if self.future is not None and self.future.done():
             try:

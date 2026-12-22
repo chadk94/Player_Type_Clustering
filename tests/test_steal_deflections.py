@@ -78,7 +78,12 @@ class StealTests(unittest.TestCase):
         tree=ast.parse(Path('projection_dashboard.py').read_text())
         calls=[n for n in ast.walk(tree) if isinstance(n,ast.Call)
                and isinstance(n.func,ast.Name) and n.func.id=='build_projections']
-        self.assertEqual(len(calls),4)
+        # Approved, blended and conditional minutes now share one exact builder.
+        self.assertEqual(len(calls),3)
+        delegates = {f.name for f in ast.walk(tree) if isinstance(f, ast.FunctionDef)
+                     and any(isinstance(n, ast.Call) and isinstance(n.func, ast.Name)
+                             and n.func.id == 'project_exact_minutes' for n in ast.walk(f))}
+        self.assertTrue({'own_projections_for_game', 'project_for_game', 'conditional_frames'} <= delegates)
         for call in calls:
             self.assertIn('steal_samples',{k.arg for k in call.keywords})
 

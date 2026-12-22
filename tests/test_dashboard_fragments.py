@@ -651,6 +651,28 @@ render_live_dashboard(st, pd.read_csv(ROOT / 'preseason_archetypes.csv'))
         component = next(e for e in self.app.get('bidi_component') if 'sportsbook_edge_table' in e.proto.component_name)
         data = json.loads(component.proto.json)
         self.assertEqual({row['pick']['event'] for row in data['rows']}, {'one','two'})
+        # Recreating the dashboard must still read both feeds, but redo only
+        # calculations whose inputs changed. Save IDs and rank order must survive.
+        with patch.object(dashboard, 'calculate_game_edges', wraps=dashboard.calculate_game_edges) as calc:
+            dashboard.assess_edges.reset_mock()
+            dashboard.sportsbook_props.reset_mock()
+            self.app.run()
+            self.assert_no_errors()
+            self.assertEqual({c.args[0] for c in dashboard.sportsbook_props.call_args_list}, {'one', 'two'})
+            calc.assert_not_called()
+            dashboard.assess_edges.assert_not_called()
+            pd.testing.assert_frame_equal(self.edge_frames()[0], frames[0], check_exact=True)
+            def moved(event_id, *args):
+                payload = props(event_id)
+                if event_id == 'two':
+                    for outcome in payload['bookmakers'][0]['markets'][0]['outcomes']:
+                        outcome['price'] = -102
+                return payload
+            with patch.object(dashboard, 'sportsbook_props', side_effect=moved):
+                self.app.run()
+                self.assert_no_errors()
+                self.assertEqual([c.args[2]['id'] for c in calc.call_args_list], ['two'])
+                self.assertEqual([c.args[2]['id'] for c in dashboard.assess_edges.call_args_list], ['two'])
         by_player = frames[0].set_index('Player')
         target = frames[0].iloc[0].Player
         search = self.app.text_input(key='edges_player_search')

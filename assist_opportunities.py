@@ -114,6 +114,11 @@ class DailyPassingFeed:
                         temp_path.unlink(missing_ok=True)
         return frame
 
+    def peek(self, season, days):
+        """Use only completed in-memory tables for speculative edge reviews."""
+        with self.lock:
+            return {day: self.tables[season, day] for day in days if (season, day) in self.tables}
+
     def read(self, season, days, timeout=3):
         keys = [(season, day) for day in sorted(days, reverse=True)]
         with self.lock:

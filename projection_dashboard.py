@@ -1,7 +1,7 @@
 """Streamlit player-stat projections, opponent previews and sportsbook comparison."""
 from datetime import datetime, timezone
-from functools import lru_cache
-from edge_calculation_cache import GameCalculationCache, source_deadlines
+from functools import lru_cache, partial
+from edge_calculation_cache import GameCalculationCache, source_deadlines, fingerprint, game_references
 from edge_precompute import IdleEdges, saved_game_inputs, yield_to_dashboard
 from background_feed import BackgroundFeed
 from injury_audio import voice_clip
@@ -47,7 +47,7 @@ from sportsbook_edges import scheduled_book_games, game_edges, filter_game_edges
 from sportsbook_injuries import (KEY_MINUTES, game_injuries, injury_alert_changes, latest_report,
                                  pending_key_players, changes_since_approval, injury_check_delay)
 from edge_rating_table import group_player_edges, render_edge_table
-from edge_review import assess_edges, filter_review, unavailable_review, REVIEW_VIEWS
+from edge_review import assess_edges, filter_review, unavailable_review, reference_lookup, REVIEW_VIEWS
 from opponent_history import history_index, add_opponent_history
 from edge_review_sources import MinutesReferenceFeed, parse_minutes, review_passing
 from tabs_minutes import render_tabs_comparison, export_day
@@ -112,19 +112,23 @@ def minutes_review_feed():
     return MinutesReferenceFeed()
 
 
-def edge_review_inputs(game, roster, game_projections, bundle, logs, matches):
+def edge_review_inputs(game, roster, game_projections, bundle, logs, matches, *, cached_only=False):
     """Optional sources are read only on Edges; background fetches never block."""
     if st.session_state.get('edges_minutes_source','TabsNBA')=='TabsNBA':
         references=st.session_state.get('tabs_minutes_reference')
-    else:
+    elif not cached_only:
         page=minutes_review_feed().read()
         references=parse_minutes(page[0],roster,[game],page[1]) if page else None
-    report=edge_injury_report()
+    else:
+        references=None
+    report=edge_injury_report(cached_only=True) if cached_only else edge_injury_report()
     info=game_injuries(game,report[2],roster,game_projections.set_index('PLAYER_ID')['Projected minutes'].to_dict(),bundle) if report else None
     ids=set(game_projections.PLAYER_ID)
     selected_matches={pid:p for pid,p in matches.items() if pid in ids}
-    passing=review_passing(SEASON,logs,selected_matches,
-                          lambda season,days:passing_feed().read(season,days,timeout=0)) if not logs.empty else None
+    def read_days(season, days):
+        feed = passing_feed()
+        return feed.peek(season, days) if cached_only else feed.read(season, days, timeout=0)
+    passing=review_passing(SEASON,logs,selected_matches,read_days) if not logs.empty else None
     return references,info,report[0] if report else None,passing
 
 
@@ -141,7 +145,9 @@ def injury_report_feed():
     return BackgroundFeed()
 
 
-def edge_injury_report():
+def edge_injury_report(*, cached_only=False):
+    if cached_only:
+        return injury_report_feed().peek()
     return injury_report_feed().read(latest_report, refresh_after=injury_check_delay).value
 
 
@@ -526,6 +532,51 @@ def calculate_game_edges(combined, payload, game, book, now, quotes, context, yi
     return ranked, observations
 
 
+def calculate_reviewed_edges(cache, edges, *, combined, game, logs, matches, refs, info,
+                             stamp, passing, cases, tabs, now, history, history_version):
+    """Identical review path on a click or in an isolated saved-price worker."""
+    def calculate():
+        lookup = reference_lookup(refs, game, now)
+        result = assess_edges(edges, combined, game, logs, matches, refs, info, stamp,
+                              now, passing=passing, minutes_cases=cases, lookup=lookup)
+        deadline = min(now, pd.Timestamp(game['GameTimeUTC']))
+        result = add_opponent_history(result, history(), matches, deadline)
+        return add_tabs_projection_review(result, tabs, game, now, lookup if tabs is refs else None)
+
+    def deadlines():
+        dates = () if logs.empty else pd.to_datetime(
+            logs.GAME_DATE, utc=True, errors='coerce').dropna().dt.as_unit('ns').astype('int64').unique()
+        extra = () if tabs is refs else source_deadlines(tabs)
+        return (*source_deadlines(refs, stamp), *extra,
+                *dates, pd.Timestamp(game['GameTimeUTC']).value)
+
+    # Day-only meetings roll over at Eastern midnight, role seasons in July UTC.
+    # Fingerprint separately. Rebuilt frames can share equal strings with a
+    # different set of objects than a cached frame (pickle tracks aliases).
+    key = tuple(map(fingerprint, (edges, combined, game, refs, info, stamp, passing, cases,
+                                 'same references' if tabs is refs else tabs, history_version,
+                                 now.tz_convert('America/New_York').date(), now.year, now.month < 7)))
+    result = cache.get(key, now, calculate, deadlines)
+    result['Review captured UTC'] = now.isoformat()
+    return result
+
+
+def prepare_saved_game(calculate, review):
+    """This worker owns its inputs. Never call a feed or Streamlit from here."""
+    ranked, observations = calculate()
+    prepared = GameCalculationCache(limit=1)
+    if review is not None:
+        try:
+            eligible, _ = filter_game_edges(ranked, True, 'Both', EDGE_STATS, '')
+            if not eligible.empty:
+                yield_to_dashboard()
+                review(prepared, eligible)
+        except (ValueError, KeyError, TypeError, IndexError, AttributeError):
+            # Missing optional inputs must not discard the saved-price work.
+            pass
+    return ranked, observations, prepared
+
+
 def history_version():
     paths = ('historical_player_data.csv', 'data/prior_stat_supplements.csv', 'data/game_logs_2026.csv.gz')
     return tuple((ROOT / p).stat().st_mtime_ns if (ROOT / p).exists() else None for p in paths)
@@ -613,11 +664,12 @@ def team_projection_from_lines(ui, frame, event, book, team_rates, game_lines, *
         ui.caption('Team points, assist, three-point and rebound adjustments unavailable: no usable current or saved spread/total for this sportsbook and game. Existing model estimates are retained.')
         return frame
     render_source(ui, game_lines, 'Game spread/total')
-    # Validate prices and their provenance before reusing any result. A refresh/import creates
-    # new team rates and discards the entire session's previous calculations.
+    # Prices and provenance are checked before reusing any team calculations.
     memo = st.session_state.get('team_adjustments_cache')
-    if memo is None or memo[0] is not team_rates:
-        memo = (team_rates, {})
+    if memo is None or len(memo) != 3 or memo[0] is not team_rates:
+        revision = fingerprint(team_rates)
+        previous = memo[1] if memo and len(memo) == 3 and memo[2] == revision else {}
+        memo = (team_rates, previous, revision)
         st.session_state['team_adjustments_cache'] = memo
     cache = memo[1]
     values = pd.util.hash_pandas_object(frame, index=True).to_numpy().tobytes()
@@ -628,7 +680,7 @@ def team_projection_from_lines(ui, frame, event, book, team_rates, game_lines, *
     if cache_key not in cache:
         notes = ProjectionNotes()
         adjusted = calculate_team_adjustments(notes, frame, targets, event, team_rates, lineup_shares)
-        if len(cache) >= 32:
+        if len(cache) >= 64:
             del cache[next(iter(cache))]
         cache[cache_key] = adjusted, notes.messages
     adjusted, messages = cache[cache_key]
@@ -1299,11 +1351,23 @@ def render_live_dashboard(ui, roster):
         def game_roster_on(day):
             return roster_for_approved_games(source_roster, SEASON, day, approved_bundle)
 
+        minute_projections = st.session_state.setdefault('_minute_projections', GameCalculationCache(limit=64))
+
+        @lru_cache(maxsize=1)
+        def projection_inputs():
+            # One immutable set of baselines per render. Resolve the approved
+            # minutes and the active roles from the current inputs separately.
+            return tuple(map(fingerprint, (SEASON, OPENING_GAMES, history, teams, players, fallback,
+                archetype_priors, assist_samples, steal_samples, block_samples, role_policy_version,
+                (ROOT / 'data/current_season_baselines.json').read_bytes(),
+                (ROOT / 'data/career_three_point_totals.json').stat().st_mtime_ns,
+                (ROOT / 'data/player_rate_prior_minutes.json').stat().st_mtime_ns)))
+
         def project_exact_minutes(game_roster, minutes):
-            # Reuse the same unrounded model inputs, without sharing results between scenarios.
-            return build_projections(game_roster, history, teams, players, opening_games=OPENING_GAMES,
-                fallback=fallback, approved_minutes=minutes, archetype_priors=archetype_priors,
-                assist_samples=assist_samples, steal_samples=steal_samples, block_samples=block_samples)
+            return minute_projections.get((projection_inputs(), game_roster, minutes), today,
+                lambda: build_projections(game_roster, history, teams, players, opening_games=OPENING_GAMES,
+                    fallback=fallback, approved_minutes=minutes, archetype_priors=archetype_priors,
+                    assist_samples=assist_samples, steal_samples=steal_samples, block_samples=block_samples))
 
         @lru_cache(maxsize=64)
         def own_projections_for_game(team, opponent, start):
@@ -1328,12 +1392,12 @@ def render_live_dashboard(ui, roster):
                     [base[~base.PLAYER_ID.isin(changed_ids)], changed], ignore_index=True)
             return game_projection_cache[key]
 
-        rotation_plan_cache = GameCalculationCache()
+        rotation_plan_cache = st.session_state.setdefault('_rotation_plans', GameCalculationCache())
         def game_minutes_plan(team, opponent, start):
             own = own_projections_for_game(team, opponent, start)
             own = own.loc[own.Team.isin((team, opponent))].copy()
             game = dict(Home=team, Away=opponent, GameTimeUTC=pd.Timestamp(start))
-            refs = st.session_state.get('tabs_minutes_reference')
+            refs = game_references(st.session_state.get('tabs_minutes_reference'), game)
             now = pd.Timestamp.now(tz='UTC')
             absences = approved_absences_for_matchup(approved_bundle, team, opponent, start)
             active = activated_rotations(approved_bundle, team, opponent, start)
@@ -1353,9 +1417,7 @@ def render_live_dashboard(ui, roster):
                 if minutes:
                     day = pd.Timestamp(start).tz_convert('America/New_York').date()
                     game_roster = game_roster_on(day)
-                    changed = build_projections(game_roster[game_roster.PLAYER_ID.isin(minutes)], history, teams, players,
-                        opening_games=OPENING_GAMES, fallback=fallback, approved_minutes=minutes,
-                        archetype_priors=archetype_priors, assist_samples=assist_samples, steal_samples=steal_samples, block_samples=block_samples)
+                    changed = project_exact_minutes(game_roster[game_roster.PLAYER_ID.isin(minutes)], minutes)
                     changed['Minutes source'] = {'blended':'50/50 your + TabsNBA', 'yours':'Your rotation scenario', 'tabs':'TabsNBA rotation scenario'}[mode]
                     frame = pd.concat([own[~own.PLAYER_ID.isin(minutes)], changed], ignore_index=True)
                 game_projection_cache[key] = frame
@@ -1376,7 +1438,7 @@ def render_live_dashboard(ui, roster):
                 lambda: roles.review_game(game, approved_bundle, game_roster_on(day), frame,
                                           role_history(day), assist_samples, report, now, starters=starters))
 
-        def approved_roles(away, home, start):
+        def approved_roles(away, home, start, *, cached_only=False):
             applicable = [r for r in role_state['rules'] if r['team'] in (away, home)]
             if not applicable:
                 return {}
@@ -1384,7 +1446,8 @@ def render_live_dashboard(ui, roster):
             if not game:
                 return {}
             try:
-                reviews = role_reviews(game, edge_injury_report())
+                report = edge_injury_report(cached_only=True) if cached_only else edge_injury_report()
+                reviews = role_reviews(game, report)
             except (KeyError, TypeError, ValueError, IndexError):
                 return {}
             active = {}
@@ -1396,10 +1459,10 @@ def render_live_dashboard(ui, roster):
             return {p:r for options in active.values() if len(options)==1 for p,r in options[0].items()}
 
         matchup_frame_cache = {}
-        def game_frames(away, home, start, mode='blended', *, preview=None):
+        def game_frames(away, home, start, mode='blended', *, preview=None, cached_only=False):
             frame = project_for_game(home, away, start, mode)
             base = frame.loc[frame.Team.isin((home, away))].reset_index(drop=True)
-            changes = approved_roles(away, home, start) if preview is None else preview
+            changes = approved_roles(away, home, start, cached_only=cached_only) if preview is None else preview
             key = (away, home, str(start), mode, tuple(sorted(changes.items())),
                    hashlib.sha256(pd.util.hash_pandas_object(base).to_numpy().tobytes()).digest())
             if key not in matchup_frame_cache:
@@ -1810,15 +1873,15 @@ def render_live_dashboard(ui, roster):
             matchups = matchups[matchups['Projected minutes'].gt(0)]
             render_matchup_rankings(ui, matchups)
 
-    # One session-local set per league snapshot. Check quote freshness at every
-    # interaction before reusing calculated probabilities, minute cushions or EV.
-    edge_cache = {}
+    # Bounded session-local results survive refreshes. Recheck sources, prices
+    # and eligibility before lookup. Futures never leave the current dashboard.
+    edge_cache = st.session_state.setdefault('_ranked_game_edges', {})
     prepared = IdleEdges()
-    review_cache = GameCalculationCache()
-    # Logs/matches belong to this immutable dashboard snapshot. Reuse role checks
-    # across game switches; new minutes, quotes, passing or injury inputs miss.
-    log_deadlines = tuple(pd.to_datetime(logs.GAME_DATE, utc=True, errors='coerce').dropna().astype('int64').unique()) if not logs.empty else ()
-    head_to_head = None
+    review_cache = st.session_state.setdefault('_reviewed_game_edges', GameCalculationCache(limit=32))
+    @lru_cache(maxsize=1)
+    def meetings(prior):
+        return opponent_history_index(logs, prior)
+
     def edge_alerts(game=None, games=None):
         if games is not None:
             st.session_state['edges_alert_context'] = (game, games)
@@ -1828,29 +1891,49 @@ def render_live_dashboard(ui, roster):
             game, games = st.session_state.get('edges_alert_context', (None, fallback))
         render_edge_injuries(ui, game, games, roster, projections, approved_bundle)
 
-    def reviewed_game(edges, combined, game, base, book, api_key, *, cached_lines=None):
-        refs, info, stamp, passing = edge_review_inputs(game, roster, base, approved_bundle, logs, matched_players)
-        cases = source_minutes_cases(game, book, api_key, cached_lines)
-        now = pd.Timestamp.now(tz='UTC')
-        key = (edges, combined, game, refs, info, stamp, passing, cases, now.year, now.month < 7)
-        def calculate_review():
-            nonlocal head_to_head
-            result = assess_edges(edges, combined, game, logs, matched_players, refs, info, stamp,
-                                  now, passing=passing, minutes_cases=cases)
-            if head_to_head is None:
-                head_to_head = opponent_history_index(logs, (ROOT / 'data' / 'game_logs_2026.csv.gz').stat().st_mtime_ns)
-            return add_opponent_history(result, head_to_head, matched_players, min(now, pd.Timestamp(game['GameTimeUTC'])))
-        result = review_cache.get(key, now,
-            calculate_review,
-            lambda: (*source_deadlines(refs, stamp), *log_deadlines, pd.Timestamp(game['GameTimeUTC']).value))
-        result['Review captured UTC'] = now.isoformat()
-        return add_tabs_projection_review(result, st.session_state.get('tabs_minutes_reference'), game, now)
+    def review_task(combined, game, base, book, api_key, *, cached_lines=None, idle=False):
+        ids = set(map(int, base.PLAYER_ID))
+        matches = {i: matched_players[i] for i in ids if i in matched_players}
+        espn = {str(p.ESPN_PLAYER_ID) for p in matches.values()}
+        boxes = logs.loc[logs.ESPN_PLAYER_ID.astype(str).isin(espn)].copy() if not logs.empty else logs
+        refs, info, stamp, passing = edge_review_inputs(
+            game, roster, base, approved_bundle, boxes, matches, cached_only=idle)
+        tabs = st.session_state.get('tabs_minutes_reference')
+        shared = tabs is refs
+        refs = game_references(refs, game)
+        tabs = refs if shared else game_references(tabs, game)
+        cases = source_minutes_cases(game, book, api_key, cached_lines, idle=idle)
+        prior = (ROOT / 'data' / 'game_logs_2026.csv.gz').stat().st_mtime_ns
 
-    def source_minutes_cases(game, book, api_key, cached_lines):
+        # The time-ago caption changes every minute, independently of prices.
+        def without_caption(frame):
+            return frame.drop(columns='Game lines source', errors='ignore')
+        cases = {name: without_caption(frame) for name, frame in cases.items()}
+        version = (prior, fingerprint(boxes), fingerprint({i: probability_context[i] for i in sorted(matches)}))
+        if idle:
+            index = meetings(prior)
+            subset = {key: rows.copy() for key, rows in index.items() if key[0] in espn}
+            matches = {i: row.copy() for i, row in matches.items()}
+            def history():
+                return subset
+        else:
+            history = partial(meetings, prior)
+        return partial(calculate_reviewed_edges, combined=without_caption(combined),
+                       game=game.copy(), logs=boxes, matches=matches, refs=refs, info=info,
+                       stamp=stamp, passing=passing, cases=cases, tabs=tabs, now=pd.Timestamp.now(tz='UTC'),
+                       history=history, history_version=version)
+
+    def reviewed_game(edges, combined, game, base, book, api_key, *, cached_lines=None):
+        # Today's Plays uses a saved price with the same current review sources.
+        task = review_task(combined, game, base, book, api_key, cached_lines=cached_lines)
+        return task(review_cache, edges)
+
+    def source_minutes_cases(game, book, api_key, cached_lines, *, idle):
         cases = {}
         event = {**game, 'commence_time':game['GameTimeUTC'].isoformat()}
         for mode in ('yours','tabs'):
-            base, before = game_frames(game['Away'], game['Home'], game['GameTimeUTC'], mode)
+            base, before = game_frames(game['Away'], game['Home'], game['GameTimeUTC'], mode,
+                                       cached_only=idle)
             valid_teams = base.loc[base['Minutes comparison available'], 'Team'].unique()
             if len(valid_teams):
                 if cached_lines is None:
@@ -1860,13 +1943,23 @@ def render_live_dashboard(ui, roster):
                 cases[mode] = final.loc[final.Team.isin(valid_teams)].copy()
         return cases
 
-    def edge_snapshot(combined, payload, game, book, now):
+    def snapshot_inputs(combined, payload, game, book, now):
         key, quotes = edge_inputs(combined, payload, game, book, now)
+        context = {int(p): probability_context[int(p)] for p in combined.get('PLAYER_ID', ())
+                   if int(p) in probability_context}
+        return (key, fingerprint(context), now < game['GameTimeUTC']), quotes, context
+
+    def edge_snapshot(combined, payload, game, book, now):
+        key, quotes, context = snapshot_inputs(combined, payload, game, book, now)
         if key not in edge_cache:
-            result = prepared.take(key)
-            if result is None:
-                result = calculate_game_edges(combined, payload, game, book, now, quotes, probability_context)
-            if len(edge_cache) >= 16:
+            ready = prepared.take(key)
+            if ready is None:
+                result = calculate_game_edges(combined, payload, game, book, now, quotes, context)
+            else:
+                ranked, observations, reviews = ready
+                result = ranked, observations
+                review_cache.adopt(reviews)
+            if len(edge_cache) >= 32:
                 del edge_cache[next(iter(edge_cache))]
             edge_cache[key] = result
         return edge_cache[key]
@@ -1884,7 +1977,8 @@ def render_live_dashboard(ui, roster):
             if initial:
                 initial = False
                 return
-            if (not remaining or st.session_state.get(PAGE_KEY) != LABELS[2]
+            if (not remaining or any(not job.done() for job in prepared.jobs.values())
+                    or st.session_state.get(PAGE_KEY) != LABELS[2]
                     or st.session_state.get('jae_action_job')):
                 return
             game = remaining.pop(0)
@@ -1896,20 +1990,23 @@ def render_live_dashboard(ui, roster):
                 if not saved:
                     return
                 payload, lines = saved
-                _, before = game_frames(game['Away'], game['Home'], game['GameTimeUTC'])
+                base, before = game_frames(game['Away'], game['Home'], game['GameTimeUTC'], cached_only=True)
                 if before.empty:
                     return
                 event = {**game, 'commence_time': game['GameTimeUTC'].isoformat()}
                 combined = team_projection_from_lines(ProjectionNotes(), before, event, book, team_rates, lines)
-                key, quotes = edge_inputs(combined, payload, game, book, now)
+                key, quotes, context = snapshot_inputs(combined, payload, game, book, now)
                 if key in edge_cache or key in prepared.jobs:
                     return
                 if any(q['Market status'].eq('Current').any() for q in quotes.values()):
                     return
-                context = {int(p): probability_context[int(p)] for p in combined.PLAYER_ID
-                           if int(p) in probability_context}
-                prepared.submit(key, calculate_game_edges, combined.copy(), payload, game.copy(),
-                                book, now, quotes, context, yield_to_dashboard)
+                try:
+                    review = review_task(combined, game, base, book, api_key, cached_lines=lines, idle=True)
+                except (ValueError, KeyError, TypeError, IndexError, OSError, AttributeError):
+                    review = None
+                calculate = partial(calculate_game_edges, combined.copy(), payload, game.copy(),
+                                    book, now, quotes, context, yield_to_dashboard)
+                prepared.submit(key, prepare_saved_game, calculate, review)
             except (OddsFeedError, ValueError, KeyError, TypeError, IndexError, OSError, AttributeError):
                 # Unavailable games still go through the normal checks on demand.
                 return
@@ -2073,6 +2170,7 @@ def render_live_dashboard(ui, roster):
                 ui.caption('🟢 History +: recent results support the pick · 🔴 History −: recent results oppose it. Informational only; projections and filters are unchanged.')
                 ui.caption('🟢 Tabs agrees: more than 5% projection gap on our side · 🟡 Tabs disagrees: more than 5% against · Gray Tabs neutral: within ±5%. Tabs checks use the price-adjusted market projection. More robust requires green plus the existing checks. Missing data shows no Tabs flag; our projections and rankings stay unchanged.')
                 if ui.button('Refresh review checks',key='edges_review_refresh',help='Read any completed background minutes and passing updates. Your model projections stay unchanged.'):
+                    prepared.jobs.clear()
                     review_cache.clear()
                     rotation_plan_cache.clear()
                 show_recent = ui.toggle('Show recent-role comparison', value=False, key='edges_recent_role',

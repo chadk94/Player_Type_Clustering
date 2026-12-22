@@ -1,16 +1,92 @@
 from datetime import datetime, timedelta, timezone
 from threading import Event
 from unittest import TestCase
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 import pandas as pd
 
 from edge_precompute import IdleEdges, saved_game_inputs
-from projection_dashboard import edge_inputs
+import projection_dashboard as dashboard
+from projection_dashboard import edge_inputs, calculate_reviewed_edges, prepare_saved_game
+from edge_calculation_cache import GameCalculationCache, game_references
+from sportsbook_edges import EDGE_STATS, filter_game_edges
+from test_edge_review import edge, finalized, raw_team, healthy, reference, GAME, NOW
 from saved_sportsbook_lines import SOURCE
 
 
 class IdleEdgeTests(TestCase):
+    def test_prefetched_reviews_match_on_demand_and_recheck_live_inputs(self):
+        frame = finalized(raw_team())
+        refs = reference()
+        refs['source'] = 'TabsNBA'
+        refs['requires_source_timestamp'] = True
+        refs['source_updated_at'] = (NOW - pd.Timedelta(minutes=1)).isoformat()
+        refs['source_max_age_hours'] = 2
+        refs['scenario'] = 'Default'
+        refs['Tabs projection PTS'] = 18.
+        inputs = dict(combined=frame, game=GAME, logs=pd.DataFrame(), matches={}, refs=refs,
+                      info=healthy(), stamp=NOW, passing=None, cases={'yours':frame, 'tabs':frame},
+                      tabs=refs, now=NOW + pd.Timedelta(seconds=1), history=dict, history_version='one')
+        def review(cache, rows):
+            return calculate_reviewed_edges(cache, rows, **inputs)
+        ranked, observations, prepared = prepare_saved_game(lambda: (edge(), []), review)
+        self.assertEqual(observations, [])
+        eligible, _ = filter_game_edges(ranked, True, 'Both', EDGE_STATS, '')
+        cache = GameCalculationCache()
+        cache.adopt(prepared)
+        fresh = review(GameCalculationCache(), eligible)
+        with patch.object(dashboard, 'assess_edges', wraps=dashboard.assess_edges) as check:
+            pd.testing.assert_frame_equal(review(cache, eligible), fresh, check_exact=True)
+            check.assert_not_called()
+            inputs['now'] += pd.Timedelta(seconds=20)
+            self.assertEqual(review(cache, eligible)['Review captured UTC'].iat[0], inputs['now'].isoformat())
+            check.assert_not_called()
+            for n, update in enumerate((
+                lambda: refs.__setitem__('Tabs projection PTS', 5.),
+                lambda: inputs['info']['BOS'].statuses.update({'Player 1':'Questionable'}),
+                lambda: inputs.update(passing=pd.DataFrame({'POTENTIAL_AST':[3.]})),
+                lambda: eligible.__setitem__('Over odds', -130),
+                lambda: inputs.update(history_version='two'),
+                lambda: refs.__setitem__('minutes', 25.),
+                lambda: inputs.update(now=NOW+pd.Timedelta(minutes=31)),
+                lambda: inputs.update(now=NOW+pd.Timedelta(hours=2)),
+            ), 1):
+                update()
+                changed = review(cache, eligible)
+                self.assertEqual(check.call_count, n)
+            self.assertEqual(changed['Tabs projection flag'].iat[0], 'Unavailable')
+            self.assertEqual(changed['Injury flag'].iat[0], 'Q')
+            self.assertIn('Report is stale', changed['Injury detail'].iat[0])
+            self.assertFalse(changed['Robust play'].iat[0])
+
+    def test_other_games_do_not_invalidate_or_resolve_duplicates(self):
+        other = reference().assign(Team='ATL', Opponent='MIA')
+        refs = pd.concat([other, reference(), reference()], ignore_index=True)
+        refs.attrs['incomplete_teams'] = ['ATL', 'BOS']
+        refs.attrs['unmatched_players'] = [{'Team':'DET'}, {'Team':'MIA'}]
+        selected = game_references(refs, GAME)
+        self.assertEqual(len(selected), 2)
+        self.assertEqual(selected.attrs['incomplete_teams'], ['BOS'])
+        self.assertEqual(selected.attrs['unmatched_players'], [{'Team':'DET'}])
+        refs.loc[0, 'minutes'] = 10
+        pd.testing.assert_frame_equal(game_references(refs, GAME), selected)
+        self.assertEqual(refs.attrs['incomplete_teams'], ['ATL','BOS'])
+
+    def test_idle_sources_never_start_network_checks(self):
+        boxes = pd.DataFrame([dict(ESPN_PLAYER_ID='99', GAME_ID='g', GAME_DATE='2026-11-15', MIN=30, AST=2)])
+        injury, passing = Mock(), Mock()
+        injury.peek.return_value = None
+        passing.peek.return_value = {}
+        with patch.object(dashboard, 'injury_report_feed', return_value=injury), \
+             patch.object(dashboard, 'passing_feed', return_value=passing), \
+             patch.object(dashboard, 'st', session_state={}):
+            dashboard.edge_review_inputs(GAME, None, raw_team(), None, boxes,
+                                         {1: pd.Series({'ESPN_PLAYER_ID':'99'})}, cached_only=True)
+        injury.peek.assert_called_once()
+        passing.peek.assert_called_once()
+        injury.read.assert_not_called()
+        passing.read.assert_not_called()
+
     def test_missing_props_do_not_trigger_network_or_total_lookup(self):
         with patch('edge_precompute.cached_feed', return_value=None) as disk:
             self.assertIsNone(saved_game_inputs(dict(id='g'), 'fanduel', 'demo', 3600))

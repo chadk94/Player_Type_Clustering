@@ -264,6 +264,35 @@ def minute_reference(references, row, game, as_of, *, allow_saved=False):
     return ref
 
 
+def reference_lookup(references, game, as_of, match=None):
+    """Memoize a unique (or unavailable) match only for this game and instant."""
+    matched = {}
+    def lookup(row):
+        key = (row.get('PLAYER_ID'), row.get('Team'), row.get('Opponent'))
+        if key not in matched:
+            matched[key] = (match or minute_reference)(references, row, game, as_of)
+        return matched[key]
+    return lookup
+
+
+def rotation_samples(minutes_cases, teams):
+    """Validate each source rotation once. Individual stats can still be missing."""
+    samples = {}
+    for name in ('yours', 'tabs'):
+        frame = minutes_cases.get(name)
+        if frame is None or frame.empty:
+            continue
+        for team in teams:
+            case = frame.loc[frame.Team.eq(team)].copy()
+            if case.empty or case.PLAYER_ID.duplicated().any():
+                continue
+            values = pd.to_numeric(case['Projected minutes'], errors='coerce')
+            if (np.isfinite(values).all() and values.between(0, 48).all()
+                    and abs(values.sum() - 240) <= 1e-6):
+                samples[name, team] = case, {p.PLAYER_ID: p for _, p in case.iterrows()}
+    return samples
+
+
 def directional_injury_review(row, side, pending, team_frames, injury_info):
     """Screen availability by bet direction without inventing in/out projections."""
     affected, informational = {}, {}
@@ -332,7 +361,7 @@ def directional_injury_review(row, side, pending, team_frames, injury_info):
 
 
 def assess_edges(edges, final, game, logs, matches, references=None, injury_info=None,
-                 injury_stamp=None, as_of=None, passing=None, minutes_cases=None):
+                 injury_stamp=None, as_of=None, passing=None, minutes_cases=None, lookup=None):
     """Append explanations, scenario means, directional gaps and eligibility only.
 
 No data source is interpreted as clear when missing. Direction-aware injury
@@ -342,6 +371,10 @@ warnings are a screening rule, not a numerical in/out forecast.
     now=pd.Timestamp(as_of or pd.Timestamp.now(tz='UTC'))
     deadline=min(now,pd.Timestamp(game['GameTimeUTC']))
     team_frames={team:rows.reset_index(drop=True) for team,rows in final.groupby('Team')}
+    lookup = lookup or reference_lookup(references, game, now)
+    saved_by_team = {t: bool('Tabs minutes saved' in f and f['Tabs minutes saved'].fillna(False).any())
+                     for t, f in team_frames.items()}
+    rotations = rotation_samples(minutes_cases or {}, team_frames)
     evidence={}
     ids = {str(matches[int(pid)].ESPN_PLAYER_ID) for pid in out.PLAYER_ID
            if int(pid) in matches}
@@ -366,6 +399,7 @@ warnings are a screening rule, not a numerical in/out forecast.
     # Each role scenario produces every stat. PTS/AST/3PM/PRA for one player
     # share the same calculation; only the compared line/direction differs.
     scenarios = {}
+    injury_checks = {}
     def role_scenario(frame, pid, ratios, source='blended'):
         key = (source, pid)
         if key not in scenarios:
@@ -392,8 +426,8 @@ warnings are a screening rule, not a numerical in/out forecast.
             record['Role detail']=passing_detail
         elif row.Stat == 'PRA':
             record['Role detail']+='\n'+passing_detail
-        reference=minute_reference(references,row,game,now)
-        saved_minutes=bool(team.get('Tabs minutes saved',pd.Series(False,index=team.index)).fillna(False).any())
+        reference=lookup(row)
+        saved_minutes=saved_by_team[row.Team]
         record['Tabs minutes saved']=saved_minutes
         target=max(0.,row['Projected minutes']-CONFIG['minutes_stress']) if side=='Over' else min(48.,row['Projected minutes']+CONFIG['minutes_stress'])
         if reference is not None:
@@ -412,14 +446,9 @@ warnings are a screening rule, not a numerical in/out forecast.
             for name in ('Your', 'Tabs'):
                 record.update({name+' minutes':np.nan, name+' minutes projection':np.nan, name+' minutes edge %':np.nan})
             for name, key in [('Your','yours'), ('Tabs','tabs')]:
-                frame=minutes_cases.get(key)
-                case=frame.loc[frame.Team.eq(row.Team)].copy() if frame is not None and not frame.empty else pd.DataFrame()
-                if case.empty or case.PLAYER_ID.duplicated().any():break
-                values=pd.to_numeric(case['Projected minutes'],errors='coerce')
-                selected=case.loc[case.PLAYER_ID.eq(pid)]
-                if (len(selected)!=1 or not np.isfinite(values).all() or not values.between(0,48).all()
-                        or abs(values.sum()-240)>1e-6 or not np.isfinite(selected.iloc[0][stat])):break
-                sample=selected.iloc[0]
+                case, samples = rotations.get((key, row.Team), (None, {}))
+                sample = samples.get(pid)
+                if sample is None or not np.isfinite(sample[stat]):break
                 value=float(sample[stat]);edge=side_edge(value,row['Book implied total'],side)
                 record.update({name+' minutes':float(sample['Projected minutes']),
                                name+' minutes projection':value,name+' minutes edge %':edge})
@@ -427,7 +456,7 @@ warnings are a screening rule, not a numerical in/out forecast.
             # Complete browser rotations may explicitly label an omitted reserve
             # as a zero-allocation inference. It is a risk, not an unchecked feed.
             inferred_zero = (len(source_cases)==2 and record['Tabs minutes']==0 and
-                source_cases[1].loc[source_cases[1].PLAYER_ID.eq(pid)].iloc[0].get('Tabs minutes basis','').startswith('Assumed 0'))
+                sample.get('Tabs minutes basis','').startswith('Assumed 0'))
             if len(source_cases)==2 and not saved_minutes and (reference is not None or inferred_zero):
                 worst=min(('Your','Tabs'),key=lambda name:record[name+' minutes edge %'])
                 minutes_ok=all(record[name+' minutes']>0 and round(record[name+' minutes edge %'],2)>PLAY_THRESHOLD_PCT for name in ('Your','Tabs'))
@@ -504,7 +533,10 @@ warnings are a screening rule, not a numerical in/out forecast.
                     value=min(values,key=lambda value:side_edge(value,row['Book implied total'],side))
                     record.update({'Combined test projection':value,'Combined test edge %':side_edge(value,row['Book implied total'],side)})
             except (ValueError,KeyError,IndexError):covered=False
-        row_pending, informational=directional_injury_review(row,side,pending,team_frames,injury_info)
+        injury_key = (row.Team, row.Player, side)
+        if injury_key not in injury_checks:
+            injury_checks[injury_key] = directional_injury_review(row, side, pending, team_frames, injury_info)
+        row_pending, informational = injury_checks[injury_key]
         injury_ok=complete and not row_pending
         if row_pending:
             record['Injury flag']='Q'

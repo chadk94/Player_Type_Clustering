@@ -56,7 +56,7 @@ def history_index(*frames):
             frame.groupby(['ESPN_PLAYER_ID', 'Team'], sort=False)}
 
 
-def history_check(row, index, observed, deadline):
+def history_check(row, index, observed, deadline, *, meetings=None):
     result = {'History flag': 'Unavailable', 'History games': 0,
               'History detail': 'Head-to-head history could not be checked.', 'History technical': POLICY}
     side, stat = row.get('Play'), row.get('Stat')
@@ -73,14 +73,20 @@ def history_check(row, index, observed, deadline):
     if sample is None:
         return dict(result, **{'History flag': 'Insufficient',
                               'History detail': 'Fewer than 3 qualifying meetings are available.'})
-    cutoff = pd.to_datetime(deadline, utc=True, errors='coerce')
-    if pd.isna(cutoff):
-        return result
-    slate_day = cutoff.tz_convert('America/New_York').date()
-    year = slate_day.year - (slate_day.month < 7)
-    start = pd.Timestamp(f'{year - 1}-07-01', tz='UTC')
-    sample = sample.loc[sample.Opponent.eq(row.get('Opponent')) & sample._date.ge(start) & sample._date.lt(cutoff)
-                        & (~sample._day_only | sample._date.dt.date.lt(slate_day))].head(MAX_GAMES)
+    key = (pid, row.get('Team'), row.get('Opponent'))
+    if meetings is not None and key in meetings:
+        sample = meetings[key]
+    else:
+        cutoff = pd.to_datetime(deadline, utc=True, errors='coerce')
+        if pd.isna(cutoff):
+            return result
+        slate_day = cutoff.tz_convert('America/New_York').date()
+        year = slate_day.year - (slate_day.month < 7)
+        start = pd.Timestamp(f'{year - 1}-07-01', tz='UTC')
+        sample = sample.loc[sample.Opponent.eq(row.get('Opponent')) & sample._date.ge(start) & sample._date.lt(cutoff)
+                            & (~sample._day_only | sample._date.dt.date.lt(slate_day))].head(MAX_GAMES)
+        if meetings is not None:
+            meetings[key] = sample
     result['History games'] = len(sample)
     if len(sample) < MIN_GAMES:
         return dict(result, **{'History flag': 'Insufficient',
@@ -115,7 +121,8 @@ def history_check(row, index, observed, deadline):
 def add_opponent_history(edges, index, matches, deadline):
     """Attach explanations without changing model fields or robustness eligibility."""
     out = edges.copy(deep=True)
-    checks = [history_check(row, index, matches.get(int(row.PLAYER_ID)), deadline)
+    meetings = {}
+    checks = [history_check(row, index, matches.get(int(row.PLAYER_ID)), deadline, meetings=meetings)
               for _, row in out.iterrows()]
     for column in ['History flag', 'History games', 'History detail', 'History technical']:
         out[column] = [check[column] for check in checks]

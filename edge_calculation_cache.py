@@ -14,6 +14,26 @@ import pandas as pd
 from edge_review import CONFIG
 
 
+def fingerprint(value):
+    """Include dtypes, ordering, missing values and DataFrame metadata."""
+    return hashlib.sha256(pickle.dumps(value, protocol=5)).digest()
+
+
+def game_references(references, game):
+    """Isolate this matchup without resolving duplicate rows or missing coverage."""
+    if references is None or references.empty:
+        return references
+    teams = (game['Home'], game['Away'])
+    day = pd.Timestamp(game['GameTimeUTC']).tz_convert('America/New_York').date().isoformat()
+    subset = references.loc[references.Team.isin(teams) & references.Opponent.isin(teams)
+                            & references.game_date.eq(day)].reset_index(drop=True)
+    if 'incomplete_teams' in subset.attrs:
+        subset.attrs['incomplete_teams'] = [t for t in references.attrs['incomplete_teams'] if t in teams]
+    if 'unmatched_players' in subset.attrs:
+        subset.attrs['unmatched_players'] = [p for p in references.attrs['unmatched_players'] if p['Team'] in teams]
+    return subset
+
+
 class GameCalculationCache:
     def __init__(self, limit=48):
         self.limit = limit
@@ -22,8 +42,16 @@ class GameCalculationCache:
     def clear(self):
         self.entries.clear()
 
+    def adopt(self, prepared):
+        """Transfer a finished worker's entries. Normal get still verifies inputs and clock."""
+        for key, value in prepared.entries.items():
+            if key not in self.entries:
+                if len(self.entries) >= self.limit:
+                    del self.entries[next(iter(self.entries))]
+                self.entries[key] = value
+
     def get(self, inputs, now, calculate, deadlines=lambda: ()):
-        key = hashlib.sha256(pickle.dumps(inputs, protocol=5)).digest()
+        key = fingerprint(inputs)
         stamp = pd.Timestamp(now).value
         entry = self.entries.get(key)
         boundaries = entry[0] if entry else tuple(sorted(set(deadlines())))
