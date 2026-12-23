@@ -14,6 +14,7 @@ on:
       - 'integrations/push_nba_finals.sh'
       - 'integrations/public_opportunities.py'
       - 'integrations/public_rebound_chances.py'
+      - 'integrations/publish_review_passing.py'
 
 permissions: {}
 
@@ -39,12 +40,15 @@ jobs:
             /integrations/publish_nba_finals.py
             /integrations/public_opportunities.py
             /integrations/public_rebound_chances.py
+            /integrations/publish_review_passing.py
             /integrations/push_nba_finals.sh
             /tests/test_public_*.py
+            /tests/test_review_passing_backup.py
             /matchup_data.py
             /live_projections.py
             /season_pipeline.py
             /assist_opportunities.py
+            /edge_review_sources.py
             /import_minutes.py
             /archetype_fallback.py
             /steal_deflections.py
@@ -58,6 +62,7 @@ jobs:
             /data/game_logs_*.csv.gz
             /data/game_logs_*.csv.source.json
             /data/review_passing_*.csv.gz
+            /data/review_passing_*.csv.source.json
       - name: Check out results separately
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
@@ -105,6 +110,37 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: bash ../publisher/integrations/push_nba_finals.sh
+      # Keep the review backup independent of both grading and app deployments.
+      - name: Test review-only passing safeguards
+        working-directory: publisher
+        run: python -B -m unittest discover -s tests -p test_review_passing_backup.py
+      - name: Check out the public passing backup
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: nba-review-passing
+          path: passing
+          persist-credentials: false
+      - name: Reconcile passing stats and retry missing players
+        run: python -B -u publisher/integrations/publish_review_passing.py passing --end "$SLATE"
+      - name: Publish only the two public passing files
+        working-directory: passing
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          [[ $(git branch --show-current) == nba-review-passing ]]
+          git diff --cached --quiet
+          year=$(date -d "$SLATE -8 months" +%Y)
+          season="$(printf '%04d-%02d' "$year" "$(((year + 1) % 100))")"
+          git add -- "review_passing_$season.csv.gz" "review_passing_$season.csv.source.json"
+          if ! git diff --cached --quiet; then
+            git -c user.name='github-actions[bot]' \
+                -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
+                commit -m "Update verified NBA passing through $SLATE"
+            git -c credential.helper= -c 'credential.helper=!gh auth git-credential' \
+                push origin HEAD:refs/heads/nba-review-passing
+            [[ $(git ls-remote --exit-code origin refs/heads/nba-review-passing | cut -f1) == $(git rev-parse HEAD) ]]
+          fi
       - name: Report any failed slate checks after enriching available results
         if: always() && steps.scores.outcome == 'failure'
         run: exit 1

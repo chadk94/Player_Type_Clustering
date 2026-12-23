@@ -49,7 +49,8 @@ from sportsbook_injuries import (KEY_MINUTES, game_injuries, injury_alert_change
 from edge_rating_table import group_player_edges, render_edge_table
 from edge_review import assess_edges, filter_review, unavailable_review, reference_lookup, REVIEW_VIEWS
 from opponent_history import history_index, add_opponent_history
-from edge_review_sources import MinutesReferenceFeed, parse_minutes, review_passing
+from edge_review_sources import (MinutesReferenceFeed, parse_minutes, review_passing,
+                                 fetch_review_backup, review_backup_status)
 from tabs_minutes import render_tabs_comparison, export_day
 from tabs_lineups import browser_lineups, match_lineups, starting_fives, show_starters
 from tabs_news import render_tabs_news, recent_news, reconcile_news
@@ -107,6 +108,18 @@ def passing_feed():
     return DailyPassingFeed(cache_dir=Path(tempfile.gettempdir()) / 'nba-passing-days')
 
 
+@st.cache_resource(show_spinner=False)
+def review_backup_feed(season):
+    return BackgroundFeed()
+
+
+def review_backup(season, *, cached_only=False):
+    feed = review_backup_feed(season)
+    if cached_only:
+        return feed.peek()
+    return feed.read(partial(fetch_review_backup, season), refresh_after=600).value
+
+
 @st.cache_resource
 def minutes_review_feed():
     return MinutesReferenceFeed()
@@ -128,7 +141,8 @@ def edge_review_inputs(game, roster, game_projections, bundle, logs, matches, *,
     def read_days(season, days):
         feed = passing_feed()
         return feed.peek(season, days) if cached_only else feed.read(season, days, timeout=0)
-    passing=review_passing(SEASON,logs,selected_matches,read_days) if not logs.empty else None
+    passing=review_passing(SEASON,logs,selected_matches,read_days,
+                           backup=review_backup(SEASON,cached_only=cached_only)) if not logs.empty else None
     return references,info,report[0] if report else None,passing
 
 
@@ -1261,9 +1275,12 @@ def render_live_dashboard(ui, roster):
             team_schedule.clear()
             current_matchup_logs.clear()
             dashboard_assist_samples.clear()
+            review_backup_feed(SEASON).invalidate()
             steal_feed(SEASON).feed.invalidate()
             sportsbook_events.clear()
             injury_report_feed().invalidate()
+        # Warm the review-only fallback while normal projections load. Never wait on GitHub.
+        review_backup(SEASON)
         with ui.spinner('Loading team records, player averages and matchup history…'):
             try:
                 state, logs, partial_history, using_backup = verified_league().load(
@@ -1336,6 +1353,7 @@ def render_live_dashboard(ui, roster):
             ui.warning(f'Blocks history could not be verified; retaining existing block baselines. {exc}')
         steal_samples = steal_feed(SEASON).read()
         assist_samples, missing_days = dashboard_assist_samples(SEASON, roster, players, logs)
+        ui.caption(review_backup_status(SEASON, review_backup(SEASON), missing_days))
         if missing_days:
             ui.caption('Some NBA passing updates are unavailable. Those games use recorded assists alongside the verified passing sample.')
         matched_players = match_player_stats(roster, players)

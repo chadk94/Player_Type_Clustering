@@ -1841,7 +1841,17 @@ does not blur their different effects on an Over or Under.
   change or loss of the 5% edge triggers purple. This is a sensitivity proxy, not a new production
   baseline. Steal and block role checks remain unchecked.
   The assist-role review reuses the public per-game passing checkpoint in
-  `data/review_passing_2026-27.csv.gz` (verified through November 24) after app restarts.
+  `data/review_passing_2026-27.csv.gz` after app restarts. The adjacent
+  `.source.json` gives the last game date, row count and checksum.
+  The overnight NBA job also writes a rolling copy on the `nba-review-passing`
+  branch after it publishes final results. It rechecks public NBA totals against
+  final ESPN boxes and retries missing players even on dates with some coverage.
+  Each run retries the three most recent incomplete dates and rotates through up
+  to three older dates. A warning identifies any of the last three game dates with
+  less than 90% coverage of matched appearances. This is a monitoring threshold
+  only. It never determines whether an individual qualifies for a role check.
+  The dashboard reads this copy in the background every ten minutes while active.
+  A failed download or checksum mismatch keeps the last good copy available.
   Successful daily NBA responses are also saved atomically in the app's temporary
   cache as soon as the background request completes, even without another page rerun.
   The feed can reuse these on a process restart while checking for corrections;

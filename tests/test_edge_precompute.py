@@ -74,16 +74,20 @@ class IdleEdgeTests(TestCase):
 
     def test_idle_sources_never_start_network_checks(self):
         boxes = pd.DataFrame([dict(ESPN_PLAYER_ID='99', GAME_ID='g', GAME_DATE='2026-11-15', MIN=30, AST=2)])
-        injury, passing = Mock(), Mock()
+        injury, passing, backup = Mock(), Mock(), Mock()
+        backup.peek.return_value = None
         injury.peek.return_value = None
         passing.peek.return_value = {}
         with patch.object(dashboard, 'injury_report_feed', return_value=injury), \
              patch.object(dashboard, 'passing_feed', return_value=passing), \
+             patch.object(dashboard, 'review_backup_feed', return_value=backup), \
              patch.object(dashboard, 'st', session_state={}):
             dashboard.edge_review_inputs(GAME, None, raw_team(), None, boxes,
                                          {1: pd.Series({'ESPN_PLAYER_ID':'99'})}, cached_only=True)
         injury.peek.assert_called_once()
         passing.peek.assert_called_once()
+        backup.peek.assert_called_once()
+        backup.read.assert_not_called()
         injury.read.assert_not_called()
         passing.read.assert_not_called()
 

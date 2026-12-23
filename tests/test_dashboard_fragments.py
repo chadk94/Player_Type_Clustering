@@ -72,6 +72,7 @@ class DashboardFragmentTests(unittest.TestCase):
                            dtype={'ESPN_PLAYER_ID': str, 'GAME_ID': str})
         self.steal_feed = self.mock('steal_feed')
         self.steal_feed.return_value.read.return_value = {}
+        self.mock('review_backup', return_value=None)
         self.live = self.mock('live_state', return_value=state)
         self.logs = self.mock('current_matchup_logs', return_value=(logs, {'errors': []}))
         self.imported = self.mock('render_import', return_value=None)

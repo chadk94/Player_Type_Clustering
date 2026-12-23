@@ -63,6 +63,16 @@ def reconcile_passing(rows, boxes):
                   & (joined.MIN-joined.MIN_box).abs().le(.5+1/60)]
 
 
+def passing_matches(boxes):
+    """Resolve only public roster identities. No betting or dashboard inputs."""
+    roster = pd.read_csv(ROOT / 'preseason_archetypes.csv')[['PLAYER_ID', 'PLAYER_NAME', 'WorkbookPlayerName']]
+    extra = pd.read_csv(ROOT / 'data/roster_additions.csv')[['PLAYER_ID', 'PLAYER_NAME']]
+    roster = pd.concat([roster, extra], ignore_index=True).drop_duplicates('PLAYER_ID')
+    roster.WorkbookPlayerName = roster.WorkbookPlayerName.fillna(roster.PLAYER_NAME)
+    identities = boxes.sort_values('GAME_DATE').drop_duplicates('ESPN_PLAYER_ID', keep='last')
+    return match_player_stats(roster, identities)
+
+
 def prepare(year, refresh_days=()):
     """Refresh public season boxes once per run; keep verified passing on failures."""
     CACHE.mkdir(exist_ok=True)
@@ -80,12 +90,7 @@ def prepare(year, refresh_days=()):
     schedules.require_complete(year, boxes, meta)
     boxes.to_csv(saved, index=False)
     boxes['day'] = pd.to_datetime(boxes.GAME_DATE, utc=True).dt.tz_convert('America/New_York').dt.strftime('%Y-%m-%d')
-    roster = pd.read_csv(ROOT / 'preseason_archetypes.csv')[['PLAYER_ID', 'PLAYER_NAME', 'WorkbookPlayerName']]
-    extra = pd.read_csv(ROOT / 'data/roster_additions.csv')[['PLAYER_ID', 'PLAYER_NAME']]
-    roster = pd.concat([roster, extra], ignore_index=True).drop_duplicates('PLAYER_ID')
-    roster.WorkbookPlayerName = roster.WorkbookPlayerName.fillna(roster.PLAYER_NAME)
-    identities = boxes.sort_values('GAME_DATE').drop_duplicates('ESPN_PLAYER_ID', keep='last')
-    matches = match_player_stats(roster, identities)
+    matches = passing_matches(boxes)
     boxes['PLAYER_ID'] = boxes.ESPN_PLAYER_ID.map({str(v.ESPN_PLAYER_ID): int(k) for k, v in matches.items()})
     passing_path = CACHE / f'passing-{year}.csv.gz'
     source = passing_path if passing_path.exists() else ROOT / f'data/review_passing_{year-1}-{year%100:02d}.csv.gz'

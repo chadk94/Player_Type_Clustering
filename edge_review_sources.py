@@ -5,8 +5,10 @@ from threading import Lock
 from time import monotonic
 from functools import lru_cache
 from pathlib import Path
+from io import BytesIO
 import hashlib
 import json
+import re
 
 import numpy as np
 import pandas as pd
@@ -18,6 +20,52 @@ MINUTES_URL = 'https://www.rotowire.com/basketball/projected-minutes.php'
 REFERENCE_COLUMNS = ['PLAYER_ID','Team','Opponent','game_date','minutes','source','updated_at','independent']
 PASSING_COLUMNS = ['PLAYER_ID','GAME_ID','POTENTIAL_AST','PASSES_MADE']
 PASSING_ARCHIVE_COLUMNS = ['PLAYER_ID','GAME_ID','GAME_DATE','GP','MIN','AST','POTENTIAL_AST','PASSES_MADE']
+PASSING_BACKUP_URL = 'https://raw.githubusercontent.com/chadk94/Player_Type_Clustering/nba-review-passing'
+
+
+def decode_passing_archive(payload, meta, season):
+    """Check the exact bytes that we parse, including during a two-file refresh."""
+    if meta['season'] != season or hashlib.sha256(payload).hexdigest() != meta['sha256']:
+        raise ValueError('Passing checkpoint scope or checksum mismatch')
+    frame = pd.read_csv(BytesIO(payload), compression='gzip', dtype={'GAME_ID':str})
+    if list(frame) != PASSING_ARCHIVE_COLUMNS or frame.empty:
+        raise ValueError('Invalid passing columns or empty checkpoint')
+    numeric = frame[['PLAYER_ID','GP','MIN','AST','POTENTIAL_AST','PASSES_MADE']]
+    counts = frame[['PLAYER_ID','GP','AST','POTENTIAL_AST','PASSES_MADE']]
+    if (len(frame) != meta['rows'] or frame.duplicated(['PLAYER_ID','GAME_ID']).any()
+            or frame.duplicated(['PLAYER_ID','GAME_DATE']).any()
+            or frame.GAME_DATE.isna().any() or frame.GAME_ID.isna().any()
+            or not np.isfinite(numeric).all().all() or numeric.lt(0).any().any()
+            or counts.mod(1).ne(0).any().any() or not frame.GP.eq(1).all()
+            or frame.PLAYER_ID.le(0).any() or meta.get('through',frame.GAME_DATE.max()) != frame.GAME_DATE.max()):
+        raise ValueError('Invalid game-level passing checkpoint')
+    return frame
+
+
+def fetch_review_backup(season):
+    """Only public season files are requested. No player or slate data leaves the app."""
+    if not re.fullmatch(r'\d{4}-\d{2}', season):
+        raise ValueError('Invalid passing season')
+    url = f'{PASSING_BACKUP_URL}/review_passing_{season}.csv'
+    info = requests.get(url + '.source.json', timeout=(3, 6))
+    info.raise_for_status()
+    blob = requests.get(url + '.gz', timeout=(3, 8))
+    blob.raise_for_status()
+    return decode_passing_archive(blob.content, info.json(), season)
+
+
+def review_backup_status(season, backup, missing_days):
+    """Flag multi-slate gaps in both sources, accounting for off-days."""
+    sources = (backup, archived_review_passing(season))
+    covered = {day for source in sources if source is not None for day in source.GAME_DATE.unique()}
+    if not covered:
+        return 'Passing reviews · No verified backup available. Retrying in the background.'
+    latest = max(covered)
+    pending = sum(day.isoformat() > latest for day in set(missing_days))
+    note = f'Passing reviews · Backup through {latest}.'
+    if pending >= 2:
+        note += f' Waiting for NBA tracking on {pending} newer game dates. Missing games stay unverified.'
+    return note
 
 
 def archived_review_passing(season):
@@ -35,18 +83,8 @@ def archived_review_passing(season):
 def _archived_review_passing(path, season, stamp):
     try:
         meta = json.loads(path.with_suffix('.source.json').read_text())
-        if meta['season'] != season or hashlib.sha256(path.read_bytes()).hexdigest() != meta['sha256']:
-            raise ValueError('Passing checkpoint scope or checksum mismatch')
-        frame = pd.read_csv(path, dtype={'GAME_ID':str}, usecols=PASSING_ARCHIVE_COLUMNS)
-        numeric = frame[['PLAYER_ID','GP','MIN','AST','POTENTIAL_AST','PASSES_MADE']]
-        counts = frame[['PLAYER_ID','GP','AST','POTENTIAL_AST','PASSES_MADE']]
-        if (len(frame) != meta['rows'] or frame.duplicated(['PLAYER_ID','GAME_ID']).any()
-                or frame.GAME_DATE.isna().any() or frame.GAME_ID.isna().any()
-                or not np.isfinite(numeric).all().all() or numeric.lt(0).any().any()
-                or counts.mod(1).ne(0).any().any() or not frame.GP.eq(1).all()):
-            raise ValueError('Invalid game-level passing checkpoint')
-        return frame
-    except (OSError, KeyError, TypeError, ValueError):
+        return decode_passing_archive(path.read_bytes(), meta, season)
+    except (OSError, EOFError, KeyError, TypeError, ValueError):
         return pd.DataFrame(columns=PASSING_ARCHIVE_COLUMNS)
 
 
@@ -147,39 +185,58 @@ class MinutesReferenceFeed:
             return self.value
 
 
-def review_passing(season, logs, matches, read_days):
+def matched_review_boxes(logs, matches):
+    """One positive-minute appearance per unambiguous player and Eastern date."""
+    ids=pd.Series({pid:str(p.ESPN_PLAYER_ID) for pid,p in matches.items()},dtype=str)
+    ids=ids[~ids.duplicated(keep=False)]
+    rows=logs[['ESPN_PLAYER_ID','GAME_ID','GAME_DATE','MIN','AST']].copy()
+    rows['PLAYER_ID']=rows.ESPN_PLAYER_ID.astype(str).map(dict(zip(ids,ids.index)))
+    rows=rows[rows.PLAYER_ID.notna() & rows.MIN.gt(0)].copy()
+    rows['GAME_ID']=rows.GAME_ID.astype(str)
+    rows['day']=pd.to_datetime(rows.GAME_DATE,utc=True).dt.tz_convert('America/New_York').dt.date
+    return rows[~rows.duplicated(['PLAYER_ID','day'],keep=False)].copy()
+
+
+def checked_passing_day(boxes, table):
+    """Keep NBA values only for players whose final box confirms this appearance."""
+    pair=boxes.set_index('PLAYER_ID').join(table,how='inner',rsuffix='_nba',validate='one_to_one')
+    good=pair.GP.eq(1)&pair.AST.eq(pair.AST_nba)&(pair.MIN-pair.MIN_nba).abs().le(.5+1/60)
+    checked=pair.loc[good].reset_index()
+    return checked.assign(GAME_DATE=checked.day.astype(str), AST=checked.AST_nba,
+                          MIN=checked.MIN_nba)[PASSING_ARCHIVE_COLUMNS]
+
+
+def review_passing(season, logs, matches, read_days, *, backup=None):
     """Verified daily opportunities, including games before the production seed.
 
     read_days can return immediately while its existing shared feed works in the
     background. Missing tracking leaves a review unchecked, never a zero count.
     """
-    ids=pd.Series({pid:str(p.ESPN_PLAYER_ID) for pid,p in matches.items()},dtype=str)
-    ids=ids[~ids.duplicated(keep=False)]
-    rows=logs.copy()
-    rows['PLAYER_ID']=rows.ESPN_PLAYER_ID.astype(str).map(dict(zip(ids,ids.index)))
-    rows=rows[rows.PLAYER_ID.notna() & rows.MIN.gt(0)].copy()
     columns=PASSING_COLUMNS
+    if logs.empty or not matches:return pd.DataFrame(columns=columns)
+    rows=matched_review_boxes(logs,matches)
     if rows.empty:return pd.DataFrame(columns=columns)
-    rows['GAME_ID']=rows.GAME_ID.astype(str)
-    rows['day']=pd.to_datetime(rows.GAME_DATE,utc=True).dt.tz_convert('America/New_York').dt.date
-    rows=rows[~rows.duplicated(['PLAYER_ID','day'],keep=False)].copy()
     output=[]
-    archive=archived_review_passing(season)
-    if not archive.empty:
+    # A partial remote snapshot cannot hide a bundled record. Check each
+    # candidate against today's boxes before choosing between the two.
+    for archive in (backup, archived_review_passing(season)):
+        if archive is None or archive.empty:continue
+        archive=archive[archive.PLAYER_ID.isin(rows.PLAYER_ID.unique())]
         pair=rows.merge(archive,on=['PLAYER_ID','GAME_ID'],how='inner',suffixes=('','_nba'),validate='one_to_one')
         good=(pair.day.astype(str).eq(pair.GAME_DATE_nba)&pair.GP.eq(1)&pair.AST.eq(pair.AST_nba)
               &(pair.MIN-pair.MIN_nba).abs().le(.5+1/60))
-        output.append(pair.loc[good,columns])
-    verified=set((pid,gid) for frame in output for pid,gid in zip(frame.PLAYER_ID,frame.GAME_ID))
-    days=set(rows.loc[[(pid,gid) not in verified for pid,gid in zip(rows.PLAYER_ID,rows.GAME_ID)],'day'])
+        verified=pair.loc[good,columns]
+        output.append(verified)
+        if len(verified)==len(rows):
+            return pd.concat(output,ignore_index=True)
+        covered=set(zip(verified.PLAYER_ID,verified.GAME_ID))
+        rows=rows.loc[[(pid,gid) not in covered for pid,gid in zip(rows.PLAYER_ID,rows.GAME_ID)]]
+    days=set(rows.day)
     # Never refetch the entire season on a cold app start just to review one game.
     # New or corrected boxes still require a fresh daily NBA match.
     tables=read_days(season,days) if days else {}
-    for day,boxes in rows.groupby('day'):
-        if day not in tables:continue
-        boxes=boxes[~boxes.PLAYER_ID.duplicated(keep=False)].set_index('PLAYER_ID')
-        pair=boxes.join(tables[day],how='inner',rsuffix='_nba')
-        good=pair.GP.eq(1)&pair.AST.eq(pair.AST_nba)&(pair.MIN-pair.MIN_nba).abs().le(.5+1/60)
-        output.append(pair.loc[good].reset_index()[columns])
+    for day, table in tables.items():
+        if day in days:
+            output.append(checked_passing_day(rows.loc[rows.day.eq(day)],table)[columns])
     return (pd.concat(output,ignore_index=True).drop_duplicates(['PLAYER_ID','GAME_ID'],keep='last')
             if output else pd.DataFrame(columns=columns))
