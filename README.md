@@ -983,6 +983,17 @@ minutes; it does not overwrite the saved team allocation used by the edges page.
 
 ### Team Projections tab
 
+In **One game** and **All games — player projections**, hover over, focus or tap
+a player's underlined **Min** value. The comparison shows your allocation, the
+TabsNBA projection, your minutes minus theirs, and the minutes used for the
+displayed stats. A positive difference means you assigned more minutes.
+Season averages used in place of your own minutes, saved estimates and
+inferred zeroes are labeled. Missing values show as
+unavailable and have no difference. Tap again or press Escape to dismiss.
+The comparison uses the same game snapshot as the row, without refreshing
+prices or changing either rotation. Open **Full player data and export** for
+the detailed grid and its original controls.
+
 Choose **All games — player projections** to compare every player on the selected
 date's available slate. **Rank players by** sorts highest-first by PTS, REB, AST,
 3PM, STL, BLK, TOV, PRA, OREB, DREB, PF or minutes; table headers also support sorting.

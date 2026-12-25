@@ -1,0 +1,45 @@
+section {
+    --bg: var(--st-background-color, Canvas);
+    --border: var(--st-border-color, #8885);
+    color: var(--st-text-color, CanvasText);
+    font: 1.05rem/1.4 var(--st-font, sans-serif);
+    font-variant-numeric: tabular-nums;
+}
+.scroll { overflow: auto; max-height: 640px; border: 1px solid var(--border); border-radius: .65rem; }
+table { width: 100%; border-spacing: 0; white-space: nowrap; }
+th, td { padding: .62rem .84rem; text-align: right; border-bottom: 1px solid var(--border); }
+th { position: sticky; top: 0; z-index: 2; background: var(--st-secondary-background-color, #8883); }
+tbody tr { background: var(--bg); }
+tbody tr:nth-child(even) { background: color-mix(in srgb, #708dab 13%, var(--bg)); }
+tbody tr:is(:hover,:focus-within) { background: color-mix(in srgb, #528ad1 18%, var(--bg)); }
+tbody tr:last-child td { border-bottom: 0; }
+[data-col="Player"], [data-col="Team"], [data-col="Opponent"] { text-align: left; }
+[data-col="Player"], [data-col="Team"] { font-weight: 600; }
+[data-col="Player"] { position: sticky; left: 0; z-index: 1; border-right: 1px solid var(--border); }
+td[data-col="Player"] { background: inherit; }
+th[data-col="Player"] { z-index: 3; }
+button { font: inherit; color: inherit; cursor: pointer; background: transparent; border: 0; padding: 0; text-align: inherit; }
+button:focus-visible { outline: 2px solid currentColor; outline-offset: 3px; border-radius: .15rem; }
+th button { position: relative; width: 100%; }
+th[aria-sort] button::after { position: absolute; right: -.78rem; }
+th[aria-sort="ascending"] button::after { content: '↑'; }
+th[aria-sort="descending"] button::after { content: '↓'; }
+td[data-col="Player"] button:hover { text-decoration: underline; }
+td[data-col="Projected minutes"] { padding: 0; }
+td[data-col="Projected minutes"] button {
+    width: 100%; padding: .62rem .84rem; text-decoration: underline dotted; text-underline-offset: .25em;
+}
+aside {
+    position: fixed; inset: auto; margin: 0; box-sizing: border-box; width: min(320px, 100vw - 16px);
+    max-height: calc(100dvh - 16px); overflow: auto; padding: .9rem 1rem; background: var(--bg);
+    color: inherit; border: 1px solid var(--border); border-radius: .75rem;
+    box-shadow: 0 6px 28px #0003; white-space: normal; overflow-wrap: anywhere;
+}
+aside strong { display: block; padding-bottom: .55rem; border-bottom: 1px solid var(--border); }
+aside div { display: flex; gap: .7rem; justify-content: space-between; margin-top: .38rem; }
+aside div:last-of-type { border-top: 1px solid var(--border); padding-top: .5rem; }
+aside p { font-size: .95rem; margin: .55rem 0 0; }
+@media (max-width: 600px) {
+    th, td, td[data-col="Projected minutes"] button { padding-inline: .48rem; }
+    [data-col="Player"] button { width: clamp(105px, 32vw, 145px); white-space: normal; overflow-wrap: anywhere; }
+}

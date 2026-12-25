@@ -206,19 +206,28 @@ def group_player_edges(edges):
         ordered.groupby(identity, sort=False, dropna=False), start=1)], ignore_index=True)
 
 
-def minutes_source_detail(row):
+def minutes_source_detail(row, *, include_gap=False):
     """Show source allocations, including valid zeroes, without new calculations."""
-    def minutes(field):
+    def valid_minutes(field):
         try:
             value = float(row.get(field))
-            return f'{value:.1f} min' if isfinite(value) and 0 <= value <= 48 else 'Unavailable'
+            return value if isfinite(value) and 0 <= value <= 48 else None
         except (TypeError, ValueError):
-            return 'Unavailable'
+            return None
 
-    lines = [f'Your projection: {minutes("Your minutes")}',
-             f'TabsNBA projection: {minutes("Tabs minutes")}',
-             f'Used by model: {minutes("Projected minutes")}']
-    injury = row.get('Approved injury status', '')
+    def fmt(value):
+        return f'{value:.1f} min' if value is not None else 'Unavailable'
+
+    yours, tabs = valid_minutes('Your minutes'), valid_minutes('Tabs minutes')
+    fallback = include_gap and str(row.get('Your minutes source')) == 'Season average'
+    label = 'Season average' if fallback else 'Your projection'
+    lines = [f'{label}: {fmt(yours)}', f'TabsNBA projection: {fmt(tabs)}']
+    if include_gap and yours is not None and tabs is not None:
+        gap = round(yours - tabs, 1)
+        difference = f'{gap:+.1f}' if gap else '0.0'
+        lines.append(f'{"Avg" if fallback else "You"} − TABS: {difference} min')
+    lines.append(f'Used by model: {fmt(valid_minutes("Projected minutes"))}')
+    injury = str(row.get('Approved injury status', ''))
     if injury in ('Out', 'Doubtful'):
         lines.append(f'Your approved rotation lists this player as {injury.lower()}; model minutes stay at 0 even if Tabs still projects minutes.')
     basis = str(row.get('Tabs minutes basis', ''))
@@ -227,7 +236,8 @@ def minutes_source_detail(row):
     elif basis == 'Explicit OUT':
         lines.append('TabsNBA lists this player as OUT.')
     status = str(row.get('Minutes blend status', ''))
-    if row.get('Tabs minutes saved',False):
+    saved = row.get('Tabs minutes saved', False)
+    if pd.notna(saved) and saved:
         stamp=pd.to_datetime(row.get('Tabs source time'),utc=True,errors='coerce')
         time=stamp.tz_convert('America/Denver').strftime('%b %d at %I:%M %p %Z') if pd.notna(stamp) else 'the last successful connection'
         lines.append(f'Using saved Tabs minutes from {time}; live check pending.')

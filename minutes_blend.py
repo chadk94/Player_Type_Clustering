@@ -41,6 +41,8 @@ def minutes_plan(base, references, game, now, *, approved_absences=None, activat
     """
     metadata = base[['PLAYER_ID', 'Team', 'Projected minutes']].copy()
     metadata = metadata.rename(columns={'Projected minutes': 'Your minutes'})
+    # Keep the original label for display after a blend replaces Minutes source.
+    metadata['Your minutes source'] = base.get('Minutes source', '')
     metadata['Tabs minutes'] = np.nan
     metadata['Tabs minutes basis'] = 'Unavailable'
     metadata['Minutes blend status'] = 'Pending — fresh TabsNBA rotation unavailable'

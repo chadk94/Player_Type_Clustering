@@ -47,6 +47,7 @@ from sportsbook_edges import scheduled_book_games, game_edges, filter_game_edges
 from sportsbook_injuries import (KEY_MINUTES, game_injuries, injury_alert_changes, latest_report,
                                  pending_key_players, changes_since_approval, injury_check_delay)
 from edge_rating_table import group_player_edges, render_edge_table
+from team_player_minutes import render_player_grid
 from edge_review import assess_edges, filter_review, unavailable_review, reference_lookup, REVIEW_VIEWS
 from opponent_history import history_index, add_opponent_history
 from edge_review_sources import (MinutesReferenceFeed, parse_minutes, review_passing,
@@ -906,6 +907,21 @@ def player_projection_columns():
             'Projected minutes': st.column_config.NumberColumn('Min', width='small', format='%.1f')}
 
 
+def show_player_projections(ui, rows, display, game, book, widget_key):
+    visible = ['Rank', 'Player', 'Team', 'Opponent', 'Projected minutes', *TEAM_STATS]
+    columns = [name for name in visible if name in display]
+    ui.caption('Hover over or tap Min to compare your minutes with TABS. Select a player to open Player vs Opponent.')
+    render_player_grid(rows, columns, game, book, widget_key)
+    # Retain the native grid for custom columns, source details, full screen and export.
+    with ui.expander('Full player data and export'):
+        ui.dataframe(readable_projection_style(display.round(2), {'Rank': '{:.0f}', 'Projected minutes': '{:.1f}'}),
+                     hide_index=True, width='stretch', height=500, row_height=36, key=widget_key,
+                     column_config=player_projection_columns(),
+                     on_select=lambda: queue_player_selection(widget_key, rows, game, book),
+                     selection_mode=['single-row', 'single-cell'])
+    send_player_navigation()
+
+
 @st.fragment
 def render_slate_player_table(ui, frame, by_key, book_name, date, notes):
     # Searching, sorting and row clicks reuse this captured frame. They never fetch odds,
@@ -932,8 +948,7 @@ def render_slate_player_table(ui, frame, by_key, book_name, date, notes):
             return
     count = ranked['Game key'].nunique()
     ui.caption(f'{len(ranked)} players across {count} games · {date:%b %d, %Y} · {book_name}. '
-               'Highest projections first. You can also click any stat column to sort. '
-               'Click a player name to open that matchup.')
+               'Highest projections first. Click any column heading to sort.')
     missing = ranked[PLAYER_SORTS[sort_label]].isna().sum()
     if missing:
         ui.caption(f'{missing} players lack a projection for this category and appear at the bottom.')
@@ -949,13 +964,7 @@ def render_slate_player_table(ui, frame, by_key, book_name, date, notes):
     identity = ranked[['Game key', 'PLAYER_ID']].to_csv(index=False) + book_name + sort_label
     token = hashlib.sha256(identity.encode()).hexdigest()[:16]
     widget_key = f'all_game_players_{token}_{st.session_state.get("contribution_selection_revision", 0)}'
-    visible = ['Rank', 'Player', 'Team', 'Opponent', 'Projected minutes', *TEAM_STATS]
-    ui.dataframe(readable_projection_style(display.round(2), {'Rank': '{:.0f}', 'Projected minutes': '{:.1f}'}),
-                 hide_index=True, width='stretch', height=500, row_height=36, key=widget_key,
-                 column_order=[c for c in visible if c in display], column_config=player_projection_columns(),
-                 on_select=lambda: queue_player_selection(widget_key, ranked, by_key, book_name),
-                 selection_mode=['single-row', 'single-cell'])
-    send_player_navigation()
+    show_player_projections(ui, ranked, display, by_key, book_name, widget_key)
     ui.caption('Uses each game’s saved minutes and the same team adjustments as the single-game view. '
                'Unknown stats stay blank; zero-minute players are hidden unless included above. '
                'Rank uses unrounded values and keeps each player’s place across the slate when searching. Refresh live data updates projections; Refresh sportsbook lines updates the selected game’s prices.')
@@ -1108,20 +1117,13 @@ def _render_team_projections(ui, team_rates, game_frames, approved_bundle=None, 
         columns = ['Player', 'Team', 'Projected minutes', *TEAM_STATS.values(), 'OREB', 'DREB', 'Minutes source', 'Stat baseline', 'Fallback details', 'Status', 'Matchup status', 'Matchup fallback stats']
         player_rows = final.loc[active].sort_values(['Team', 'Projected minutes'], ascending=[True, False])
         display = player_rows[[c for c in columns if c in final]].rename(columns={'FG3M': '3PM'})
-        ui.caption('Click a player’s name or select their row to open Player vs Opponent for this matchup.')
         # Include row identity in the key so changing games/rotations cannot
         # apply an old selection to a different player. A navigation revision
         # clears the selection, allowing the same player to be opened again.
         row_ids = ','.join(player_rows.PLAYER_ID.astype(str))
         table_key = hashlib.sha256(f'{selected}:{row_ids}'.encode()).hexdigest()[:16]
         widget_key = f'contribution_players_{table_key}_{st.session_state.get("contribution_selection_revision", 0)}'
-        ui.dataframe(readable_projection_style(display.round(2), {'Projected minutes': '{:.1f}'}),
-                     hide_index=True, width='stretch', height=500, row_height=36, key=widget_key,
-                     column_order=['Player', 'Team', 'Projected minutes', *TEAM_STATS],
-                     column_config=player_projection_columns(),
-                     on_select=lambda: queue_player_selection(widget_key, player_rows, game, book_name),
-                     selection_mode=['single-row', 'single-cell'])
-        send_player_navigation()
+        show_player_projections(ui, player_rows, display, game, book_name, widget_key)
         ui.caption('Activated IN / OUT lineups use your exact minutes and starters. Other complete rotations blend 50/50 with fresh TabsNBA minutes. Healthy zeroes are included and explicit Tabs OUT statuses stay at zero. Missing or stale Tabs data retains your minutes.')
     with ui.expander('Where the assist and three-point targets come from'):
         inputs = ['Market team total', 'Expected team FGM', 'Expected team FGA', 'Team 3PA target', 'Team assist rate', 'Team three attempt rate']

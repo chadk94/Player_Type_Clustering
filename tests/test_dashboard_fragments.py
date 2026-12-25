@@ -43,6 +43,26 @@ class DashboardFragmentTests(unittest.TestCase):
                                      f"{values['Projected']:.2f}")
         return tables
 
+    def team_minutes_details(self, frame):
+        """Check the hover rows follow the visible projections in display order."""
+        tables = [json.loads(element.proto.json) for element in self.app.get('bidi_component')
+                  if 'team_player_minutes' in element.proto.component_name]
+        self.assertEqual(len(tables), 1)
+        table = tables[0]
+        rows = table['rows']
+        self.assertEqual(len(rows), len(frame))
+        details = {}
+        for row, (_, expected) in zip(rows, frame.iterrows()):
+            cells = dict(zip(table['columns'], row['values']))
+            key = (cells['Team'], cells['Player'])
+            self.assertEqual(key, (expected['Team'], expected['Player']))
+            self.assertNotIn(key, details)
+            minutes = expected['Projected minutes']
+            if pd.notna(minutes):
+                self.assertAlmostEqual(float(cells['Projected minutes']), minutes, delta=.055)
+            details[key] = row['minutesDetail']
+        return details
+
     def setUp(self):
         dashboard.current_matchup_effects.clear()
         # AppTest 1.53 treats a single-select pills value as a character list.
@@ -730,8 +750,13 @@ render_live_dashboard(st, pd.read_csv(ROOT / 'preseason_archetypes.csv'))
         self.assertTrue(any('Your minutes: 30.0 · TabsNBA: 24.0' in c.value for c in self.app.caption))
         edge_frame=pd.concat(self.edge_frames())
         self.assertEqual(edge_frame.loc[edge_frame.Player.eq(target.PLAYER_NAME),'Projected minutes'].iloc[0],27.)
-        contributions=next(d.value for d in self.app.dataframe if 'Stat baseline' in d.value and 'PRA' in d.value)
+        contributions=next(d.value for d in self.app.dataframe if 'Stat baseline' in d.value and 'PRA' in d.value and 'Minutes source' in d.value)
         self.assertEqual(contributions.loc[contributions.Player.eq(target.PLAYER_NAME),'Projected minutes'].iloc[0],27.)
+        detail = self.team_minutes_details(contributions)['ATL', target.PLAYER_NAME]
+        self.assertIn('Your projection: 30.0 min', detail)
+        self.assertIn('TabsNBA projection: 24.0 min', detail)
+        self.assertIn('You − TABS: +6.0 min', detail)
+        self.assertIn('Used by model: 27.0 min', detail)
         np.testing.assert_allclose(contributions.groupby('Team')['Projected minutes'].sum(),[240.,240.])
         np.testing.assert_allclose(contributions.PRA,contributions.PTS+contributions.REB+contributions.AST,atol=.011)
         counts=[m.call_count for m in (self.live,self.logs,self.effects,self.imported,connector)]
@@ -748,13 +773,23 @@ render_live_dashboard(st, pd.read_csv(ROOT / 'preseason_archetypes.csv'))
         self.fragment_id=None
         self.app.run()
         self.assert_no_errors()
-        contributions=next(d.value for d in self.app.dataframe if 'Stat baseline' in d.value and 'PRA' in d.value)
+        contributions=next(d.value for d in self.app.dataframe if 'Stat baseline' in d.value and 'PRA' in d.value and 'Minutes source' in d.value)
         newcomer=contributions.loc[contributions.Player.eq(incoming.PLAYER_NAME)].iloc[0]
         self.assertGreater(newcomer['Projected minutes'],0.)
         self.assertGreater(newcomer.PTS,0.)  # Rebuilt from a real baseline, not zero scaled upward.
         self.assertEqual(own[int(incoming.PLAYER_ID)],0.)
+        detail = self.team_minutes_details(contributions)['ATL', incoming.PLAYER_NAME]
+        self.assertIn('Your projection: 0.0 min', detail)
+        self.assertIn('TabsNBA projection: 12.0 min', detail)
+        self.assertIn('You − TABS: -12.0 min', detail)
         totals=next(d.value for d in self.app.dataframe if 'Minutes' in d.value and 'Stat coverage' in d.value)
         np.testing.assert_allclose(totals.Minutes,[240.,240.])  # Raw totals, before display rounding.
+        view = self.app.radio(key='team_projection_view')
+        self.fragment_id = self.fragment_for(view)
+        view.set_value('All games — player projections').run()
+        self.assert_no_errors()
+        all_players = next(d.value for d in self.app.dataframe if 'Rank' in d.value and 'Game' in d.value)
+        self.assertEqual(self.team_minutes_details(all_players)['ATL', incoming.PLAYER_NAME], detail)
         # Source expiry removes the blend on the next normal page render, without
         # mutating the approved rotation or reusing a blended cache entry.
         connector.return_value=references.assign(source_updated_at=(now-pd.Timedelta(hours=3)).isoformat())
@@ -765,6 +800,12 @@ render_live_dashboard(st, pd.read_csv(ROOT / 'preseason_archetypes.csv'))
         self.assert_no_errors()
         self.assertEqual(self.app.slider[0].value,30.)
         self.assertEqual(own[int(target.PLAYER_ID)],30.)
+        all_players = next(d.value for d in self.app.dataframe if 'Rank' in d.value and 'Game' in d.value)
+        detail = self.team_minutes_details(all_players)['ATL', target.PLAYER_NAME]
+        self.assertIn('Your projection: 30.0 min', detail)
+        self.assertIn('TabsNBA projection: Unavailable', detail)
+        self.assertNotIn('You − TABS', detail)
+        self.assertIn('Used by model: 30.0 min', detail)
 
     def test_team_player_navigation_selects_player_and_exact_matchup(self):
         self.fragment_id = self.fragment_for(self.app.selectbox(key='projection_player'))
@@ -935,7 +976,7 @@ render_live_dashboard(st, pd.read_csv(ROOT / 'preseason_archetypes.csv'))
         self.app.run()
         self.assert_no_errors()
         single = next(d.value for d in self.app.dataframe
-                      if 'Player' in d.value and 'Stat baseline' in d.value and 'PRA' in d.value).set_index('Player')
+                      if 'Minutes source' in d.value and 'Stat baseline' in d.value and 'PRA' in d.value).set_index('Player')
         view = self.app.radio(key='team_projection_view')
         self.fragment_id = self.fragment_for(view)
         view.set_value('All games — player projections').run()
@@ -943,6 +984,9 @@ render_live_dashboard(st, pd.read_csv(ROOT / 'preseason_archetypes.csv'))
         all_players = next(d.value for d in self.app.dataframe if 'Rank' in d.value and 'Game' in d.value)
         self.assertEqual(set(all_players.Team), {'ATL','HOU','BOS','DET'})
         self.assertTrue(all_players.PTS.dropna().is_monotonic_decreasing)
+        details = self.team_minutes_details(all_players)
+        for detail in details.values():
+            self.assertIn('TabsNBA projection: Unavailable', detail)
         # This shares the exact final game projections, not a new approximation.
         for stat in ['PTS','REB','AST','3PM','PRA']:
             pd.testing.assert_series_equal(all_players.set_index('Player').loc[single.index,stat],single[stat],check_names=False)
@@ -954,6 +998,7 @@ render_live_dashboard(st, pd.read_csv(ROOT / 'preseason_archetypes.csv'))
         self.assert_no_errors()
         ranked = next(d.value for d in self.app.dataframe if 'Rank' in d.value and 'Game' in d.value)
         self.assertTrue(ranked.REB.dropna().is_monotonic_decreasing)
+        self.assertEqual(self.team_minutes_details(ranked), details)
         self.assertEqual([m.call_count for m in (self.live,self.logs,self.effects,self.imported,self.schedule,self.build)],counts)
 
     def test_team_schedule_outage_preserves_verified_games_and_projections(self):
