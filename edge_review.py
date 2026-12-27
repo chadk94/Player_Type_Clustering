@@ -16,6 +16,7 @@ CONFIG = json.loads(Path(__file__).with_suffix('.json').read_text())
 FLAG_COLUMNS = ['Minutes flag', 'Role flag', 'Injury flag']
 REVIEW_VIEWS = ['All plays','More robust plays','Waiting on news','Needs review / unchecked']
 SCENARIO_STATS = {'3PM':'FG3M', **{s:s for s in ['PTS','AST','REB','STL','BLK','PRA']}}
+ROLE_METRICS = {'PTS':'Scoring opportunities', 'FG3A':'Three-point attempts', 'AST':'Passing opportunities'}
 
 
 def unavailable_review(edges):
@@ -80,40 +81,47 @@ recomputed frames instead (see assess_edges).
         raise ValueError('Scenario minutes must total 240.')
     if ((original==0)&(updated>0)).any():
         raise ValueError('An incoming player needs a verified per-minute baseline.')
-    scale=np.divide(updated,original,out=np.ones_like(updated),where=original>0)
+    # Match the production allocators: only players in this rotation contribute.
+    # An inactive roster placeholder may have no rates (NaN * 0 is still NaN).
+    active = updated > 0
+    scale=np.divide(updated,original,out=np.zeros_like(updated),where=original>0)
+    def production(column):
+        return np.where(active, out[column].to_numpy(float, na_value=np.nan), 0.)
+    def target_values(column):
+        return out.loc[active, column].dropna() if column in out else pd.Series(dtype=float)
     role=role or {}
     def weights(stat):
         return np.array([role.get(int(p),{}).get(stat,1.) for p in out.PLAYER_ID])
     def allocate(stat,before,target,weight=None):
-        target_values=out.get(target,pd.Series(dtype=float)).dropna()
+        targets=target_values(target)
         multiplier=scale*weights(weight or stat)
-        if len(target_values):
-            if target_values.max()-target_values.min()>1e-6 or before not in out:
+        if len(targets):
+            if targets.max()-targets.min()>1e-6 or before not in out:
                 raise ValueError('Team target metadata is inconsistent.')
-            raw=out[before].to_numpy(float)*multiplier
-            total=float(target_values.iloc[0])
+            raw=production(before)*multiplier
+            total=float(targets.iloc[0])
             if not np.isfinite(raw).all() or (raw<0).any() or (raw.sum()==0 and total>0):
                 raise ValueError('Incomplete scenario production.')
             return raw*(total/raw.sum()) if raw.sum()>0 else raw
-        return out[stat].to_numpy(float)*multiplier
+        return production(stat)*multiplier
     points=allocate('PTS','Pre-market PTS','Market team total')
     assists=allocate('AST','Pre-team AST','Team AST target')
-    if 'Team REB target' in out and out['Team REB target'].notna().any():
+    if len(target_values('Team REB target')):
         rebounds=allocate('OREB','Pre-team OREB','Team OREB target')+allocate('DREB','Pre-team DREB','Team DREB target')
-    else:rebounds=out.REB.to_numpy(float)*scale
-    threes=out.FG3M.to_numpy(float)*scale*weights('FG3A')
-    targets=out.get('Candidate team 3PA',pd.Series(dtype=float)).dropna()
+    else:rebounds=production('REB')*scale
+    threes=production('FG3M')*scale*weights('FG3A')
+    targets=target_values('Candidate team 3PA')
     if len(targets):
-        attempts=out['Pre-team 3PA'].to_numpy(float)*scale*weights('FG3A')
-        raw=out['Pre-team 3PM'].to_numpy(float)*scale*weights('FG3A')
-        if not np.isfinite(attempts).all() or attempts.sum()<=0:
+        attempts=production('Pre-team 3PA')*scale*weights('FG3A')
+        raw=production('Pre-team 3PM')*scale*weights('FG3A')
+        if not np.isfinite(attempts).all() or not np.isfinite(raw).all() or attempts.sum()<=0:
             raise ValueError('Incomplete three-point attempt allocation.')
         threes=raw*float(targets.iloc[0])/attempts.sum()
         if exceeds_projected_points(threes,points).any():threes=raw
     out['Projected minutes']=updated
     for stat,values in dict(PTS=points,AST=assists,REB=rebounds,FG3M=threes,
-                           PRA=points+assists+rebounds,STL=out.STL.to_numpy(float)*scale,
-                           BLK=out.BLK.to_numpy(float)*scale).items():out[stat]=values
+                           PRA=points+assists+rebounds,STL=production('STL')*scale,
+                           BLK=production('BLK')*scale).items():out[stat]=values
     return out
 
 
@@ -163,6 +171,21 @@ def passing_role_evidence(sample, player_id, n, passing):
     return dict(result,passing_detail='\n'.join(detail))
 
 
+def matches_team_stint(sample, observed):
+    """ESPN may report one team after a trade. Check the actual totals as well as GP."""
+    if sample.empty or len(sample) != observed.GP:
+        return False
+    for field in ('MIN', 'FGA', 'FG3A', 'AST'):
+        if field not in sample or pd.isna(observed.get(field)) or sample[field].isna().any():
+            return False
+        # Box minutes are rounded. Season rates may be displayed to one decimal.
+        tolerance = max(1., len(sample)*.51) if field == 'MIN' else len(sample)*.051 + 1e-6
+        difference = abs(sample[field].sum() - observed[field]*len(sample))
+        if not np.isfinite(difference) or difference > tolerance:
+            return False
+    return True
+
+
 def role_evidence(player, observed, logs, as_of, passing=None):
     """Compare nonoverlapping windows; retain conversion/accuracy, change volume.
 
@@ -172,21 +195,30 @@ POTENTIAL_AST, PASSES_MADE. Missing tracking is not replaced by noisy assists.
     result=dict(ratios={},trends={},detail='Insufficient recent opportunity history.',
                 passing_detail='The passing-role check needs at least three recent and five preceding appearances, with 45/60 minutes in the two periods.',
                 rebound_detail='Needs five recent and at least five preceding appearances on this team, with 45/60 minutes and complete rebound records.')
-    if observed is None or logs.empty:return result
+    def pending(reason):
+        return dict(result,detail=reason,passing_detail=reason,rebound_detail=reason)
+    if observed is None or logs.empty:return pending('No matched season summary or game logs are available.')
     sample=logs.loc[logs.ESPN_PLAYER_ID.astype(str).eq(str(observed.ESPN_PLAYER_ID))].copy()
-    dates=pd.to_datetime(sample.GAME_DATE,utc=True,errors='coerce')
+    dates=pd.to_datetime(sample.GAME_DATE,utc=True,errors='coerce',format='mixed')
     year=pd.Timestamp(as_of).year-(pd.Timestamp(as_of).month<7)
-    sample=sample.loc[dates.lt(pd.Timestamp(as_of)) & dates.ge(pd.Timestamp(f'{year}-07-01',tz='UTC'))]
-    if sample.GAME_ID.duplicated().any():return dict(result,detail='Duplicate player game logs; trend unchecked.',passing_detail='Duplicate player game logs prevent a reliable passing comparison.')
-    if pd.notna(observed.get('GP')) and len(sample)!=int(observed.GP):
-        return dict(result,detail='Season summary and available game logs disagree; trend unchecked.',passing_detail='The season summary and game-by-game records disagree. The passing-role check is pending.')
-    sample=sample.loc[sample.Team.eq(player.Team)&sample.MIN.gt(0)].sort_values(['GAME_DATE','GAME_ID'])
+    sample=sample.assign(_date=dates).loc[dates.lt(pd.Timestamp(as_of)) & dates.ge(pd.Timestamp(f'{year}-07-01',tz='UTC'))]
+    if sample.GAME_ID.duplicated().any():return pending('Duplicate player game logs prevent a reliable comparison.')
+    stint=sample.loc[sample.Team.eq(player.Team)]
+    if (pd.notna(observed.get('GP')) and len(sample)!=observed.GP
+            and not (len(stint)<len(sample) and matches_team_stint(stint,observed))):
+        return pending(f'The season summary shows {observed.GP:g} games. The logs show {len(sample)} overall and {len(stint)} for {player.Team}.')
+    sample=stint.loc[stint.MIN.gt(0)].sort_values(['_date','GAME_ID'])
     n=min(CONFIG['recent_games'],len(sample)-CONFIG['minimum_previous_games'])
-    if n<CONFIG['minimum_recent_games']:return result
+    if n<CONFIG['minimum_recent_games']:
+        minimum=CONFIG['minimum_recent_games']+CONFIG['minimum_previous_games']
+        reason=f'{len(sample)} games played for {player.Team}. At least {minimum} are needed for a comparison.'
+        rebound_minimum=CONFIG['recent_games']+CONFIG['minimum_previous_games']
+        return dict(pending(reason),rebound_detail=f'{len(sample)} games played for {player.Team}. Rebounds require at least {rebound_minimum}.')
     recent=sample.iloc[-n:]
     previous=sample.iloc[max(0,len(sample)-n-CONFIG['previous_games']):-n]
     if recent.MIN.sum()<CONFIG['minimum_recent_minutes'] or previous.MIN.sum()<CONFIG['minimum_previous_minutes']:
-        return result
+        return pending(f'{recent.MIN.sum():g} recent and {previous.MIN.sum():g} preceding minutes. '
+                       f'The minimums are {CONFIG["minimum_recent_minutes"]} and {CONFIG["minimum_previous_minutes"]}.')
     # Rebounds need no shooting or passing tracking. Keep this simple observed
     # rate comparison separate from the normalized opportunity scenarios below.
     if len(recent) == CONFIG['recent_games'] and 'REB' in sample:
@@ -201,8 +233,8 @@ POTENTIAL_AST, PASSES_MADE. Missing tracking is not replaced by noisy assists.
                     f'{len(recent)} recent vs {len(previous)} preceding appearances on {player.Team}. '
                     f'Recent: {recent.REB.sum():g} rebounds / {recent.MIN.sum():g} minutes = {recent_rate:.4f} REB/min. '
                     f'Previous: {previous.REB.sum():g} rebounds / {previous.MIN.sum():g} minutes = {previous_rate:.4f} REB/min. '
-                    f'Change: {change:+.1%}. A decline of at least {CONFIG["rebound_change_fraction"]:.0%} flags Overs; '
-                    f'an increase of at least {CONFIG["rebound_change_fraction"]:.0%} flags Unders. '
+                    f'Change: {change:+.1%}. A change of at least {CONFIG["rebound_change_fraction"]:.0%} '
+                    'favors the Over when rising and the Under when falling. '
                     'This is an observed rebounding trend, not proof of a role change; missed-shot opportunities can affect it.')
             else:
                 result['rebound_detail'] = 'The preceding window has zero rebounds, so a percentage trend cannot be calculated.'
@@ -211,11 +243,13 @@ POTENTIAL_AST, PASSES_MADE. Missing tracking is not replaced by noisy assists.
     result['ratios'].update(passing_result['ratios'])
     result['trends'].update(passing_result['trends'])
     result['passing_detail']=passing_result['passing_detail']
+    result['detail']='Shooting records are incomplete or inconsistent.'
     fields=['FGA','FG3A','FTA','FGM','FG3M','FTM','MIN']
     if not set(fields).issubset(sample):return result
     if not np.isfinite(sample[fields].to_numpy(float)).all() or sample[fields].lt(0).any().any():return result
     season=sample[fields].sum()
-    if ((sample.FGM>sample.FGA)|(sample.FG3M>sample.FG3A)|(sample.FG3A>sample.FGA)|(sample.FTM>sample.FTA)).any():return result
+    if ((sample.FGM>sample.FGA)|(sample.FG3M>sample.FG3A)|(sample.FG3A>sample.FGA)|(sample.FTM>sample.FTA)
+            |(sample.FG3M>sample.FGM)|(sample.FGM-sample.FG3M>sample.FGA-sample.FG3A)).any():return result
     accuracy=player.get('Expected 3P%',np.nan)
     if not np.isfinite(accuracy):accuracy=season.FG3M/season.FG3A if season.FG3A>0 else 0.
     two=(season.FGM-season.FG3M)/(season.FGA-season.FG3A) if season.FGA>season.FG3A else 0.
@@ -229,6 +263,8 @@ POTENTIAL_AST, PASSES_MADE. Missing tracking is not replaced by noisy assists.
         if all_rate>0 and old>0:
             result['ratios'][stat]=new/all_rate
             result['trends'][stat]=new/old-1
+        else:
+            result.setdefault('no_baseline',[]).append(stat)
     result['detail']=f'{len(recent)} recent vs {len(previous)} preceding appearances on {player.Team}; {recent.MIN.sum():.0f}/{previous.MIN.sum():.0f} minutes. Attempts per minute; shooting conversion held fixed.'
     if 'AST' not in result['ratios']:result['detail']+=' Passing-opportunity trend unavailable; assists not inferred from raw assist counts.'
     return result
@@ -236,6 +272,20 @@ POTENTIAL_AST, PASSES_MADE. Missing tracking is not replaced by noisy assists.
 
 def required_roles(stat):
     return {'PTS':('PTS',),'3PM':('FG3A',),'AST':('AST',),'REB':('REB',),'PRA':('PTS','AST')}.get(stat,())
+
+
+def supporting_role_trend(stat, side, signal):
+    """Describe material support for a side that already improved at fixed minutes."""
+    direction = 1 if side == 'Over' else -1
+    if stat == 'REB':
+        changes = {'Rebounds': signal['rebound']['change']}
+        threshold = CONFIG['rebound_change_fraction']
+    else:
+        changes = {ROLE_METRICS[s]: signal['trends'][s] for s in required_roles(stat)}
+        threshold = CONFIG['role_change_fraction']
+    if any(direction * change >= threshold - 1e-12 for change in changes.values()):
+        return ', '.join(f'{label} {change:+.1%}' for label, change in changes.items())
+    return ''
 
 
 def minute_reference(references, row, game, as_of, *, allow_saved=False):
@@ -489,6 +539,10 @@ warnings are a screening rule, not a numerical in/out forecast.
         signal=evidence.get(pid,dict(ratios={},trends={}))
         covered=bool(needed) and all(s in signal['ratios'] for s in needed)
         if not needed:record['Role detail']='No verified recent opportunity measure for this category; not treated as a clean role check.'
+        if row.Stat=='PRA' and 'AST' not in signal['ratios'] and 'PTS' in signal['ratios']:
+            record['Role detail']=passing_detail+'\n'+signal['detail']
+        if needed and needed[0] in signal.get('no_baseline',()):
+            record['Role detail']='No prior opportunities to measure a percentage change.\n'+record['Role detail']
         if row.Stat == 'REB':
             rebound=signal.get('rebound')
             covered=bool(rebound)
@@ -519,20 +573,34 @@ warnings are a screening rule, not a numerical in/out forecast.
                 tested=role_scenario(team,pid,signal['ratios'])
                 value=float(tested.loc[tested.PLAYER_ID.eq(pid),stat].iloc[0])
                 edge=side_edge(value,row['Book implied total'],side)
+                if not np.isfinite(edge):
+                    raise ValueError('No valid role comparison.')
                 trend=any(signal['trends'][s]*(1 if side=='Over' else -1)<=-CONFIG['role_change_fraction'] for s in needed)
                 hurts=edge<side_edge(row.Projected,row['Book implied total'],side)-1e-9
                 record.update({'Recent test projection':value,'Recent test edge %':edge,
                     'Role flag':'ROLE' if hurts and (trend or edge<=PLAY_THRESHOLD_PCT) else 'Clear'})
                 record['Role detail']+=f'\nAt unchanged minutes: {value:.2f} {row.Stat}, {edge:+.1f}% {side} projection gap. Stress factor = recent opportunity rate / current-season opportunity rate, applied to this player’s weight; teammate weights and team targets remain fixed before normalization.'
-                if minute_case:
+            except (ValueError,KeyError,IndexError):
+                covered=False
+                reason = ('The projected rotation must total 240 minutes.'
+                          if abs(team['Projected minutes'].sum()-240)>1e-6 else
+                          'The team projection could not be recalculated with the active lineup.')
+                record['Role detail']=reason+'\n'+record['Role detail']
+            # A separate source rotation can be incomplete even when the
+            # fixed-minutes comparison works. It must still block robust status.
+            try:
+                if covered and minute_case:
                     joint=scenario_projection(team,minute_case,role)
                     value=float(joint.loc[joint.PLAYER_ID.eq(pid),stat].iloc[0])
                     record.update({'Combined test projection':value,'Combined test edge %':side_edge(value,row['Book implied total'],side)})
-                elif source_cases:
+                elif covered and source_cases:
                     values=[float(role_scenario(case,pid,signal['ratios'],source).loc[lambda f:f.PLAYER_ID.eq(pid),stat].iloc[0]) for source,case in enumerate(source_cases)]
+                    if not np.isfinite(values).all():
+                        raise ValueError('Incomplete source projections.')
                     value=min(values,key=lambda value:side_edge(value,row['Book implied total'],side))
                     record.update({'Combined test projection':value,'Combined test edge %':side_edge(value,row['Book implied total'],side)})
-            except (ValueError,KeyError,IndexError):covered=False
+            except (ValueError,KeyError,IndexError):
+                record['Role detail']+='\nCombined minutes and role check unavailable for this rotation.'
         injury_key = (row.Team, row.Player, side)
         if injury_key not in injury_checks:
             injury_checks[injury_key] = directional_injury_review(row, side, pending, team_frames, injury_info)
@@ -551,12 +619,18 @@ warnings are a screening rule, not a numerical in/out forecast.
                 and (minutes_cases is None or (len(source_cases)==2 and record['Minutes flag']=='Clear'))
                 and np.isfinite(gaps).all() and min(round(g,2) for g in gaps)>PLAY_THRESHOLD_PCT
                 and (row.Stat!='REB' or record['Role flag']=='Clear'))
+        # Informational only. Never turn a warning or an unfinished check into support.
+        if covered and record['Role flag']=='Clear' and record['Recent test edge %'] > gaps[0] + 1e-9:
+            support = supporting_role_trend(row.Stat, side, signal)
+            if support:
+                record['Role flag'] = 'ROLE +'
+                record['Role detail'] += f'\nPer minute, recent vs preceding games · {support}'
         record['Robust play']=bool(robust)
         record['Review group']='More robust' if robust else 'Waiting on news' if row_pending else 'Unchecked' if reference is None or not covered or not complete or record['Minutes flag']=='Unchecked' else 'Needs review'
         record['Review detail']='All checks covered; each scenario retains more than 5% directional projection gap.' if robust else 'Not cleared by all review checks.'
         if np.isfinite(record['Combined test edge %']):
             record['Review detail']+=f" Combined minutes + role test: {record['Combined test projection']:.2f} {row.Stat}, {record['Combined test edge %']:+.1f}% {side} projection gap."
-        record['Review flags']=' · '.join(record[k] for k in FLAG_COLUMNS if record[k] in ('MIN','ROLE','Q')) or ('✓' if robust else 'Review')
+        record['Review flags']=' · '.join(record[k] for k in FLAG_COLUMNS if record[k] in ('MIN','ROLE','ROLE +','Q')) or ('✓' if robust else 'Review')
         if any(record[k]=='Unchecked' for k in FLAG_COLUMNS):record['Review flags']+=' · ?'
         record['Review version']=CONFIG['version'];record['Review captured UTC']=now.isoformat()
         entries.append(record)

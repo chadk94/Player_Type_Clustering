@@ -16,7 +16,7 @@ from projection_presentation import PROJECTION_GAP_LABEL, PROJECTION_GAP_HELP, n
 from sportsbook_lines import comparison_style, PLAY_THRESHOLD_PCT, OVER_ONLY_QUOTE_BASES, MILESTONE_UNITS
 from todays_plays import edge_pick
 
-EDGE_TABLE_UI_VERSION = 'review_direction_v2'
+EDGE_TABLE_UI_VERSION = 'review_direction_v3'
 
 PLAYER_PREVIEW_STATS = {'PTS': 'PTS', 'REB': 'REB', 'AST': 'AST', '3PM': 'FG3M',
                         'STL': 'STL', 'BLK': 'BLK', 'TOV': 'TOV', 'PF': 'PF', 'PRA': 'PRA'}
@@ -48,7 +48,7 @@ HEADER_HELP = {
     'EV %':'Expected net profit per $100 risked at the quoted odds, using the current modeled win/loss probabilities. Pushes return the stake. Positive EV qualifies; highest EV first within each player group.',
     'Good-to minutes':'Minutes at which this side still clears 5% projection gap: lower limit for an Over, upper limit for an Under. Tested in half-minute steps through 48.',
     'Matchup rating':'1 = poor, 3 = average, 5 = excellent. Hover for 3 recent similar-player performances; click for up to 10.',
-    'Review flags':'Blowout risk covers Overs at 30+ minutes with a 10+ point spread. Negative EV means a negative expected return. Minutes risk and ROLE flag playing time and recent role. Tabs agrees or disagrees beyond a 5% price-adjusted gap. History + supports the pick and History − opposes it. Click a badge for details.',
+    'Review flags':'Blowout risk covers Overs at 30+ minutes with a 10+ point spread. Negative EV means a negative expected return. Minutes risk flags playing time. Green ROLE + supports this side and purple ROLE works against it. Tabs agrees or disagrees beyond a 5% price-adjusted gap. History + supports the pick and History − opposes it. Click a badge for details.',
     'Book line (Over)':'Sportsbook line followed by the Over price. Under prices appear in the next column.',
     'Exp. P(over)':'Experimental probability of going Over, conditional on playing. Whole-number lines can push.',
     'Exp. P(under)':'Experimental probability of going Under, conditional on playing. Whole-number lines can push.',
@@ -131,7 +131,13 @@ def role_popup(row):
     # Match the direction assessed by assess_edges even for non-qualifying lines.
     side = row.get('EV side') or row.get('Play')
     valid = all(isinstance(x, (int, float)) and isfinite(x) for x in (value, edge))
-    if row.get('Role flag') == 'ROLE' and valid and side in ('Over', 'Under'):
+    if row.get('Role flag') == 'ROLE +' and valid and side in ('Over', 'Under'):
+        baseline = row['Projected']
+        summary = (f'{player}’s recent {role} trend supports this {side}.\n'
+                   f'At the same minutes, the model projects {baseline:.2f} {units}. '
+                   f'The recent trend suggests {value:.2f} ({value-baseline:+.2f}).\n'
+                   f'The resulting {side} projection gap is {edge:+.1f}%.')
+    elif row.get('Role flag') == 'ROLE' and valid and side in ('Over', 'Under'):
         # Preserve the strict cutoff even when a rounded number looks like 5.0%.
         edge_label = f'{edge:.2f}' if round(edge, 1) == PLAY_THRESHOLD_PCT and edge != PLAY_THRESHOLD_PCT else f'{edge:.1f}'
         outcome = ('still clears' if edge > PLAY_THRESHOLD_PCT else 'no longer clears')
@@ -153,8 +159,8 @@ def role_popup(row):
     elif stat in ('STL', 'BLK'):
         summary = (f'Recent-role checks for {units} aren’t available yet. '
                    'This bet has not passed the role check.')
-    elif stat == 'AST' and row.get('Role flag') == 'Unchecked':
-        summary = f'{player}’s passing-role check is pending. ' + technical.split('\n')[0]
+    elif row.get('Role flag') == 'Unchecked':
+        summary = f'{player}’s {role}-role check is pending. ' + technical.split('\n')[0]
     else:
         summary = (f'{player}’s recent {role} role couldn’t be fully checked. '
                    'There isn’t enough reliable recent data to assess this bet’s role risk.')
@@ -307,7 +313,9 @@ def review_badges(row):
         badges.append(value_warning)
     for flag,title,color in [('Minutes','MIN','minutes'),('Role','ROLE','role'),('Injury','Q','injury')]:
         status=row.get(flag+' flag')
-        if status in ('MIN','ROLE','Q','Unchecked'):
+        if flag == 'Role' and status == 'ROLE +':
+            badges.append(dict(label=status, color='role-support', **role_popup(row)))
+        elif status in ('MIN','ROLE','Q','Unchecked'):
             by_player = flag == 'Injury'
             if flag == 'Minutes':
                 saved = row.get('Tabs minutes saved', False)

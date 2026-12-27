@@ -144,12 +144,20 @@ class MinuteReviewTests(unittest.TestCase):
     def test_private_flags_skip_positive_and_neutral_and_check_price_on_chosen_side(self):
         self.rows['Tabs projection flag'] = ['Neutral','OPPOSES','Agrees']
         self.rows['History flag'] = ['SUPPORTS','HISTORY','SUPPORTS']
-        self.rows['Role flag'] = ['Clear','ROLE','Unchecked']
+        self.rows['Role flag'] = ['ROLE +','ROLE','Unchecked']
+        self.rows['Recent test projection'] = [8.25, 8., float('nan')]
+        self.rows['Recent test edge %'] = [25., -20., float('nan')]
         self.rows['Minutes flag'] = ['Clear','MIN','Clear']
         self.rows['Exp. P(over)'] = [.7,.3,.6]
         self.rows['Exp. P(under)'] = [.3,.7,.4]
         self.rows['Exp. P(push)'] = 0.
         other, first, second = self.payload()
+        support = first['reviewBadges'][0]
+        self.assertEqual((support['label'], support['color']), ('ROLE +', 'role-support'))
+        self.assertIn('supports this Over', support['detail'])
+        self.assertIn('7.00 assists', support['detail'])
+        self.assertIn('8.25 (+1.25)', support['detail'])
+        self.assertNotIn('role-support', [b['color'] for b in first['playerBadges'] + second['reviewBadges']])
         self.assertEqual([b['label'] for b in other['pickWarnings']], ['ROLE?', 'Blowout risk'])
         self.assertEqual([b['label'] for b in first['pickWarnings']], ['Blowout risk'])
         self.assertEqual([b['label'] for b in second['pickWarnings']],

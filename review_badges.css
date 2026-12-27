@@ -8,6 +8,6 @@
 .review-tabs-agrees { color:#175538; background:#d7eee1; }
 .review-tabs-neutral { color:#535b67; background:#e8eaee; }
 .review-history { color:#8c2037; background:#ffe0e7; }
-.review-history-support { color:#175538; background:#d7eee1; }
+.review-role-support, .review-history-support { color:#175538; background:#d7eee1; }
 .review-unchecked { color:#535b67; background:#e8eaee; }
 .review-clear { color:#175538; background:#d7eee1; }

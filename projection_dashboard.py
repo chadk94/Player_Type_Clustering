@@ -48,7 +48,7 @@ from sportsbook_injuries import (KEY_MINUTES, game_injuries, injury_alert_change
                                  pending_key_players, changes_since_approval, injury_check_delay)
 from edge_rating_table import group_player_edges, render_edge_table
 from team_player_minutes import render_player_grid
-from edge_review import assess_edges, filter_review, unavailable_review, reference_lookup, REVIEW_VIEWS
+from edge_review import assess_edges, filter_review, unavailable_review, reference_lookup, REVIEW_VIEWS, CONFIG as REVIEW_CONFIG
 from opponent_history import history_index, add_opponent_history
 from edge_review_sources import (MinutesReferenceFeed, parse_minutes, review_passing,
                                  fetch_review_backup, review_backup_status)
@@ -560,7 +560,7 @@ def calculate_reviewed_edges(cache, edges, *, combined, game, logs, matches, ref
 
     def deadlines():
         dates = () if logs.empty else pd.to_datetime(
-            logs.GAME_DATE, utc=True, errors='coerce').dropna().dt.as_unit('ns').astype('int64').unique()
+            logs.GAME_DATE, utc=True, errors='coerce', format='mixed').dropna().dt.as_unit('ns').astype('int64').unique()
         extra = () if tabs is refs else source_deadlines(tabs)
         return (*source_deadlines(refs, stamp), *extra,
                 *dates, pd.Timestamp(game['GameTimeUTC']).value)
@@ -568,7 +568,7 @@ def calculate_reviewed_edges(cache, edges, *, combined, game, logs, matches, ref
     # Day-only meetings roll over at Eastern midnight, role seasons in July UTC.
     # Fingerprint separately. Rebuilt frames can share equal strings with a
     # different set of objects than a cached frame (pickle tracks aliases).
-    key = tuple(map(fingerprint, (edges, combined, game, refs, info, stamp, passing, cases,
+    key = tuple(map(fingerprint, (REVIEW_CONFIG['version'], edges, combined, game, refs, info, stamp, passing, cases,
                                  'same references' if tabs is refs else tabs, history_version,
                                  now.tz_convert('America/New_York').date(), now.year, now.month < 7)))
     result = cache.get(key, now, calculate, deadlines)
@@ -2180,7 +2180,8 @@ def render_live_dashboard(ui, roster):
                 ui.caption('Prices refresh hourly while the app is open. Refresh sportsbook edges checks only the game and sportsbook shown at the top. Game projection details shows the quote times.')
                 ui.caption('Positive EV qualifies a play. We compare both quoted sides and rank players by their highest expected return per $100 risked. Pushes return the stake. Projection gap is under Show extra columns. More robust plays retains the minutes, role, injury and Tabs checks across all games. Steals and blocks Unders still require −160 or better.')
                 ui.caption('🔴 Negative EV: the modeled win/loss probabilities and quoted price imply a negative expected return. Excluded by the positive-EV filter; visible when showing all plays.')
-                ui.caption('🟠 Minutes risk: the play fails with your minutes or TabsNBA’s · Gray Minutes unverified: a full source rotation is missing · 🟣 ROLE: recent role works against the bet · 🔵 Q: availability could hurt this bet. Click a badge for details. More robust requires more than 5% projection gap under both sources and the role checks.')
+                ui.caption('🟠 Minutes risk: the play fails with your minutes or TabsNBA’s · Gray Minutes unverified: a full source rotation is missing · 🔵 Q: availability could hurt this bet. Click a badge for details. More robust requires more than 5% projection gap under both sources and the role checks.')
+                ui.caption('🟢 ROLE + supports the bet · 🟣 ROLE works against it · Gray ROLE? means the check is incomplete. ROLE + requires a favorable trend of at least 10% (20% for rebounds) and an improved estimate for that side at the same minutes.')
                 ui.caption('Blowout risk · Overs with 30+ minutes and a 10+ point spread. Forecast volatility · past minutes errors have a standard deviation of 5+ minutes. Both are informational and leave EV, rankings and More robust unchanged.')
                 forecast_history = forecast_index(st.session_state.get('nba_minutes_link', {}).get('forecast_review'), edge_date)
                 if any(forecast_history.values()):

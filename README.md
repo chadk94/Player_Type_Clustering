@@ -1849,8 +1849,13 @@ does not blur their different effects on an Over or Under.
   opportunity approach with daily NBA tracking verified against ESPN boxes. The scenario scales
   the player's allocation weight by recent/current-season opportunity rate, holding minutes,
   team targets and normalized archetype effects fixed. An adverse 10% window-to-window opportunity
-  change or loss of the 5% edge triggers purple. This is a sensitivity proxy, not a new production
-  baseline. Steal and block role checks remain unchecked.
+  change or loss of the 5% edge triggers purple. Green **ROLE +** requires both a favorable
+  trend of at least 10% (20% for rebounds) and a better estimate for the selected side at
+  unchanged minutes. Neither badge changes projections, prices or rankings. Only active
+  players contribute to scenario totals. A missing profile at zero minutes cannot block
+  teammates. After a trade, team-specific summaries must match the current team's game
+  count, minutes, attempts and assists. Earlier teams never fill the recent windows.
+  Steal and block role checks remain unchecked.
   The assist-role review reuses the public per-game passing checkpoint in
   `data/review_passing_2026-27.csv.gz` after app restarts. The adjacent
   `.source.json` gives the last game date, row count and checksum.

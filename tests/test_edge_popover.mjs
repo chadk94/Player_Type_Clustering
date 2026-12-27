@@ -314,6 +314,21 @@ test('player alerts follow the name with independent details and blowout stays i
     } finally { f.cleanup(); }
 });
 
+test('ROLE + has a separate color and opens the favorable prop comparison', () => {
+    const f = fixture(false, true, {reviewBadges:[{label:'ROLE +',color:'role-support',
+        detail:'Recent attempts support this Under.',technical:'Three-point attempts −15%'}]});
+    try {
+        const button = f.root.find(el => el.tag === 'button' && el.textContent === 'ROLE +');
+        assert.equal(button.className, 'review-badge review-role-support');
+        assert.match(button.getAttribute('aria-label'), /support this Under/);
+        f.hover(button);
+        assert.match(f.tip.textContent, /support this Under/);
+        button.onclick();
+        assert.equal(document.activeElement.textContent, 'Technical details');
+        assert.match(f.tip.textContent, /Three-point attempts −15%/);
+    } finally { f.cleanup(); }
+});
+
 test('both history colors use compact popups and reset style for other details', () => {
     const f = fixture(false, true);
     try {

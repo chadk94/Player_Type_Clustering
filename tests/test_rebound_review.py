@@ -50,7 +50,8 @@ class ReboundReviewTests(unittest.TestCase):
     def test_twenty_percent_boundary_and_both_bet_directions(self):
         for side, recent, expected in [('Over',8.01,'Clear'),('Over',8.,'ROLE'),('Over',7.99,'ROLE'),
                                         ('Under',11.99,'Clear'),('Under',12.,'ROLE'),('Under',12.01,'ROLE'),
-                                        ('Over',12.,'Clear'),('Under',8.,'Clear')]:
+                                        ('Over',11.99,'Clear'),('Over',12.,'ROLE +'),
+                                        ('Under',8.,'Clear')]:  # Down 20%, but still above the model.
             with self.subTest(side=side,recent=recent):
                 row=self.review(recent=recent,side=side,implied=15. if side=='Under' else 6.)
                 self.assertEqual(row['Role flag'],expected)
@@ -59,6 +60,17 @@ class ReboundReviewTests(unittest.TestCase):
                 self.assertAlmostEqual(row['Recent test edge %'],expected_edge)
                 self.assertAlmostEqual(row['Combined test projection'],recent*(1.1 if side=='Under' else .9))
                 if expected=='ROLE': self.assertFalse(row['Robust play'])
+
+    def test_favorable_rebound_trend_must_improve_the_estimate_and_preserve_filters(self):
+        for side, recent, implied in [('Under', 4., 10.), ('Over', 6., 3.)]:
+            with self.subTest(side=side):
+                row = self.review(before=5., recent=recent, side=side, implied=implied)
+                self.assertEqual(row['Role flag'], 'ROLE +')
+                self.assertIn('ROLE +', row['Review flags'])
+                self.assertIn('supports this ' + side, role_popup(row)['detail'])
+                self.assertTrue(row['Robust play'])
+        self.assertEqual(self.review(before=5., recent=4.01, side='Under')['Role flag'], 'Clear')
+        self.assertFalse(self.review(before=5., recent=6., implied=5.9)['Robust play'])
 
     def test_popup_reports_recent_rate_and_signed_remaining_edge(self):
         row=self.review(recent=0.)

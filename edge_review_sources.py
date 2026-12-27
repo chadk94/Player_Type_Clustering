@@ -193,7 +193,7 @@ def matched_review_boxes(logs, matches):
     rows['PLAYER_ID']=rows.ESPN_PLAYER_ID.astype(str).map(dict(zip(ids,ids.index)))
     rows=rows[rows.PLAYER_ID.notna() & rows.MIN.gt(0)].copy()
     rows['GAME_ID']=rows.GAME_ID.astype(str)
-    rows['day']=pd.to_datetime(rows.GAME_DATE,utc=True).dt.tz_convert('America/New_York').dt.date
+    rows['day']=pd.to_datetime(rows.GAME_DATE,utc=True,format='mixed').dt.tz_convert('America/New_York').dt.date
     return rows[~rows.duplicated(['PLAYER_ID','day'],keep=False)].copy()
 
 

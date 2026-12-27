@@ -81,6 +81,68 @@ class ReviewTests(unittest.TestCase):
         with self.assertRaises(ValueError):rebalance_minutes(raw_team(),9,20)
         with self.assertRaises(ValueError):rebalance_minutes(raw_team().iloc[:5].assign(**{'Projected minutes':48}),1,47)
 
+    def test_zero_minute_unprofiled_reserve_cannot_block_teammates(self):
+        raw=raw_team()
+        raw.loc[8,['PTS','AST','FG3A','FG3M','OREB','DREB','REB','PRA','STL','BLK']]=np.nan
+        team=finalized(raw)
+        saved=team.copy(deep=True)
+        games=logs()
+        games.loc[5:,['FGA','FG3A']]=[14,6]
+        passing=pd.DataFrame(dict(PLAYER_ID=1,GAME_ID=games.GAME_ID,
+                                  POTENTIAL_AST=[5]*5+[8]*5,PASSES_MADE=[30]*5+[45]*5)).iloc[:-1]
+        matches={1:pd.Series(dict(ESPN_PLAYER_ID='11',GP=10))}
+        plays=pd.concat([edge(team.iloc[0][key],1,stat=stat) for stat,key in
+                         [('PTS','PTS'),('3PM','FG3M'),('AST','AST'),('PRA','PRA')]],ignore_index=True)
+        def review(frame):
+            return assess_edges(plays,frame,GAME,games,matches,reference(),healthy(),NOW,NOW,
+                                passing=passing,minutes_cases={'yours':frame,'tabs':frame})
+        result=review(team)
+        self.assertEqual(result['Role flag'].tolist(),['ROLE +']*4)
+        self.assertTrue(result['Robust play'].all())
+        pd.testing.assert_frame_equal(result,review(team.iloc[:8]))
+        pd.testing.assert_frame_equal(result[plays.columns],plays)
+        pd.testing.assert_frame_equal(team,saved)
+        self.assertTrue(scenario_projection(team).loc[8,['PTS','AST','REB','FG3M','PRA']].eq(0).all())
+        with self.assertRaises(ValueError):
+            scenario_projection(team,{**dict.fromkeys(range(1,9),29.),9:8.})
+
+    def test_missing_active_profile_and_incomplete_source_stay_unverified(self):
+        from edge_rating_table import role_popup
+        team=finalized(raw_team())
+        broken=team.copy()
+        broken.loc[1,'Pre-market PTS']=np.nan
+        matches={1:pd.Series(dict(ESPN_PLAYER_ID='11',GP=10))}
+        def review(frame):
+            return assess_edges(edge(),frame,GAME,logs(),matches,reference(),healthy(),NOW,NOW,
+                                minutes_cases={'yours':team,'tabs':broken}).iloc[0]
+        bad=review(broken)
+        self.assertEqual(bad['Role flag'],'Unchecked')
+        self.assertIn('active lineup',role_popup(bad)['detail'])
+        self.assertFalse(bad['Robust play'])
+        valid=review(team)
+        self.assertEqual(valid['Role flag'],'Clear')
+        self.assertTrue(np.isnan(valid['Combined test projection']))
+        self.assertFalse(valid['Robust play'])
+
+    def test_traded_player_verified_current_stint_and_mixed_dates(self):
+        player=raw_team().iloc[0]
+        current=logs()
+        current.loc[9,'GAME_DATE']='2026-11-10T12:00Z'
+        current.loc[9,'FGA']=20
+        earlier=current.iloc[:1].assign(GAME_ID='old',GAME_DATE='2026-10-25T00:00Z',Team='NYK',FGA=45)
+        games=pd.concat([current,earlier],ignore_index=True).iloc[::-1]
+        obs=pd.Series(dict(ESPN_PLAYER_ID='11',GP=10,MIN=30.,FGA=11.,FG3A=4.,AST=3.))
+        verified=role_evidence(player,obs,games,NOW)
+        self.assertGreater(verified['trends']['PTS'],0)
+        self.assertEqual(verified,role_evidence(player,obs,current,NOW))
+        for key,value in [('GP',9),('FGA',10.),('AST',2.)]:
+            wrong=obs.copy()
+            wrong[key]=value
+            self.assertEqual(role_evidence(player,wrong,games,NOW)['ratios'],{})
+        # A trade does not import the former team's appearances.
+        few=role_evidence(player,obs,games.assign(Team=['BOS']*2+['NYK']*9),NOW)
+        self.assertFalse(few['ratios'])
+
     def test_direction_threshold_and_model_invariance(self):
         f=finalized(raw_team());e=edge();before=e.copy(deep=True)
         signal=dict(ratios={'PTS':1.},trends={'PTS':0.},detail='Stable')
@@ -108,6 +170,31 @@ class ReviewTests(unittest.TestCase):
         self.assertFalse(reviewed['Robust play'])
         self.assertEqual(reviewed.Play, 'Under')
         self.assertEqual(reviewed['EV %'], 12.)
+
+    def test_role_support_needs_a_material_trend_and_net_improvement_on_the_ev_side(self):
+        team = finalized(raw_team())
+        for stat, side, trend, ratio, expected in [
+            ('PTS','Over', .10, 1.05, 'ROLE +'),
+            ('3PM','Under', -.10, .95, 'ROLE +'),
+            ('AST','Under', -.099, .95, 'Clear'),
+            ('AST','Under', -.10, .95, 'ROLE +'),
+            ('PTS','Over', .25, 1., 'Clear'),
+            ('PRA','Over', .20, 1.10, 'ROLE +'),
+            ('PRA','Over', .20, .95, 'Clear'),
+        ]:
+            with self.subTest(stat=stat, side=side, trend=trend, ratio=ratio):
+                mean = team.iloc[0]['FG3M' if stat == '3PM' else stat]
+                plays = edge(mean, mean/1.5, side, stat).assign(**{'EV side':side,'Signed edge %':50.})
+                saved = plays.copy(deep=True)
+                signal = dict(ratios={'PTS':ratio,'FG3A':ratio,'AST':1. if stat=='PRA' else ratio},
+                              trends={'PTS':trend,'FG3A':trend,'AST':0. if stat=='PRA' else trend},
+                              detail='Verified')
+                with patch('edge_review.role_evidence', return_value=signal):
+                    result = assess_edges(plays,team,GAME,pd.DataFrame(),{},reference(),healthy(),NOW,NOW)
+                self.assertEqual(result.iloc[0]['Role flag'], expected)
+                pd.testing.assert_frame_equal(result[plays.columns], saved)
+                if side == 'Under':
+                    self.assertFalse(result.iloc[0]['Robust play'])
 
     def test_missing_stale_wrong_game_and_dependent_sources_are_not_clear(self):
         row=edge().iloc[0]
