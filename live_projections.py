@@ -191,7 +191,7 @@ def match_player_stats(roster, current):
     return matches
 
 
-def build_projections(roster, history, teams, current, opening_games=3, prior_minutes=200, fallback=None, stats_start_game=5, minutes_overrides=None, approved_minutes=None, archetype_priors=None, career_profiles=None, prior_season_minutes=None, assist_samples=None, matched_players=None, steal_samples=None, block_samples=None):
+def build_projections(roster, history, teams, current, opening_games=3, prior_minutes=200, fallback=None, stats_start_game=5, minutes_overrides=None, approved_minutes=None, archetype_priors=None, career_profiles=None, prior_season_minutes=None, assist_samples=None, matched_players=None, steal_samples=None, block_samples=None, *, include_steal_rate=False):
     """Shared baselines; verified block priors retain a 500-minute history floor."""
     if opening_games < 0 or prior_minutes < 0:
         raise ValueError('Projection settings must be nonnegative')
@@ -338,6 +338,9 @@ def build_projections(roster, history, teams, current, opening_games=3, prior_mi
                 rate, applied = adjusted_steals_rate(rate, sample, current_ok=current_ok,
                     appearances=appearances, current_minutes=total_current_minutes,
                     prior_minutes=effective_stock_prior if prior_ok and not actual_first and not (fallback_used or archetype_used) else 0.)
+                if include_steal_rate:
+                    # Preserve the neutral rate even when the default minutes are zero.
+                    row['Raw STL per minute'] = rate
                 row['Steals learned baseline'] = applied
                 row['Deflections through'] = sample.get('as_of', '') if applied else ''
             if stat == 'BLK':

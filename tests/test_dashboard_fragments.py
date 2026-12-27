@@ -1134,6 +1134,11 @@ render_live_dashboard(st, pd.read_csv(ROOT / 'preseason_archetypes.csv'))
             if stat == 'STL' and deflection_rate is not None:
                 from steal_deflections import learned_rate
                 baseline = learned_rate(baseline/24,deflection_rate)*24
+            if stat == 'STL':
+                day = datetime.now(dashboard.ZoneInfo('America/New_York')).date()
+                stats = dashboard.steal_calibration.calculate(dashboard.SEASON, day, {}, pd.DataFrame())
+                self.assertTrue(any(f'Steals calibration · ×{stats.factor:.5f}' in c.value for c in self.app.caption))
+                baseline *= stats.factor
             self.assertAlmostEqual(preview.loc[stat,'Baseline'],baseline)
             rates = group[stat]/group.MIN*36
             deviations = (rates[group.Opponent.eq('HOU')]/rates.mean()-1).dropna()

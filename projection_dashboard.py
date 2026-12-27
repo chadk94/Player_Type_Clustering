@@ -5,6 +5,7 @@ from edge_calculation_cache import GameCalculationCache, source_deadlines, finge
 from edge_precompute import IdleEdges, saved_game_inputs, yield_to_dashboard
 from background_feed import BackgroundFeed
 from injury_audio import voice_clip
+import steal_calibration
 from steal_deflections import StealDeflectionFeed, POLICY_VERSION as STEAL_POLICY_VERSION
 from block_history import prior_samples as block_prior_samples, POLICY_VERSION as BLOCK_POLICY_VERSION
 from pathlib import Path
@@ -832,7 +833,7 @@ def team_game_projection(ui, game, book_name, schedule, now, snapshots, team_rat
     if blocked:
         ui.warning(blocked)
         return
-    snapshot_key = (game['key'], BOOKS[book_name], POLICY_VERSION, MATCHUP_POLICY_VERSION, SHOOTING_POLICY_VERSION, PLAYER_RATE_POLICY_VERSION, ASSIST_POLICY_VERSION, STEAL_POLICY_VERSION, BLOCK_POLICY_VERSION)
+    snapshot_key = (game['key'], BOOKS[book_name], POLICY_VERSION, MATCHUP_POLICY_VERSION, SHOOTING_POLICY_VERSION, PLAYER_RATE_POLICY_VERSION, ASSIST_POLICY_VERSION, STEAL_POLICY_VERSION, steal_calibration.VERSION, BLOCK_POLICY_VERSION)
     order = [game['Away'], game['Home']]
     base, before = game_frames(*order, game['GameTimeUTC'])
     if 'Approved role' in before:
@@ -1255,15 +1256,18 @@ def render_live_dashboard(ui, roster):
                 tabs_day = pd.Timestamp(previous_tabs['snapshot']['slate_date']).date()
         except (ValueError, TypeError, KeyError):
             pass
-        tabs_games = []
-        try:
-            tabs_schedule = today_schedule(SEASON, tabs_day)
-            codes = {value: key for key, value in TEAM_IDS.items()}
-            if not tabs_schedule.empty:
-                tabs_games = [dict(Home=codes[row.TEAM_ID], Away=row.Opponent, GameTimeUTC=pd.Timestamp(row.GameTimeUTC))
-                              for row in tabs_schedule.loc[tabs_schedule.Venue.eq('home')].itertuples()]
-        except (requests.RequestException, ValueError, KeyError, TypeError):
-            pass
+        def scheduled_games(day):
+            try:
+                slate = today_schedule(SEASON, day)
+                codes = {value: key for key, value in TEAM_IDS.items()}
+                if not slate.empty:
+                    return [dict(Home=codes[r.TEAM_ID], Away=r.Opponent, GameTimeUTC=pd.Timestamp(r.GameTimeUTC))
+                            for r in slate.loc[slate.Venue.eq('home')].itertuples()]
+            except (requests.RequestException, ValueError, KeyError, TypeError):
+                pass
+            return []
+
+        tabs_games = scheduled_games(tabs_day)
         st.session_state['tabs_minutes_reference'] = render_tabs_comparison(
             ui, roster_for_approved_games(source_roster, SEASON, tabs_day, approved_bundle), tabs_games)
         lineup_day = pd.Timestamp.now(tz=roles.EAST).date()
@@ -1360,7 +1364,16 @@ def render_live_dashboard(ui, roster):
             ui.caption('Some NBA passing updates are unavailable. Those games use recorded assists alongside the verified passing sample.')
         matched_players = match_player_stats(roster, players)
         projections = build_projections(roster, history, teams, players, matched_players=matched_players, opening_games=OPENING_GAMES, fallback=fallback,
-                                        archetype_priors=archetype_priors, assist_samples=assist_samples, steal_samples=steal_samples, block_samples=block_samples)
+                                        archetype_priors=archetype_priors, assist_samples=assist_samples, steal_samples=steal_samples, block_samples=block_samples,
+                                        include_steal_rate=True)
+        raw_steal_rates = dict(zip(projections.PLAYER_ID, projections.pop('Raw STL per minute')))
+        # The comparison tab may be displaying a different slate. Freeze today's
+        # approved pairings regardless of which view or book the user opened.
+        games_for_capture = scheduled_games(today) if approved_bundle and tabs_day != today else tabs_games
+        forecasts = steal_calibration.capture(today, pd.Timestamp.now(tz='UTC'), games_for_capture,
+            approved_bundle, raw_steal_rates, matched_players, roster, teams, prior_effects, current_effects)
+        calibration = steal_calibration.live_calibration(ui, SEASON, today, forecasts, logs)
+        projections = calibration.apply(projections)
         gaps = projection_gaps(approved_bundle, projections)
         if not gaps.empty:
             ui.info(f'{len(gaps)} active player entries need projection data. Where flagged below, temporary archetype averages keep team totals available until individual stats arrive. Players without archetypes retain available individual baseline rates without an adjustment for the unassigned role. Unresolved statistical gaps still leave affected totals blank.')
@@ -1378,16 +1391,16 @@ def render_live_dashboard(ui, roster):
             # One immutable set of baselines per render. Resolve the approved
             # minutes and the active roles from the current inputs separately.
             return tuple(map(fingerprint, (SEASON, OPENING_GAMES, history, teams, players, fallback,
-                archetype_priors, assist_samples, steal_samples, block_samples, role_policy_version,
+                archetype_priors, assist_samples, steal_samples, block_samples, calibration.factor, role_policy_version,
                 (ROOT / 'data/current_season_baselines.json').read_bytes(),
                 (ROOT / 'data/career_three_point_totals.json').stat().st_mtime_ns,
                 (ROOT / 'data/player_rate_prior_minutes.json').stat().st_mtime_ns)))
 
         def project_exact_minutes(game_roster, minutes):
             return minute_projections.get((projection_inputs(), game_roster, minutes), today,
-                lambda: build_projections(game_roster, history, teams, players, opening_games=OPENING_GAMES,
+                lambda: calibration.apply(build_projections(game_roster, history, teams, players, opening_games=OPENING_GAMES,
                     fallback=fallback, approved_minutes=minutes, archetype_priors=archetype_priors,
-                    assist_samples=assist_samples, steal_samples=steal_samples, block_samples=block_samples))
+                    assist_samples=assist_samples, steal_samples=steal_samples, block_samples=block_samples)))
 
         @lru_cache(maxsize=64)
         def own_projections_for_game(team, opponent, start):
@@ -1498,10 +1511,10 @@ def render_live_dashboard(ui, roster):
         @lru_cache(maxsize=128)
         def manual_player_unit(player_id, day):
             source = roster if day == today else game_roster_on(day)
-            return build_projections(source[source.PLAYER_ID.eq(player_id)], history, teams, players,
+            return calibration.apply(build_projections(source[source.PLAYER_ID.eq(player_id)], history, teams, players,
                 opening_games=OPENING_GAMES, fallback=fallback, minutes_overrides={player_id:1.},
                 archetype_priors=archetype_priors, assist_samples=assist_samples, steal_samples=steal_samples,
-                block_samples=block_samples, matched_players=matched_players if day == today else None)
+                block_samples=block_samples, matched_players=matched_players if day == today else None))
 
         def manual_player_baseline(player_id, minutes, day):
             # Individual rates are linear in minutes before opponent and team allocation.
@@ -1638,9 +1651,9 @@ def render_live_dashboard(ui, roster):
             ui.caption(f"Stat baseline: {row['Stat baseline']} · Opponent history: {row['Matchup data']} · Offensive samples: {row['Off prior samples']} prior / {row['Off current samples']} current · Defensive samples: {row['Def prior samples']} prior / {row['Def current samples']} current")
             ui.caption(f"Player rates: {row['Player current weight']:.1%} this season · Steals baseline: {row['STL/BLK current weight']:.1%} this season · Blocks: {row['Blocks current weight']:.1%} this season · {row['Season appearances']:g} appearances. Three-point accuracy uses its separate career blend; missing actual categories retain labeled fallbacks.")
             if row['Steals learned baseline']:
-                ui.caption(f"Steals use the tested learned combination of past steals and deflections. Deflections through {row['Deflections through']}. Matchup effects and the probability distribution are unchanged.")
+                ui.caption(f"Steals use the tested learned combination of past steals and deflections. Deflections through {row['Deflections through']}. League calibration ×{calibration.factor:.5f}.")
             if row['Blocks history/role baseline']:
-                ui.caption(f"Blocks use the 500-minute history-plus-role model: {row['Blocks effective prior minutes']:g} prior minutes retained. Missing roles use player history only. Matchup effects and the probability distribution are unchanged.")
+                ui.caption(f"Blocks use the 500-minute history-plus-role model: {row['Blocks effective prior minutes']:g} prior minutes retained. Missing roles use player history only. League calibration ×{calibration.factor:.5f}.")
             if row['Passing games used']:
                 ui.caption(f"Assist baseline uses 50% potential assists and 50% passes made, with a 200-minute conversion prior. Verified passing sample: {row['Passing games used']} games.")
             else:
