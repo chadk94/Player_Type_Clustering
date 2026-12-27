@@ -1653,7 +1653,7 @@ def render_live_dashboard(ui, roster):
             if row['Steals learned baseline']:
                 ui.caption(f"Steals use the tested learned combination of past steals and deflections. Deflections through {row['Deflections through']}. League calibration ×{calibration.factor:.5f}.")
             if row['Blocks history/role baseline']:
-                ui.caption(f"Blocks use the 500-minute history-plus-role model: {row['Blocks effective prior minutes']:g} prior minutes retained. Missing roles use player history only. League calibration ×{calibration.factor:.5f}.")
+                ui.caption(f"Blocks use the 500-minute history-plus-role model: {row['Blocks effective prior minutes']:g} prior minutes retained. Missing roles use player history only. Matchup effects and the probability distribution are unchanged.")
             if row['Passing games used']:
                 ui.caption(f"Assist baseline uses 50% potential assists and 50% passes made, with a 200-minute conversion prior. Verified passing sample: {row['Passing games used']} games.")
             else:

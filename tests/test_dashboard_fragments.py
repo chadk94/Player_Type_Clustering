@@ -1077,7 +1077,9 @@ render_live_dashboard(st, pd.read_csv(ROOT / 'preseason_archetypes.csv'))
         self.steal_feed.return_value.read.return_value = {player_id: {
             'current': {'games':20., 'minutes':480., 'deflections':40.}, 'as_of':'2026-12-07'}}
         self.assert_shared_player_prior(20,0.,deflection_rate=40/480)
-        self.assertTrue(any('tested learned combination' in c.value for c in self.app.caption))
+        labels = [c.value for c in self.app.caption if 'League calibration ×' in c.value]
+        self.assertEqual(len(labels), 1)
+        self.assertIn('Steals use the tested learned combination', labels[0])
 
     def assert_shared_player_prior(self, appearances, effective_prior, deflection_rate=None):
         self.live.return_value['players']['GP'] = appearances
