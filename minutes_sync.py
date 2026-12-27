@@ -140,6 +140,7 @@ def render_sync(roster, season):
     changed = state.get('connection') != connection
     previous_id = (state.get('bundle') or {}).get('bundle_id')
     previous_review = state.get('forecast_review')
+    previous_steals = state.get('steals_calibration')
     previous_cases = state.get('conditional_rotations')
     waiting_for_first_result = state.get('pending') and not state.get('bundle')
     now = datetime.now(timezone.utc)
@@ -167,6 +168,9 @@ def render_sync(roster, season):
             state['bundle'] = validate_feed(data, roster, season)
             # The optional review is separate from approval IDs and model cache keys.
             state['forecast_review'] = data.get('forecast_review')
+            # Independent of the approval digest so a grade never resets minutes.
+            if data.get('steals_calibration'):
+                state['steals_calibration'] = data['steals_calibration']
             # Hypotheses are separate from approval IDs, caches and browser storage.
             # Validate each against the selected schedule only in the preview.
             state['conditional_rotations'] = data.get('conditional_rotations') or None
@@ -218,5 +222,6 @@ def render_sync(roster, season):
         if previous_id and current_id and previous_id != current_id and not changed:
             st.toast('New approved minutes received. Refreshing projections.', icon='✅')
         st.rerun()
-    elif previous_review != state.get('forecast_review') or previous_cases != state.get('conditional_rotations'):
+    elif (previous_review != state.get('forecast_review') or previous_cases != state.get('conditional_rotations')
+          or previous_steals != state.get('steals_calibration')):
         st.rerun()

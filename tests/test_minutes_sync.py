@@ -127,6 +127,7 @@ from test_approved_minutes import example
 bundle,roster=example()
 feed={'bundles':[bundle],'forecast_review':{'through':'2026-12-15','rows':[[1610612738,1,7,5.2,31.]]}}
 feed['conditional_rotations']=[{'case_id':'preview'}]
+feed['steals_calibration']={'days':[['2026-12-27',12,10,11.5]]}
 connection='https://script.google.com/macros/s/example/exec#'+'a'*64
 linked=validate_feed(feed,roster,'2026-27')
 if 'nba_minutes_link' not in st.session_state:
@@ -145,6 +146,8 @@ with patch('minutes_sync.connection_component',return_value=lambda **kw: SimpleN
         linked=app.session_state['nba_minutes_link']
         self.assertEqual(linked['conditional_rotations'],[{'case_id':'preview'}])
         self.assertNotIn('conditional_rotations',linked['bundle'])
+        self.assertEqual(linked['steals_calibration']['days'][0][1],12)
+        self.assertNotIn('steals_calibration',linked['bundle'])
 
     def test_private_scenarios_without_approvals_do_not_block_startup(self):
         from streamlit.testing.v1 import AppTest

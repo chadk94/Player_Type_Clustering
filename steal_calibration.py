@@ -1,6 +1,7 @@
 """Expanding, earlier-slate-only steals calibration. No sportsbook selection filter."""
 import csv
 from dataclasses import dataclass
+from datetime import date
 from functools import lru_cache
 import json
 import math
@@ -122,10 +123,39 @@ def _grade(record, box, day, away, home):
         return None
 
 
-def calculate(season, day, saved, logs):
+def automatic_days(season, day, summary):
+    """Accept only dated aggregate results beyond the same verified replay."""
+    anchor = history(season)
+    if not summary or not anchor:
+        return [], None
+    try:
+        if (summary['version'] != VERSION or summary['season'] != season
+                or summary['anchor'] != anchor[-1].through or len(summary['days']) > 250):
+            return [], None
+        past = []
+        last = anchor[-1].through
+        for stamp, n, actual, predicted in summary['days']:
+            if (date.fromisoformat(stamp).isoformat() != stamp or not last < stamp < str(day)
+                    or type(n) is not int or not 1 <= n <= 360 or type(actual) is not int
+                    or not 0 <= actual <= n*15 or type(predicted) not in (int,float)
+                    or not 0 < predicted <= n*15):
+                return [], None
+            past.append(Calibration(n, actual, predicted, stamp))
+            last = stamp
+        return past, summary.get('prepared')
+    except (TypeError, KeyError, ValueError, OverflowError):
+        return [], None
+
+
+def calculate(season, day, saved, logs, automatic=None):
     """Reconcile once per dated pairing against the app's verified final player logs."""
     past = [x for x in history(season) if x.through < str(day)]
     cutoff = past[-1].through if past else f'{season[:4]}-09-30'
+    synced, _ = automatic_days(season, day, automatic)
+    # A complete, audit-based slate supersedes all browser captures on that
+    # date. Preserve local fallback for days awaiting an automatic final.
+    covered = {x.through for x in synced}
+    past.extend(synced)
     if saved and not logs.empty:
         # Use the final box as the unique game index, so duplicate browser
         # snapshots and home/away reversals cannot add an observation twice.
@@ -135,7 +165,7 @@ def calculate(season, day, saved, logs):
         tips = logs.GAME_DATE.drop_duplicates()
         stamps = pd.to_datetime(tips, utc=True, errors='coerce', format='mixed')
         dates = logs.GAME_DATE.map(dict(zip(tips, stamps.dt.tz_convert(EAST).dt.strftime('%Y-%m-%d'))))
-        mask = dates.gt(cutoff) & dates.lt(str(day))
+        mask = dates.gt(cutoff) & dates.lt(str(day)) & ~dates.isin(covered)
         fields = ['GAME_ID','Team','Opponent','ESPN_PLAYER_ID','MIN','STL']
         for d, row in zip(dates[mask], logs.loc[mask, fields].itertuples(index=False)):
             game = (d, *sorted((row.Team, row.Opponent)))
@@ -182,13 +212,22 @@ def live_calibration(ui, season, day, snapshots, logs):
                 raise ValueError
         except (ValueError, TypeError, RecursionError):
             saved = {}
-            ui.warning('Local steals history unavailable. Using the verified season replay.')
+            ui.warning('Browser backup unavailable. Verified replay and linked steals results still apply.')
+    automatic = st.session_state.get('nba_minutes_link', {}).get('steals_calibration')
+    synced, prepared = automatic_days(season, day, automatic)
     if saved:
         cache = st.session_state.setdefault('_steals_rollup', GameCalculationCache(limit=2))
-        stats = cache.get((season, day, reply, logs), day, lambda: calculate(season, day, saved, logs))
+        stats = cache.get((season, day, reply, logs, automatic), day,
+                          lambda: calculate(season, day, saved, logs, automatic))
     else:
-        stats = calculate(season, day, {}, logs)
+        stats = calculate(season, day, {}, logs, automatic)
     through = f' through {stats.through}' if stats.through else ''
+    if prepared == str(day):
+        status = 'Automatic · pregame rates ready for ' + prepared
+    elif synced:
+        status = 'Automatic · last completed slate ' + synced[-1].through
+    else:
+        status = 'Browser backup · automatic update pending' if automatic else 'Browser backup'
     ui.caption(f'Steals calibration · ×{stats.factor:.5f} ({stats.factor-1:+.2%}) · '
-               f'{stats.appearances:,} player-games{through}. New pregame forecasts are saved in this browser.')
+               f'{stats.appearances:,} player-games{through} · {status}.')
     return stats
