@@ -115,3 +115,29 @@ class ReviewBackupTests(unittest.TestCase):
         more_matches = dict(self.matches, **{'4':self.matches[1]})
         logs = pd.concat([self.logs, self.logs.iloc[[1]].assign(GAME_ID='456')])
         self.assertEqual(matched_review_boxes(logs, more_matches).PLAYER_ID.tolist(), [3])
+
+
+class IndependentInputTests(unittest.TestCase):
+    def test_cold_start_without_opportunity_cache_and_wrong_date(self):
+        from review_boxes import recent_boxes
+        game = dict(id='123', competitions=[dict(status=dict(type=dict(completed=True, name='STATUS_FINAL')))])
+        fetch = Mock(return_value={'events':[game]})
+        row = dict(GAME_ID='123', ESPN_PLAYER_ID='99', GAME_DATE='2026-12-23T01:00Z',MIN=27)
+        with patch('review_boxes.verified_box',return_value=[row]):
+            result=recent_boxes(DAY,pd.DataFrame(),fetch,days=1)
+            self.assertEqual(result.MIN.tolist(),[27])
+            with self.assertRaises(ValueError):
+                recent_boxes(date(2026,12,21),pd.DataFrame(),fetch,days=1)
+
+    def test_refresh_replaces_stale_game_and_preserves_unavailable_game(self):
+        from review_boxes import recent_boxes
+        games=[dict(id=k, competitions=[dict(status=dict(type=dict(completed=True, name='STATUS_FINAL')))])
+               for k in ['123','456']]
+        old=pd.DataFrame([dict(GAME_ID=k,ESPN_PLAYER_ID='99',GAME_DATE='2026-12-23T01:00Z',MIN=31)
+                          for k in ['123','456']])
+        def box(data,year,gid):
+            if gid=='456': raise ValueError('Test incomplete box')
+            return [dict(old.iloc[0], MIN=27)]
+        with patch('review_boxes.verified_box',side_effect=box):
+            result=recent_boxes(DAY,old,Mock(return_value={'events':games}),days=1)
+        self.assertEqual(result.set_index('GAME_ID').MIN.to_dict(),{'123':27,'456':31})
