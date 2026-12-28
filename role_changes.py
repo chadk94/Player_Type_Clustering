@@ -112,6 +112,11 @@ class Review:
     candidates: list = field(default_factory=list)
     pending_status: str = ''
     rotation_conflicts: list = field(default_factory=list)
+    matchup: str = ''
+
+    @property
+    def game_key(self):
+        return f'{self.day.isoformat()}/{self.matchup}' if self.matchup else ''
 
     def can_change_role(self, pid):
         minutes = self.minutes.get(pid, 0)
@@ -161,8 +166,8 @@ def _review(team, day, rotation, info, base, roster, history, passing, *, awaiti
         if status == 'Out':
             if p is None or p['minutes'] != 0 or view.minutes.get(pid) != 0:
                 if p is not None or view.minutes.get(pid, 0) > 0:
-                    # Keep the other players reviewable. Never allocate the
-                    # missing minutes here or activate a rule on this rotation.
+                    # Flag the mismatch and pause Auto. A manual role choice
+                    # must never reallocate minutes or activate this player.
                     minutes = p['minutes'] if p and p['minutes'] else view.minutes.get(pid)
                     detail = f'{minutes:g} min' if pd.notna(minutes) else 'minutes unverified'
                     view.rotation_conflicts.append(f"{names.at[pid,'PLAYER_NAME']} ({detail})")
@@ -260,9 +265,10 @@ def _review(team, day, rotation, info, base, roster, history, passing, *, awaiti
 def review_game(game, bundle, roster, base, history, passing, report, now, *, starters=None):
     day = game['GameTimeUTC'].tz_convert(EAST).date()
     teams = (game['Away'],game['Home'])
+    matchup = '@'.join(teams)
     if not fresh(report, now) or game['GameTimeUTC'] <= now:
         reason = 'Game started.' if game['GameTimeUTC'] <= now else 'Waiting for a fresh NBA injury report.'
-        return {t: Review(t,day,reason) for t in teams}
+        return {t: Review(t,day,reason,matchup=matchup) for t in teams}
     rotations = _approved_rotations(game, bundle)
     for team, (_, ids) in (starters or {}).items():
         if team in rotations:
@@ -270,11 +276,31 @@ def review_game(game, bundle, roster, base, history, passing, report, now, *, st
     injuries = game_injuries(game, report[2], roster, base.set_index('PLAYER_ID')['Projected minutes'].to_dict(), bundle)
     result = {}
     for t in teams:
-        entry = report[2].get((day, f"{game['Away']}@{game['Home']}", t), {})
+        entry = report[2].get((day, matchup, t), {})
         awaiting = entry.get('submitted') is False and not entry.get('partial') and not entry.get('players')
         result[t] = _review(t, day, rotations.get(t), injuries[t], base, roster, history.get(t),
                             passing, awaiting_report=awaiting)
+        result[t].matchup = matchup
     return result
+
+
+def game_mode(rule, view):
+    return rule.get('game_modes', {}).get(view.game_key, 'Auto')
+
+
+def with_game_mode(rule, view, mode):
+    """Keep the approved players, scope and other games independent of this switch."""
+    if not view.game_key or rule['team'] != view.team or mode not in ('Auto', 'On', 'Off'):
+        raise ValueError('Select a game and role mode.')
+    updated = dict(rule)
+    modes = dict(updated.pop('game_modes', {}))
+    if mode == 'Auto':
+        modes.pop(view.game_key, None)
+    else:
+        modes[view.game_key] = mode
+    if modes:
+        updated['game_modes'] = modes
+    return updated
 
 
 def resolve(rule, view):
@@ -285,13 +311,21 @@ def resolve(rule, view):
     start = date.fromisoformat(rule['day'])
     if rule['team'] != view.team or start > view.day:
         return {}, 'Outside the approved dates'
-    if view.rotation_conflicts:
+    mode = game_mode(rule, view)
+    if mode == 'Off':
+        return {}, 'Off for this game'
+    if view.rotation_conflicts and mode != 'On':
         return {}, 'Paused · ' + view.reason
     if rule['scope'] == ABSENCE and (view.appearances.get(star, date.min) >= start or star in view.available):
         return {}, 'Expired after return'
-    if view.pending_status and star == view.star:
+    # Only an explicit user choice may bridge a late team filing. _review
+    # verifies both zeroes and a fresh, explicitly unsubmitted B2B report.
+    # Never add a player to the official Out set or override a reported status.
+    manual = (mode == 'On' and view.pending_status == 'Report pending'
+              and star == view.star and view.minutes.get(star) == 0)
+    if view.pending_status and star == view.star and not manual:
         return {}, 'Waiting for confirmed Out'
-    if star not in view.out or star not in view.appearances:
+    if (star not in view.out and not manual) or star not in view.appearances:
         return {}, view.reason if not view.old else 'Paused · no confirmed absence'
     if [pid for pid in view.guards if pid != star] != rule['guards']:
         return {}, 'Review needed · other key availability changed'
@@ -303,6 +337,10 @@ def resolve(rule, view):
         if (pid in view.starters) != row['starter']:
             return {}, 'Paused · lineup differs' if rule['scope'] == LINEUP else 'Review needed · starter changed'
         changes[pid] = row['new']
+    if manual:
+        return changes, 'Active · manual while report pending'
+    if view.rotation_conflicts:
+        return changes, 'Active · using your saved minutes'
     return changes, 'Active'
 
 
@@ -316,11 +354,19 @@ def decode_rules(raw, season):
         for rule in rules:
             if rule == LEGACY_FEARS and season == rule['season']:
                 continue
-            if set(rule) != {'team','star','scope','day','guards','changes'} or rule['team'] not in TEAM_IDS:
+            if set(rule) - {'game_modes'} != {'team','star','scope','day','guards','changes'} or rule['team'] not in TEAM_IDS:
                 return []
             day = date.fromisoformat(rule['day'])
             if day.year - int(day.month < 7) != int(season[:4]) or rule['scope'] not in (ABSENCE,LINEUP):
                 return []
+            for key, mode in rule.get('game_modes', {}).items():
+                stamp, matchup = key.split('/')
+                away, home = matchup.split('@')
+                game_day = date.fromisoformat(stamp)
+                if (mode not in ('On', 'Off') or away == home or rule['team'] not in (away, home)
+                        or away not in TEAM_IDS or home not in TEAM_IDS or game_day < day
+                        or game_day.year - int(game_day.month < 7) != int(season[:4])):
+                    return []
             ids = [rule['star'], *rule['guards']]
             if not isinstance(rule['guards'],list) or not isinstance(rule['changes'],list) or not 1<=len(rule['changes'])<=2:
                 return []

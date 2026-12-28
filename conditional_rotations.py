@@ -143,7 +143,7 @@ def scenario_roster(case, roster, *, linked):
 def scenario_roles(case, side, rules, roster, base, history, passing, report, now):
     """Recheck existing owner rules on these minutes and starters, only in this preview."""
     changes = {}
-    if not rules or not roles.fresh(report, now):
+    if not rules or case.tip <= now or not roles.fresh(report, now):
         return changes
     day = case.tip.tz_convert(roles.EAST).date()
     infos = game_injuries(case.game, report[2], roster,
@@ -155,6 +155,7 @@ def scenario_roles(case, side, rules, roster, base, history, passing, report, no
             player = roster.loc[roster.PLAYER_ID.eq(case.player_id), 'PLAYER_NAME'].item()
             info.statuses[player] = 'Available' if side == 'IN' else 'Out'
         review = roles._review(team, day, rotation, info, base, roster, history.get(team), passing)
+        review.matchup = f"{case.game['Away']}@{case.game['Home']}"
         options = [resolved for r in rules if r['team'] == team
                    for resolved, _ in [roles.resolve(r,review)] if resolved]
         if len(options) == 1:

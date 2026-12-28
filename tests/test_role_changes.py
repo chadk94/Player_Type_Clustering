@@ -7,7 +7,7 @@ from types import SimpleNamespace
 import pandas as pd
 
 from role_changes import (ABSENCE, LINEUP, Change, Review, apply_roles, decode_rules,
-                          fixture, history_for_roles, resolve, review_game)
+                          fixture, history_for_roles, resolve, review_game, game_mode, with_game_mode)
 from role_changes_view import command, accept
 from test_approved_minutes import example
 
@@ -59,6 +59,8 @@ class RoleTests(unittest.TestCase):
             base['Projected minutes'] = base.PLAYER_ID.map(minutes)
             changes = scenario_roles(case,side,[rule],self.roster,base,history,{},report,self.now)
             self.assertEqual(changes,expected)
+            paused = with_game_mode(rule, self.review(), 'Off')
+            self.assertFalse(scenario_roles(case,side,[paused],self.roster,base,history,{},report,self.now))
             self.assertEqual(self.statuses['Player 7'],'Questionable')
 
     def test_tabs_starters_drive_matching_rules_without_editing_the_approval(self):
@@ -125,6 +127,66 @@ class RoleTests(unittest.TestCase):
         entry=self.report[self.day,'BOS@DET','BOS']
         entry['submitted']=False
         return entry
+
+    def test_switch_is_private_to_one_game_and_approval(self):
+        from dataclasses import replace
+        entry = self.pending_back_to_back()
+        v = self.review()
+        rule = v.approval([2], LINEUP, custom={2:2})
+        self.assertEqual(v.game_key, '2026-10-21/BOS@DET')
+        on = with_game_mode(rule, v, 'On')
+        off = with_game_mode(on, v, 'Off')
+        self.assertEqual(game_mode(rule, v), 'Auto')
+        self.assertFalse(resolve(rule, v)[0])
+        self.assertEqual(resolve(on, v)[0], {2:2})
+        self.assertFalse(v.out or entry['submitted'])
+        self.assertFalse(resolve(off, v)[0])
+        self.assertEqual(with_game_mode(off, v, 'Auto'), rule)
+        for other in (replace(v, day=date(2026,10,22)), replace(v, matchup='DET@BOS')):
+            self.assertEqual(game_mode(on, other), 'Auto')
+            self.assertFalse(resolve(on, other)[0])
+        entry['submitted'] = True
+        self.statuses['Player 7'] = 'Out'
+        confirmed = self.review()
+        self.assertEqual(resolve(on, confirmed), ({2:2},'Active'))
+        self.assertFalse(resolve(off, confirmed)[0])
+        self.assertEqual(resolve(off, replace(confirmed, day=date(2026,10,22)))[0], {2:2})
+        for saved in (rule, on, off):
+            self.assertEqual(decode_rules(json.dumps([saved]), '2026-27'), [saved])
+        for bad in (None, [], {'2026-10-21/DET@ATL':'On'}, {v.game_key:'yes'}, {'2026-10-20/BOS@DET':'Off'}):
+            self.assertFalse(decode_rules(json.dumps([dict(rule, game_modes=bad)]), '2026-27'))
+
+    def test_on_respects_report_minutes_starters_and_availability(self):
+        entry = self.pending_back_to_back()
+        v = self.review()
+        on = with_game_mode(v.approval([2], ABSENCE, custom={2:2}), v, 'On')
+        self.assertEqual(resolve(on, v)[0], {2:2})
+        self.assertFalse(resolve(on, self.review(31))[0])
+        v.starters.remove(2)
+        self.assertFalse(resolve(on, v)[0])
+        v.starters.add(2)
+        v.guards.append(5)
+        self.assertFalse(resolve(on, v)[0])
+        entry['partial'] = True
+        self.assertFalse(resolve(on, self.review())[0])
+        entry['partial'] = False
+        self.base.loc[self.base.PLAYER_ID.eq(7),'Projected minutes']=10.
+        self.assertFalse(resolve(on, self.review())[0])
+        self.base.loc[self.base.PLAYER_ID.eq(7),'Projected minutes']=0.
+        entry['submitted'] = True
+        for status in ('Questionable','Doubtful','Available','Probable',None):
+            self.statuses['Player 7'] = status
+            self.assertFalse(resolve(on, self.review())[0])
+        self.statuses.update({'Player 7':'Out','Player 1':'Out'})
+        conflict = self.review()
+        self.assertEqual(resolve(on, conflict), ({2:2}, 'Active · using your saved minutes'))
+        self.assertEqual(conflict.minutes[1], 40)
+        self.assertFalse(resolve(with_game_mode(on, conflict, 'Auto'), conflict)[0])
+        self.statuses['Player 2']='Out'
+        self.assertFalse(resolve(on, self.review())[0])
+        self.statuses.pop('Player 1')
+        self.statuses['Player 2']='Questionable'
+        self.assertFalse(resolve(on, self.review())[0])
 
     def test_pending_review_needs_confirmation_and_matching_rotation(self):
         entry=self.pending_back_to_back()
@@ -298,6 +360,7 @@ from role_changes import Review, Candidate
 from role_changes_view import render_roles, STATE
 now=pd.Timestamp.now(tz='UTC')
 v=Review('DAL',now.date(),star=3,name='Absent player',usage=.26,pending_status='Report pending',
+    matchup='DAL@PHI',active={1},starters={1},old={1:6},appearances={3:now.date()},minutes={1:32,3:0},
     candidates=[Candidate(1,'Wing',6,'Secondary Playmaker',32.,88.,True)])
 roster=pd.DataFrame({'PLAYER_ID':[1,3],'PLAYER_NAME':['Wing','Absent player']})
 game=dict(Away='DAL',Home='PHI',GameTimeUTC=now+pd.Timedelta(hours=4))
@@ -321,6 +384,12 @@ render_roles(st,s,roster,[game],lambda g,r:{'DAL':v},preview,(now,'',{}),lambda:
         self.assertFalse(app.exception)
         self.assertTrue(any('Waiting for confirmed Out' in m.value for m in app.markdown))
         self.assertEqual(app.session_state.role_change_storage['rules'][0]['changes'][0]['new'],2)
+        for mode, status in [('On','Active · manual'), ('Off','Off for this game'), ('Auto','Waiting for confirmed Out')]:
+            next(b for b in app.button if b.label==mode).click().run()
+            self.assertFalse(app.exception)
+            self.assertTrue(any(status in m.value for m in app.markdown))
+            self.assertTrue(any('already approved' in c.value for c in app.caption))
+            self.assertEqual(len(app.session_state.role_change_storage['rules']), 1)
         next(b for b in app.button if b.label=='Remove approval').click().run()
         self.assertEqual(app.session_state.role_change_storage['rules'],[])
 
