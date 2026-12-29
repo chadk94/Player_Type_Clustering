@@ -225,6 +225,40 @@ st.success('Projection page ready')
         self.assertFalse(app.exception)
         self.assertEqual(app.success[0].value,'Projection page ready')
 
+    def test_delayed_file_restore_retries_reads_only_and_accepts_verified_minutes(self):
+        from types import SimpleNamespace
+        from streamlit.testing.v1 import AppTest
+        raw, _ = example()
+        requested = []
+        def browser(**kwargs):
+            return SimpleNamespace(connection={'ready':True, 'connection':None})
+        def storage(*, data, **kwargs):
+            requested.append((data['action'], data['request']))
+            if len(set(requested)) == 1:
+                return SimpleNamespace(reply=None)
+            return SimpleNamespace(reply=dict(request=data['request'], status='ok', bundle=json.dumps(raw)))
+        code = '''
+from approved_minutes import render_import, WAITING_FOR_BROWSER
+from test_approved_minutes import example
+import streamlit as st
+_, roster = example()
+bundle = render_import(st, roster, '2026-27')
+if bundle is not WAITING_FOR_BROWSER:
+    st.success(bundle['bundle_id'])
+'''
+        with patch('minutes_sync.connection_component', return_value=browser), \
+             patch('approved_minutes_storage.storage_component', return_value=storage), \
+             patch('minutes_sync.monotonic', return_value=20.) as clock:
+            app = AppTest.from_string(code).run()
+            self.assertFalse(app.exception)
+            self.assertFalse(app.success)
+            clock.return_value = 26.
+            app.run()
+            self.assertFalse(app.exception)
+            self.assertEqual(app.success[0].value, raw['bundle_id'])
+            self.assertEqual({action for action, _ in requested}, {'restore'})
+            self.assertEqual(len(set(requested)), 2)
+
     def test_pending_refresh_keeps_controls_and_verified_minutes_available(self):
         from concurrent.futures import ThreadPoolExecutor
         from threading import Event

@@ -34,11 +34,13 @@ export default function({data, parentElement, setStateValue}) {
     row.append(note, input, connect);
     if (data.connected) row.append(disconnect);
     parentElement.append(row);
-    if (!parentElement.restored) {
+    const retry = data.restore_attempt || 0;
+    if (!parentElement.restored || (retry && retry !== parentElement.restoreAttempt)) {
         parentElement.restored = true;
         try {publish(localStorage.getItem(storageKey));}
         catch {publish(null, 'Browser storage is unavailable.');}
     }
+    parentElement.restoreAttempt = retry;
     const check = () => {
         try {
             const value = localStorage.getItem(storageKey);

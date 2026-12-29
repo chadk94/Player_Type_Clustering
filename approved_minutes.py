@@ -235,10 +235,15 @@ def game_minutes_caption(projections, teams):
     return 'Minutes for this game — ' + ' · '.join(summaries)
 
 
+# None is a valid, completed restore with no linked account or saved file.
+WAITING_FOR_BROWSER = object()
+
+
 def render_import(ui, roster, season, *, blocking_panel=None):
     import streamlit as st
-    from minutes_sync import render_sync
-    render_sync(roster, season)
+    from minutes_sync import render_sync, retry_file_restore
+    if not render_sync(roster, season):
+        return WAITING_FOR_BROWSER
     linked = st.session_state.get('nba_minutes_link', {})
     if linked.get('connection'):
         if linked.get('error') and not linked.get('bundle'):
@@ -264,9 +269,12 @@ def render_import(ui, roster, season, *, blocking_panel=None):
     reply = storage_component()(data={**state['request'], 'pending': state['pending']}, key='approved_minutes_browser_storage',
                                 default={'reply': None}, height=1, on_reply_change=lambda: None).reply
     accept_reply(state, reply, roster, season)
+    if state['pending'] and state['request']['action'] == 'restore':
+        retry_file_restore(season)
+        return WAITING_FOR_BROWSER
     if state['pending']:
         target = ui if blocking_panel is None else blocking_panel
-        target.info('Restoring saved minutes…' if state['request']['action'] == 'restore' else 'Saving your minutes selection…')
+        target.info('Saving your minutes selection…')
         st.stop()  # Never briefly rank props using workbook minutes during restore.
     if state['storage_error']:
         ui.warning('Browser storage is unavailable. Minutes can only stay in this session; allow site storage to retain them after refresh.')

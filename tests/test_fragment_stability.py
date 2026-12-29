@@ -84,6 +84,57 @@ class FragmentStabilityTests(TestCase):
                 self.assertEqual(len(self.app.date_input), 1)
                 self.assertEqual(len(self.app.slider), 1)
 
+    def test_missing_first_browser_reply_recovers_on_timer_without_default_projections(self):
+        import streamlit as st
+        from background_feed import BackgroundFeed
+        from test_background_feed import ImmediateExecutor
+        from test_approved_minutes import example
+        raw, _ = example()
+        attempts = []
+        answer = None
+        def browser(*, data, **kwargs):
+            st.button('Browser timer', key='connection_tick')
+            attempts.append(data['restore_attempt'])
+            return SimpleNamespace(connection=answer)
+        code = '''
+import streamlit as st
+from approved_minutes import render_import, WAITING_FOR_BROWSER
+from test_approved_minutes import example
+@st.fragment(key='projection_dashboard')
+def dashboard():
+    _, roster = example()
+    with st.expander('Data & connections'):
+        bundle = render_import(st, roster, '2026-27')
+    if bundle is WAITING_FOR_BROWSER:
+        st.caption('Waiting')
+        return
+    st.success(bundle['bundle_id'])
+dashboard()
+'''
+        self.storage = None
+        worker = BackgroundFeed(ImmediateExecutor())
+        with patch('minutes_sync.connection_component', return_value=browser), \
+             patch('minutes_sync.monotonic', return_value=10.) as clock, \
+             patch('minutes_sync.minutes_feed_worker', return_value=worker), \
+             patch('minutes_sync.read_feed', return_value={'bundles':[raw]}) as read:
+            self.app = AppTest.from_string(code).run()
+            self.assertFalse(self.app.exception)
+            self.assertEqual(self.app.caption[0].value, 'Waiting')
+            self.assertFalse(self.app.success)
+            tick = self.fragment(self.app.button(key='connection_tick'))
+            self.queue = [tick]
+            clock.return_value = 15.
+            self.app.run()
+            self.assertEqual(attempts, [0, 1])
+            self.assertFalse(self.app.success)
+            read.assert_not_called()
+            answer = {'ready':True, 'connection':'https://script.google.com/macros/s/test/exec#'+'c'*64}
+            self.app.run()
+            self.assertFalse(self.app.exception)
+            self.assertEqual(self.app.success[0].value, self.app.session_state['approved_minutes_bundle'])
+            read.assert_called_once()
+            self.assertEqual(attempts[-1], 0)
+
     def test_background_approval_refresh_updates_all_pages_without_user_interaction(self):
         from copy import deepcopy
         from background_feed import BackgroundFeed

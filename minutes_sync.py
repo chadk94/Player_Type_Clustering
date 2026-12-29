@@ -4,7 +4,7 @@ from hashlib import sha256
 import json
 from pathlib import Path
 import re
-from time import sleep
+from time import monotonic, sleep
 
 import requests
 import streamlit as st
@@ -127,16 +127,38 @@ def minutes_feed_worker(connection_digest):
 
 
 @st.fragment(run_every='5s')
+def retry_file_restore(season):
+    """Retry only the browser's read, never a save, clear or upload."""
+    from approved_minutes_storage import command
+    state = st.session_state.get('minutes_import_state')
+    if (not state or not state['pending'] or state['request']['action'] != 'restore'
+            or st.session_state.get('nba_minutes_link', {}).get('connection')):
+        return
+    now = monotonic()
+    if now - state.setdefault('restore_started', now) >= 5:
+        state['restore_started'] = now
+        command(state, season, 'restore')
+        st.rerun()
+
+
+@st.fragment(run_every='5s')
 def render_sync(roster, season):
     state = st.session_state.setdefault('nba_minutes_link', {})
+    # A mounted browser component normally sends its value only once. If that
+    # event was lost, ask again on the five-second heartbeat, preserving the
+    # same widget so a late response can still arrive.
+    waiting = state.get('restoring_since')
+    attempt = int((monotonic() - waiting) / 5) if waiting is not None else 0
     reply = connection_component()(data={'connected':bool(state.get('connection')),
+                                        'restore_attempt':attempt,
                                         'refresh_seconds':FEED_REFRESH_SECONDS},
         key='nba_minutes_connection', default={'connection':None}, height='content',
         on_connection_change=lambda: None).connection
     if not reply or not reply.get('ready'):
-        st.stop()
+        state.setdefault('restoring_since', monotonic())
+        return False
     connection = reply.get('connection')
-    first_restore = not state.get('ready')
+    first_restore = state.pop('restoring_since', None) is not None or not state.get('ready')
     changed = state.get('connection') != connection
     previous_id = (state.get('bundle') or {}).get('bundle_id')
     previous_review = state.get('forecast_review')
@@ -225,3 +247,4 @@ def render_sync(roster, season):
     elif (previous_review != state.get('forecast_review') or previous_cases != state.get('conditional_rotations')
           or previous_steals != state.get('steals_calibration')):
         st.rerun()
+    return True

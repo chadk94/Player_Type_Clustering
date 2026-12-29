@@ -55,6 +55,24 @@ class ProjectionTabsTests(unittest.TestCase):
         final = next(d.value for d in case.app.dataframe if 'Stat' in d.value and 'Projected' in d.value)
         pd.testing.assert_frame_equal(original, final, check_exact=True)
 
+    def test_startup_wait_is_visible_and_skips_unverified_projections(self):
+        from approved_minutes import WAITING_FOR_BROWSER
+        case = self.case
+        case.imported.return_value = WAITING_FOR_BROWSER
+        case.build.reset_mock()
+        case.app.run()
+        case.assert_no_errors()
+        case.build.assert_not_called()
+        self.assertFalse(case.app.tabs)
+        footer = next(e for e in case.app.expander if e.label == 'Data & connections')
+        self.assertTrue(any('Restoring saved minutes' in c.value for c in case.app.caption))
+        self.assertFalse(any('Restoring saved minutes' in c.value for c in footer.caption))
+        case.imported.return_value = None
+        case.app.run()
+        case.assert_no_errors()
+        self.assertEqual(case.app.session_state[PAGE_KEY], LABELS[2])
+        self.assertFalse(any('Restoring saved minutes' in c.value for c in case.app.caption))
+
     def test_saved_and_watched_plays_receive_the_same_full_game_card(self):
         case = self.case
         start = pd.Timestamp.now(tz='UTC') + pd.Timedelta(hours=3)

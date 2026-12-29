@@ -75,7 +75,7 @@ from points_tracking import snapshot as probability_snapshot, render_probability
 from opponent_selection import render_opponent_selector
 from player_navigation import (apply_pending_navigation, selected_game_context,
                                render_player_navigation, queue_player_selection, send_player_navigation)
-from approved_minutes import (render_import, for_matchup, approved_absences_for_matchup, activated_rotations,
+from approved_minutes import (WAITING_FOR_BROWSER, render_import, for_matchup, approved_absences_for_matchup, activated_rotations,
                               projection_gaps, game_minutes_caption, unmatched_minutes_message, blocked_matchup_message)
 from import_minutes import TEAM_IDS
 from schedule_feed import load_daily_schedule, ScheduleMemory
@@ -1203,19 +1203,25 @@ def render_archetypes_page(ui, roster):
 
 @st.fragment(key='projection_dashboard')
 def render_live_dashboard(ui, roster):
-    source_roster = apply_roster_rules(add_roster_profiles(roster, SEASON))
-    today = datetime.now(ZoneInfo('America/New_York')).date()
-    roster = roster_on_date(source_roster, SEASON, today).copy()
-    roster['PROJECTED_MIN'] = roster.PROJECTED_MIN.map(round_projected_minutes)
     ui.html('<style>.st-key-props_banner h1 {font-size: clamp(1.1rem, 2vw, 1.5rem); '
             'line-height: 1.25; margin: 0; padding: 0;}</style>')
     with ui.container(key='props_banner'):
         ui.title(f'🏀 Player Stat Projections ({SEASON})', anchor=False)
+    source_roster = apply_roster_rules(add_roster_profiles(roster, SEASON))
+    today = datetime.now(ZoneInfo('America/New_York')).date()
+    roster = roster_on_date(source_roster, SEASON, today).copy()
+    roster['PROJECTED_MIN'] = roster.PROJECTED_MIN.map(round_projected_minutes)
     # Reserve the space under the banner for the tabs, but build their inputs first. The footer
     # stays mounted while collapsed so both minutes connections keep running.
     pages_panel = ui.container()
+    loading = pages_panel.empty()
     with ui.expander('Data & connections', expanded=False):
         approved_bundle = render_import(ui, roster, SEASON, blocking_panel=pages_panel)
+        if approved_bundle is WAITING_FOR_BROWSER:
+            # Let the first render finish so the browser and the minutes timer
+            # stay mounted. Never calculate with defaults while restoring.
+            loading.caption('Restoring saved minutes… This page retries automatically.')
+            return
         def opinions_page():
             ui.subheader('Opinions')
             date_col, status_col = ui.columns([1, 3])
@@ -1267,6 +1273,7 @@ def render_live_dashboard(ui, roster):
                 pass
             return []
 
+        loading.caption('Checking the schedule and lineups…')
         tabs_games = scheduled_games(tabs_day)
         st.session_state['tabs_minutes_reference'] = render_tabs_comparison(
             ui, roster_for_approved_games(source_roster, SEASON, tabs_day, approved_bundle), tabs_games)
@@ -1287,6 +1294,7 @@ def render_live_dashboard(ui, roster):
             injury_report_feed().invalidate()
         # Warm the review-only fallback while normal projections load. Never wait on GitHub.
         review_backup(SEASON)
+        loading.caption('Loading team records and player stats…')
         with ui.spinner('Loading team records, player averages and matchup history…'):
             try:
                 state, logs, partial_history, using_backup = verified_league().load(
@@ -1300,6 +1308,7 @@ def render_live_dashboard(ui, roster):
                 def waiting_for_stats():
                     ui.info('Waiting for season stats. Retry with Refresh live data in Data & connections below. Saved plays and archetypes are still available.')
 
+                loading.empty()
                 with pages_panel:
                     render_projection_pages(ui, roster, [waiting_for_stats, waiting_for_stats,
                         waiting_for_stats, lambda: render_shortlist(ui), waiting_for_stats,
@@ -1318,6 +1327,7 @@ def render_live_dashboard(ui, roster):
                     ui.write(state['errors'])
             if partial_history:
                 ui.warning('Some current-season matchup games could not be loaded. Sample counts may be incomplete.')
+        loading.caption('Calculating projections…')
         # Historical rates and opponent profiles depend on identities/roles, not
         # today's minute edits or roster-source status strings.
         role_roster = roster[[c for c in ('PLAYER_ID', 'PLAYER_NAME', 'WorkbookPlayerName',
@@ -2451,6 +2461,7 @@ def render_live_dashboard(ui, roster):
                      lineup_summary=lambda: show_starters(ui, games, approved_bundle, lineup_matches,
                                                           pd.Timestamp.now(tz='UTC')))
 
+    loading.empty()
     with pages_panel:
         @lru_cache(maxsize=48)
         def load_play_frames(event, day, game, book, minute):

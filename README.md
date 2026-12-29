@@ -611,7 +611,10 @@ backup clips locally with eSpeak NG (or the built-in macOS voice) if the browser
 skips speech. Visual alerts work independently of audio.
 
 The dashboard opens on **💰 Top Sportsbook Edges** by default. Direct links to
-Today’s Plays, Role Changes and Opinions still open those tabs.
+Today’s Plays, Role Changes and Opinions still open those tabs. During startup
+the banner shows progress while the browser restores minutes and the dashboard
+loads the slate. Missing browser replies are retried automatically. Projections
+wait for the minutes check to finish.
 Sportsbook Edges provides one-click game buttons plus date,
 sportsbook (FanDuel), and Over/Under filters. It defaults to the
 next date offered by the sportsbook feed and shows all qualifying distinct

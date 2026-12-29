@@ -1,3 +1,13 @@
+import streamlit as st
+
+# On a cold server the numerical and NBA libraries can take several seconds to
+# import. Send the first visible message before loading them.
+st.set_page_config(page_title="NBA Player Archetype Dashboard", layout="wide")
+if __name__ == '__main__':
+    opening = st.empty()
+    if 'plays' not in st.query_params and 'nba_minutes_link' not in st.session_state:
+        opening.caption('Opening player projections…')
+
 from season_pipeline import (SEASON, SEASON_ID, read_season_clusters, load_rules, projected_minutes)
 import time
 import math
@@ -7,7 +17,6 @@ import datetime
 import nba_api.stats.library.data
 import numpy as np
 import requests
-import streamlit as st
 import pandas
 from scipy.stats import poisson as scipy_poisson
 from nba_api.stats.library.parameters import SeasonTypeAllStar, PlayerOrTeamAbbreviation
@@ -1503,9 +1512,6 @@ def create_clusters():
     run('player_data.csv', 'projected_minutes.csv', 'team_games.csv', '.')
 
 
-st.set_page_config(page_title="NBA Player Archetype Dashboard", layout="wide")
-
-
 @st.cache_data
 def load_data():
     rules = load_rules()
@@ -1555,7 +1561,7 @@ def load_data():
     return merged
 
 
-def main():
+def main(opening=None):
     if 'plays' in st.query_params:
         from todays_plays import render_partner_review
         render_partner_review(st, st.query_params['plays'])
@@ -1570,8 +1576,13 @@ def main():
         if audit.get('season') == SEASON:
             # October 27 coverage includes every saved roster player, including zero-minute reserves.
             from projection_dashboard import render_live_dashboard
-            render_live_dashboard(st, pd.read_csv(roster_path))
+            roster = pd.read_csv(roster_path)
+            if opening is not None:
+                opening.empty()
+            render_live_dashboard(st, roster)
             return
+    if opening is not None:
+        opening.empty()
     try:
         merged = load_data()
     except ValueError as exc:
@@ -3091,4 +3102,4 @@ def clean_existing_csv(filepath='player_data.csv', output_path='player_data.csv'
 
 if __name__ == '__main__':
     #create_clusters()
-    main()
+    main(opening)
