@@ -35,9 +35,12 @@ class ProjectionTabsTests(unittest.TestCase):
         self.assertTrue(any(b.label == 'Refresh live data' for b in footer.button))
         self.assertFalse(footer.tabs)
         self.assertLess(list(case.app.main).index(case.app.tabs[0]), list(case.app.main).index(footer))
-        self.assertEqual(case.app.session_state[PAGE_KEY], LABELS[0])
+        self.assertEqual(case.app.session_state[PAGE_KEY], '💰 Top Sportsbook Edges')
+        self.assertIn('💰 Sportsbook Edges', [s.value for s in case.app.subheader])
+        self.assertNotIn('projection_player', [w.key for w in case.app.selectbox])
         self.assertNotIn('archetype_team', [w.key for w in case.app.selectbox])
         self.assertNotIn('matchup_date', [w.key for w in case.app.date_input])
+        self.switch(LABELS[0])
         original = next(d.value for d in case.app.dataframe if 'Stat' in d.value and 'Projected' in d.value)
         counts = [m.call_count for m in (case.live, case.logs, case.build, case.imported)]
         for page in (LABELS[7], LABELS[6], LABELS[5], LABELS[3], LABELS[4], LABELS[1], LABELS[0]):
@@ -167,6 +170,7 @@ class ProjectionTabsTests(unittest.TestCase):
 
     def test_player_minutes_and_archetype_filter_survive_navigation(self):
         case = self.case
+        self.switch(LABELS[0])
         select = case.app.selectbox(key='projection_player')
         player = select.options[1]
         case.fragment_id = case.fragment_for(select)

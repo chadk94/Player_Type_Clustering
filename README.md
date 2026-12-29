@@ -610,7 +610,9 @@ an ordinary click or keypress retries the announcement. The app generates short
 backup clips locally with eSpeak NG (or the built-in macOS voice) if the browser
 skips speech. Visual alerts work independently of audio.
 
-The **💰 Top Sportsbook Edges** tab provides one-click game buttons plus date,
+The dashboard opens on **💰 Top Sportsbook Edges** by default. Direct links to
+Today’s Plays, Role Changes and Opinions still open those tabs.
+Sportsbook Edges provides one-click game buttons plus date,
 sportsbook (FanDuel), and Over/Under filters. It defaults to the
 next date offered by the sportsbook feed and shows all qualifying distinct
 player/stat comparisons in separate away-team and home-team tables, with no row

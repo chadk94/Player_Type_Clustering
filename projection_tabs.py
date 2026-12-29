@@ -46,7 +46,7 @@ def render_projection_pages(ui, roster, pages, background_edges=None):
     if st.session_state.get('player_navigation_revision') != revision:
         st.session_state[PAGE_KEY] = LABELS[0]
     initial = {'plays': LABELS[3], 'edges': LABELS[2], 'roles': LABELS[6],
-               'opinions': LABELS[7]}.get(st.query_params.get('view'))
+               'opinions': LABELS[7]}.get(st.query_params.get('view', 'edges'))
     tabs = ui.tabs(LABELS, default=initial, key=PAGE_KEY, on_change='rerun')
     for index, (tab, render) in enumerate(zip(tabs, pages)):
         if tab.open or index == 3:
