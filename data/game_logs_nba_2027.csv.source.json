@@ -1,0 +1,12 @@
+{
+  "season_ending_year": 2027,
+  "loaded_games": 1,
+  "player_games": 20,
+  "retrieved_at": "2026-12-30T20:46:52.430701+00:00",
+  "source": "NBA Stats LeagueGameLog regular season player lines, checked against the NBA team totals for Utah at New York on 2026-12-23.",
+  "endpoint": "https://stats.nba.com/stats/leaguegamelog",
+  "nba_game_ids": [
+    "0022600429"
+  ],
+  "sha256": "8e833bc9d9c5fbc00c964b3f38482669688896616e200ba329dbf456fc815339"
+}

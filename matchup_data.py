@@ -1,6 +1,7 @@
 """Validated ESPN regular-season box scores for archetype matchup estimates."""
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime, timezone
+from zoneinfo import ZoneInfo
 import argparse
 import json
 import hashlib
@@ -9,11 +10,15 @@ from pathlib import Path
 from tempfile import NamedTemporaryFile
 import numpy as np
 import pandas as pd
-from live_projections import ESPN, ALIASES, fetch_json
+import requests
+from live_projections import ESPN, ALIASES, fetch_json, name_key
 from season_pipeline import ROOT
 
 COLUMNS = ['ESPN_PLAYER_ID','PLAYER_NAME','GAME_ID','GAME_DATE','Team','Opponent','MIN',
            'PTS','AST','REB','OREB','DREB','STL','BLK','TOV','FGM','FGA','FG3M','FG3A','FTM','FTA','PF']
+PLAYER_STATS = COLUMNS[COLUMNS.index('MIN'):]
+NBA_COLUMNS = ['SEASON_ID', 'GAME_DATE', 'GAME_ID', 'MATCHUP', 'TEAM_ABBREVIATION',
+               'PLAYER_ID', 'PLAYER_NAME', *PLAYER_STATS]
 
 
 def parse_boxscore(payload, year):
@@ -66,6 +71,10 @@ def parse_boxscore(payload, year):
     return rows
 
 
+class TeamTotalsMismatch(ValueError):
+    """A team stat line disagrees with the sum of its player lines."""
+
+
 def validate_team_boxscores(payload, rows):
     """Reject partial player coverage before it can enter current team rates."""
     if not rows:
@@ -76,29 +85,101 @@ def validate_team_boxscores(payload, rows):
     box = frame.groupby('Team').sum(numeric_only=True)
     if len(box) != 2 or len(payload.get('boxscore',{}).get('teams',[])) != 2:
         raise ValueError('Incomplete team box scores')
+
+    def team_code(entry):
+        code = entry['team']['abbreviation']
+        return ALIASES.get(code, code)
+
+    competitors = payload['header']['competitions'][0]['competitors']
+    if (len(competitors) != 2 or set(box.index) != set(map(team_code, competitors))
+            or set(box.index) != set(map(team_code, payload['boxscore']['teams']))):
+        raise ValueError('Box-score team identities disagree')
+    for competitor in competitors:
+        if box.loc[team_code(competitor),'PTS'] != float(competitor['score']):
+            raise ValueError('Incomplete box-score points coverage')
     for team in payload['boxscore']['teams']:
-        abbreviation = team['team']['abbreviation']
-        abbreviation = ALIASES.get(abbreviation, abbreviation)
+        abbreviation = team_code(team)
         stats = {s['name']:s['displayValue'] for s in team['statistics']}
         for key,cols in [('fieldGoalsMade-fieldGoalsAttempted',['FGM','FGA']),
                          ('threePointFieldGoalsMade-threePointFieldGoalsAttempted',['FG3M','FG3A']),
                          ('freeThrowsMade-freeThrowsAttempted',['FTM','FTA'])]:
             if not np.allclose(box.loc[abbreviation,cols], list(map(float,stats[key].split('-')))):
-                raise ValueError(f'{abbreviation}: incomplete {key} coverage')
+                raise TeamTotalsMismatch(f'{abbreviation}: incomplete {key} coverage')
         for key,col in [('assists','AST'),('offensiveRebounds','OREB'),('defensiveRebounds','DREB'),('totalRebounds','REB')]:
             if box.loc[abbreviation,col] != float(stats[key]):
-                raise ValueError(f'{abbreviation}: incomplete {col} coverage')
-    for competitor in payload['header']['competitions'][0]['competitors']:
-        abbreviation = competitor['team']['abbreviation']
-        if box.loc[ALIASES.get(abbreviation,abbreviation),'PTS'] != float(competitor['score']):
-            raise ValueError('Incomplete box-score points coverage')
+                raise TeamTotalsMismatch(f'{abbreviation}: incomplete {col} coverage')
+
+
+def _nba_player_day(year, day):
+    """Only requested for a disputed final that has no local confirmation."""
+    from nba_api.stats.endpoints.leaguegamelog import LeagueGameLog
+    season = f'{year-1}-{year%100:02d}'
+    stamp = day.strftime('%m/%d/%Y')
+    response = LeagueGameLog(season=season, season_type_all_star='Regular Season',
+                             player_or_team_abbreviation='P', date_from_nullable=stamp,
+                             date_to_nullable=stamp, timeout=5).get_dict()
+    scope = dict(Season=season, SeasonType='Regular Season', PlayerOrTeam='P',
+                 DateFrom=stamp, DateTo=stamp, LeagueID='00')
+    if any(response['parameters'].get(k) != v for k, v in scope.items()):
+        raise ValueError('Wrong NBA game log scope')
+    table = response['resultSets'][0]
+    return pd.DataFrame(table['rowSet'], columns=table['headers'])[NBA_COLUMNS]
+
+
+def _nba_confirms_players(payload, year, rows):
+    """Independently corroborate the entire final. Never splice or estimate stats."""
+    competition = payload['header']['competitions'][0]
+    if not competition['status']['type'].get('name', '').startswith('STATUS_FINAL'):
+        return False
+    sides = {c['homeAway']: ALIASES.get(c['team']['abbreviation'], c['team']['abbreviation'])
+             for c in competition['competitors']}
+    home, away = sides['home'], sides['away']
+    day = pd.Timestamp(competition['date']).tz_convert(ZoneInfo('America/New_York')).date()
+    participants = sum(not entry.get('didNotPlay') for group in payload['boxscore']['players']
+                       for category in group['statistics'] for entry in category['athletes'])
+    if participants != len(rows):
+        return False
+
+    # Preserve suffixes and require a unique, exact roster on both sides.
+    def lines(records, team_field):
+        return {(r[team_field], name_key(r['PLAYER_NAME'])): tuple(r[k] for k in PLAYER_STATS)
+                for r in records}
+    actual = lines(rows, 'Team')
+    if len(actual) != len(rows):
+        return False
+
+    def agrees(nba):
+        game = nba.loc[nba.GAME_DATE.eq(day.isoformat()) & nba.TEAM_ABBREVIATION.isin([home, away])]
+        if (len(game) != len(rows) or game.GAME_ID.nunique() != 1 or game.isna().any().any()
+                or not game.SEASON_ID.astype(str).eq(f'2{year-1}').all()
+                or game.PLAYER_ID.duplicated().any() or not game.PLAYER_ID.gt(0).all()
+                or not np.isfinite(game[PLAYER_STATS].to_numpy(float)).all()
+                or game[PLAYER_STATS].lt(0).any().any()
+                or game.groupby('TEAM_ABBREVIATION').size().min() < 5):
+            return False
+        matchups = {home: f'{home} vs. {away}', away: f'{away} @ {home}'}
+        return (game.MATCHUP.eq(game.TEAM_ABBREVIATION.map(matchups)).all()
+                and actual == lines(game.to_dict('records'), 'TEAM_ABBREVIATION'))
+
+    checkpoint = bundled_box_rows(year, nba=True)
+    if checkpoint is not None and agrees(checkpoint):
+        return True
+    return agrees(_nba_player_day(year, day))
 
 
 def verified_box(payload, year, event_id):
     if str(payload.get('header', {}).get('id')) != event_id:
         raise ValueError('Box score returned a different game')
     rows = parse_boxscore(payload, year)
-    validate_team_boxscores(payload, rows)
+    try:
+        validate_team_boxscores(payload, rows)
+    except TeamTotalsMismatch:
+        try:
+            confirmed = _nba_confirms_players(payload, year, rows)
+        except (requests.RequestException, OSError, ValueError, KeyError, TypeError, IndexError, AttributeError):
+            confirmed = False
+        if not confirmed:
+            raise
     return rows
 
 
@@ -107,18 +188,20 @@ def cached_box(path, year, event_id, modified_ns):
     return verified_box(json.loads(path.read_bytes()), year, event_id)
 
 
-@lru_cache(maxsize=2)
-def bundled_box_rows(year):
-    path = ROOT / 'data' / f'game_logs_{year}.csv.gz'
+@lru_cache(maxsize=4)
+def bundled_box_rows(year, *, nba=False):
+    prefix = 'game_logs_nba' if nba else 'game_logs'
+    path = ROOT / 'data' / f'{prefix}_{year}.csv.gz'
     try:
         metadata = json.loads(path.with_suffix('.source.json').read_bytes())
         if metadata.get('season_ending_year') != year or hashlib.sha256(path.read_bytes()).hexdigest() != metadata['sha256']:
             return None
-        frame = pd.read_csv(path, usecols=COLUMNS, dtype={'GAME_ID': str, 'ESPN_PLAYER_ID': str})
+        frame = pd.read_csv(path, usecols=NBA_COLUMNS if nba else COLUMNS,
+                            dtype={'GAME_ID': str, 'ESPN_PLAYER_ID': str})
         if len(frame) != metadata['player_games'] or frame.GAME_ID.nunique() != metadata['loaded_games']:
             return None
         return frame
-    except (OSError, TypeError, ValueError, KeyError):
+    except (OSError, EOFError, TypeError, ValueError, KeyError):
         return None  # Live validation remains available without the bundled checkpoint.
 
 

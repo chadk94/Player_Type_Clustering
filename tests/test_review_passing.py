@@ -15,6 +15,30 @@ from test_edge_review import NOW, GAME, logs, raw_team, finalized, edge, referen
 
 
 class ReviewPassingTests(TestCase):
+    def test_brunson_needs_the_verified_utah_game_even_when_tracking_is_available(self):
+        archive = archived_review_passing('2026-27')
+        games = archive[archive.PLAYER_ID.eq(1628973) & archive.GAME_DATE.le('2026-12-27')].copy()
+        self.assertEqual(len(games), 31)
+        utah = games.loc[games.GAME_ID.eq('401910178')].iloc[0]
+        self.assertEqual((utah.GAME_DATE, utah.MIN, utah.AST, utah.POTENTIAL_AST, utah.PASSES_MADE),
+                         ('2026-12-23', 38, 7, 13, 67))
+        boxes = games[['GAME_ID','MIN','AST']].assign(
+            ESPN_PLAYER_ID='3934672', Team='NYK', GAME_DATE=games.GAME_DATE+'T18:00Z')
+        boxes.loc[boxes.GAME_ID.eq('401910178'),'GAME_DATE'] = '2026-12-24T00:30Z'
+        player = pd.Series(dict(PLAYER_ID=1628973,Team='NYK'))
+        observed = pd.Series(dict(ESPN_PLAYER_ID='3934672', GP=31))
+        now = pd.Timestamp('2026-12-30T15:00Z')
+        fetch = Mock(return_value={})
+        passing = review_passing('2026-27',boxes,{1628973:observed},fetch)
+        fetch.assert_not_called()
+        missing = role_evidence(player, observed, boxes[boxes.GAME_ID.ne('401910178')], now, passing)
+        self.assertNotIn('AST', missing['ratios'])
+        self.assertIn('30 overall', missing['passing_detail'])
+        complete = role_evidence(player, observed, boxes, now, passing)
+        self.assertIn('31 of 31 season games',complete['passing_detail'])
+        self.assertIn('5 of 5 recent games and 10 of 10 preceding games',complete['passing_detail'])
+        self.assertIn('AST', complete['ratios'])
+
     def test_dybantsa_recent_games_clear_without_live_passing(self):
         archive = archived_review_passing('2026-27')
         games = archive[archive.PLAYER_ID.eq(1643407) & archive.GAME_DATE.le('2026-12-15')].copy()

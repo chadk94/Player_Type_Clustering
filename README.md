@@ -1886,6 +1886,13 @@ does not blur their different effects on an Over or Under.
   three verified recent and five verified preceding games, with 45/60 minutes, must
   remain; otherwise the check stays pending. Four or more missing games also stay
   pending. Missing games are never treated as zero or fabricated passing counts.
+  When an ESPN team total disagrees with the individual lines, the box loader
+  checks both teams against the NBA regular-season player log for that Eastern date.
+  The final scores, matchup, complete player list, rounded minutes and every
+  recorded counting stat must agree. The app can confirm previously checked
+  games offline using the checksummed `data/game_logs_nba_<year>.csv.gz` file.
+  An unresolved discrepancy still leaves the game out. The season appearance
+  check and the original passing windows remain in effect.
   Passing coverage and recent/preceding potential-assist and pass rates appear in Technical
   details. Complete shooting fields are not required for an assist-only check. This checkpoint
   is used only for review flags and what-if scenarios, not production assists or team totals.

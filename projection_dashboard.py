@@ -386,7 +386,7 @@ def next_team_game(season, espn_team_id, abbreviation):
 
 @st.cache_data(ttl=300, show_spinner=False)
 def current_matchup_logs(year, team_records):
-    """Complete team boxes, including rounded-zero-minute attempts (coverage v2)."""
+    """Use final boxes with verified team totals or full NBA corroboration (v3)."""
     cache = Path(tempfile.gettempdir()) / f'nba-matchup-boxes-{year}'
     cache.mkdir(exist_ok=True)
     counts = dict(team_records)
