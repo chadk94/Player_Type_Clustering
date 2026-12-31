@@ -13,6 +13,9 @@ from sportsbook_lines import player_quotes
 MODEL_VERSION = 'points-mixture-0.5-0.05-0.25-v1'
 PROBABILITY_COLUMNS = ['Exp. P(over)', 'Exp. P(under)', 'Exp. P(push)']
 COMPONENTS = ('FTM', 'FG2M', 'FG3M')
+LOW_WEIGHT = .05
+LOW_SCALE = .25
+HIGH_SCALE = (1 - LOW_WEIGHT * LOW_SCALE) / (1 - LOW_WEIGHT)
 
 
 @lru_cache(maxsize=1)
@@ -36,6 +39,17 @@ def scoring_components(row, observed=None, profile=None):
     if remaining < -1e-9:
         raise ValueError('Points and threes estimates are inconsistent; probability unavailable')
     remaining = max(0., remaining)
+    mix, phi, style, source = _scoring_mix(row, observed, profile)
+    denominator = mix[0] + 2 * mix[1]
+    if remaining > 0 and denominator <= 0:
+        raise ValueError('Incomplete scoring mix')
+    scale = remaining / denominator if denominator > 0 else 0.
+    lambdas = (float(mix[0]*scale), float(mix[1]*scale), threes)
+    return lambdas, phi, style, source
+
+
+def _scoring_mix(row, observed, profile):
+    """The scoring history and variability are fixed across a player's minute grid."""
     past = profile['scoring'].get(str(int(row['PLAYER_ID'])))
     prior = pd.Series(past['totals'], dtype=float) if past else None
     current = None
@@ -58,26 +72,32 @@ def scoring_components(row, observed=None, profile=None):
     style = 'twos-heavy' if ratio <= .1 else 'threes-heavy' if ratio >= .6 else 'mixed'
     weight = evidence.MIN / (evidence.MIN + 30)
     mix = weight * rates[list(COMPONENTS)].to_numpy(float) + (1-weight) * np.array(profile['peers'][style])
-    denominator = mix[0] + 2 * mix[1]
-    if not np.isfinite(mix).all() or (mix < 0).any() or (remaining > 0 and denominator <= 0):
+    if not np.isfinite(mix).all() or (mix < 0).any():
         raise ValueError('Incomplete scoring mix')
-    scale = remaining / denominator if denominator > 0 else 0.
-    lambdas = (float(mix[0]*scale), float(mix[1]*scale), threes)
     fit = profile['fit']['players'].get(str(int(row['PLAYER_ID'])))
     phi = float(fit['phi'] if fit else profile['fit']['pools'][style])
-    return lambdas, phi, style, 'Player history' if fit else 'Scoring-style pool'
+    return mix, phi, style, 'Player history' if fit else 'Scoring-style pool'
+
+
+def _component_prefix(lam, phi, limit):
+    """Mass at 0 through limit, for a single projection or a batch of scenarios."""
+    a = lam.sum(axis=0)
+    den = 1 + phi * a
+    p = np.zeros((limit+1, *lam.shape[1:]))
+    if lam.ndim == 1:
+        p[0] = math.exp(-math.log1p(phi*a)/phi) if phi > 1e-12 else math.exp(-a)
+    else:
+        p[0] = np.exp(-np.log1p(phi*a)/phi) if phi > 1e-12 else np.exp(-a)
+    for n in range(1, limit+1):
+        p[n] = sum(lam[j-1] * (j + phi*(n-j)) * p[n-j] for j in range(1, min(3, n)+1)) / (den*n)
+    return p
 
 
 def component_pmf(lambdas, phi, limit=256):
     lam = np.asarray(lambdas, dtype=float)
     if lam.shape != (3,) or not np.isfinite(lam).all() or (lam < 0).any() or not np.isfinite(phi) or phi < 0:
         raise ValueError('Invalid scoring distribution')
-    a = float(lam.sum())
-    den = 1 + phi * a
-    p = np.zeros(limit+1)
-    p[0] = math.exp(-math.log1p(phi*a)/phi) if phi > 1e-12 else math.exp(-a)
-    for n in range(1, limit+1):
-        p[n] = sum(lam[j-1] * (j + phi*(n-j)) * p[n-j] for j in range(1, min(3, n)+1)) / (den*n)
+    p = _component_prefix(lam, phi, limit)
     if abs(p.sum()-1) > 1e-10 or abs(p @ np.arange(limit+1) - lam @ [1, 2, 3]) > 1e-7:
         if limit >= 2048:
             raise ValueError('Scoring distribution could not be resolved')
@@ -89,13 +109,32 @@ def component_pmf(lambdas, phi, limit=256):
 def points_pmf(lambdas, phi):
     """Selected offline mixture, preserving all three expected scoring components."""
     lam = np.asarray(lambdas)
-    low = component_pmf(lam*.25, phi*.5)
-    high = component_pmf(lam*((1-.05*.25)/.95), phi*.5)
+    low = component_pmf(lam*LOW_SCALE, phi*.5)
+    high = component_pmf(lam*HIGH_SCALE, phi*.5)
     p = np.zeros(max(len(low), len(high)))
-    p[:len(low)] += .05*low
-    p[:len(high)] += .95*high
+    p[:len(low)] += LOW_WEIGHT*low
+    p[:len(high)] += (1-LOW_WEIGHT)*high
     p.setflags(write=False)
     return p
+
+
+def points_scenario_tails(player, observed, means, threes, line):
+    """Over/Under for the entire grid using the same mixture, stopping at the line."""
+    mix, phi, _, _ = _scoring_mix(player, observed, model_profile())
+    remaining = means - 3 * threes
+    valid = np.isfinite(remaining) & (remaining >= -1e-9) & (threes >= 0)
+    denominator = mix[0] + 2 * mix[1]
+    if denominator <= 0:
+        valid &= remaining <= 0
+    scale = np.maximum(remaining, 0) / denominator if denominator > 0 else np.zeros_like(means)
+    lam = np.array([mix[0]*scale, mix[1]*scale, threes])
+    lam[:, ~valid] = 0
+    k = math.floor(line)
+    p = (LOW_WEIGHT * _component_prefix(lam * LOW_SCALE, phi * .5, k)
+         + (1-LOW_WEIGHT) * _component_prefix(lam * HIGH_SCALE, phi * .5, k))
+    p[:, ~valid] = np.nan
+    at = p.sum(axis=0).clip(0, 1)
+    return 1 - at, (p[:-1].sum(axis=0).clip(0, 1) if line.is_integer() else at)
 
 
 def line_probabilities(lambdas, phi, line):

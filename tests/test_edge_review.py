@@ -85,14 +85,16 @@ class ReviewTests(unittest.TestCase):
         raw=raw_team()
         raw.loc[8,['PTS','AST','FG3A','FG3M','OREB','DREB','REB','PRA','STL','BLK']]=np.nan
         team=finalized(raw)
+        team['Actual sample minutes']=300.
         saved=team.copy(deep=True)
         games=logs()
         games.loc[5:,['FGA','FG3A']]=[14,6]
         passing=pd.DataFrame(dict(PLAYER_ID=1,GAME_ID=games.GAME_ID,
                                   POTENTIAL_AST=[5]*5+[8]*5,PASSES_MADE=[30]*5+[45]*5)).iloc[:-1]
-        matches={1:pd.Series(dict(ESPN_PLAYER_ID='11',GP=10))}
+        matches={1:pd.Series(dict(ESPN_PLAYER_ID='11',GP=10,**games.mean(numeric_only=True).to_dict()))}
         plays=pd.concat([edge(team.iloc[0][key],1,stat=stat) for stat,key in
                          [('PTS','PTS'),('3PM','FG3M'),('AST','AST'),('PRA','PRA')]],ignore_index=True)
+        plays['Book line']=.5
         def review(frame):
             return assess_edges(plays,frame,GAME,games,matches,reference(),healthy(),NOW,NOW,
                                 passing=passing,minutes_cases={'yours':frame,'tabs':frame})
@@ -208,8 +210,12 @@ class ReviewTests(unittest.TestCase):
 
     def test_combined_stress_can_fail_even_when_each_individual_test_passes(self):
         signal=dict(ratios={'PTS':.9},trends={'PTS':-.05},detail='Small adverse shift')
+        team=finalized(raw_team())
+        team['Actual sample minutes']=300.
+        matches={1:pd.Series(dict(ESPN_PLAYER_ID='11',GP=10,**logs().mean(numeric_only=True).to_dict()))}
         with patch('edge_review.role_evidence',return_value=signal):
-            row=assess_edges(edge(15,12.6),finalized(raw_team()),GAME,pd.DataFrame(),{},reference(),healthy(),NOW,NOW).iloc[0]
+            row=assess_edges(edge(15,12.6),team,GAME,pd.DataFrame(),matches,reference(),healthy(),NOW,NOW).iloc[0]
+        self.assertGreater(row['Minutes test EV %'],0)
         self.assertGreater(row['Minutes test edge %'],5)
         self.assertGreater(row['Recent test edge %'],5)
         self.assertLess(row['Combined test edge %'],5)

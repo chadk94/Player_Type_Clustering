@@ -58,6 +58,18 @@ def distribution_cdf(k, mean, dispersion, method, stat):
     return count_cdf(k, mu, a)
 
 
+def count_tails(player_id, stat, mean, line):
+    """Use the fitted player/pool distribution for one mean or a vector of means."""
+    fit = count_profile()['stats'][stat]
+    pid = str(int(player_id))
+    dispersion = fit['players'].get(pid, fit['pool'])
+    k = math.floor(line)
+    thresholds = np.array([k-1, k]).reshape((2,) + (1,) * np.ndim(mean))
+    low, at = distribution_cdf(thresholds, mean, dispersion, fit['method'], stat).clip(0, 1)
+    under = low if line.is_integer() else at
+    return 1 - at, under, at - under, dispersion
+
+
 def prop_quote(player, quote, observed=None):
     stat = quote['Stat']
     if stat == 'PTS':
@@ -82,11 +94,8 @@ def prop_quote(player, quote, observed=None):
         profile = count_profile()
         fit = profile['stats'][stat]
         pid = str(int(player['PLAYER_ID']))
-        dispersion = fit['players'].get(pid, fit['pool'])
-        k = math.floor(line)
-        low, at = distribution_cdf([k-1, k], mean, dispersion, fit['method'], stat).clip(0, 1)
-        under = float(low if line.is_integer() else at)
-        result.update(zip(PROBABILITY_COLUMNS, [float(1 - at), under, float(at - under)]))
+        over, under, push, dispersion = count_tails(pid, stat, mean, line)
+        result.update(zip(PROBABILITY_COLUMNS, [float(over), float(under), float(push)]))
         source = 'Player history' if pid in fit['players'] else 'Stat pool'
         result.update({'Probability status': 'Experimental', 'Probability model': COUNT_VERSION,
                        'Probability profile': profile['profile_hash'], 'Variability source': source,

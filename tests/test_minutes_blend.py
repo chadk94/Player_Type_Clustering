@@ -162,32 +162,72 @@ class MinutesBlendTests(unittest.TestCase):
 
     def test_endpoint_flags_in_both_directions_and_no_extra_three_minute_stress(self):
         main=finalized(raw_team())
+        main['Actual sample minutes']=300.
         yours=main.copy();tabs=main.copy()
+        matches={1:pd.Series(dict(ESPN_PLAYER_ID='11',GP=10,MIN=30.,FGM=5.,FTM=3.,FG3M=2.,FGA=10.,FG3A=5.))}
         signal=dict(ratios={'PTS':1.},trends={'PTS':0.},detail='Stable')
+
+        def review(implied=14.,side='Over',line=13.5,price=-110.,cases=None):
+            play=edge(15,implied,side)
+            play['Book line']=line
+            play[side+' odds']=price
+            return assess_edges(play,main,GAME,pd.DataFrame(),matches,reference(),healthy(),NOW,NOW,
+                minutes_cases={'yours':yours,'tabs':tabs} if cases is None else cases).iloc[0]
+
         with patch('edge_review.role_evidence',return_value=signal):
-            same=assess_edges(edge(15,14),main,GAME,pd.DataFrame(),{},reference(),healthy(),NOW,NOW,
-                              minutes_cases={'yours':yours,'tabs':tabs}).iloc[0]
+            same=review()
             self.assertTrue(same['Robust play'])
             self.assertEqual(same['Minutes test minutes'],30.)
             tabs.loc[0,'PTS']=14.
-            over=assess_edges(edge(15,14),main,GAME,pd.DataFrame(),{},reference(),healthy(),NOW,NOW,
-                              minutes_cases={'yours':yours,'tabs':tabs}).iloc[0]
+            over=review(13.)
             self.assertEqual(over['Minutes flag'],'MIN');self.assertFalse(over['Robust play'])
-            self.assertEqual(over['Tabs minutes edge %'],0.)
-            self.assertIn('TabsNBA minutes:',minutes_popup(over)['detail'])
-            self.assertIn('Blended model:',minutes_popup(over)['detail'])
-            tabs.loc[0,'PTS']=14.7  # Exactly 5% does not qualify.
-            boundary=assess_edges(edge(15,14),main,GAME,pd.DataFrame(),{},reference(),healthy(),NOW,NOW,
-                                  minutes_cases={'yours':yours,'tabs':tabs}).iloc[0]
-            self.assertEqual(boundary['Minutes flag'],'MIN')
-            tabs.loc[0,'PTS']=22.
-            under=assess_edges(edge(15,20,'Under'),main,GAME,pd.DataFrame(),{},reference(),healthy(),NOW,NOW,
-                               minutes_cases={'yours':yours,'tabs':tabs}).iloc[0]
-            self.assertEqual(under['Minutes flag'],'MIN');self.assertLess(under['Tabs minutes edge %'],0.)
-            missing=assess_edges(edge(),main,GAME,pd.DataFrame(),{},reference(),healthy(),NOW,NOW,
-                                 minutes_cases={}).iloc[0]
+            self.assertGreater(over['Tabs minutes edge %'],5.)
+            self.assertGreater(over['Your minutes EV %'],0.)
+            self.assertLess(over['Tabs minutes EV %'],0.)
+            self.assertEqual(over['Minutes test EV %'],over['Tabs minutes EV %'])
+            detail=minutes_popup(over)['detail']
+            self.assertIn('Over 13.5 PTS at -110',detail)
+            self.assertIn('TabsNBA minutes:',detail)
+            self.assertIn('Blended model:',detail)
+            self.assertIn(f"{over['Tabs minutes EV %']:+.2f}% EV",detail)
+            # Same projections, better price, even a sub-5% gap can be profitable.
+            better=review(14.,price=120.)
+            self.assertEqual(better['Minutes flag'],'Clear')
+            self.assertGreater(better['Tabs minutes EV %'],0.)
+            self.assertFalse(better['Robust play'])
+            tabs.loc[0,'PTS']=14.7
+            boundary=review()
+            self.assertEqual(boundary['Minutes flag'],'Clear')
+            self.assertFalse(boundary['Robust play'])
+            yours.loc[0,'PTS']=22.
+            under=review(20.,'Under',19.5)
+            self.assertEqual(under['Minutes flag'],'MIN')
+            self.assertLess(under['Your minutes EV %'],0.)
+            self.assertGreater(under['Tabs minutes EV %'],0.)
+            self.assertEqual(under['Minutes test EV %'],under['Your minutes EV %'])
+            missing=review(cases={})
             self.assertEqual(missing['Minutes flag'],'Unchecked');self.assertFalse(missing['Robust play'])
+            unpriced=review(price=np.nan)
+            self.assertEqual(unpriced['Minutes flag'],'Unchecked')
+            self.assertIn('verify EV',minutes_popup(unpriced)['detail'])
+            tabs['PTS']=tabs.PTS.astype(object)
+            tabs.loc[0,'PTS']=None
+            self.assertEqual(review()['Minutes flag'],'Unchecked')
+            self.assertEqual(review(20.,'Under',19.5)['Minutes flag'],'MIN')
         self.assertEqual(main.iloc[0].PTS,15.)
+
+    def test_break_even_is_not_a_negative_return(self):
+        from prop_distributions import count_tails
+        main=finalized(raw_team())
+        play=edge(1.,.9,stat='STL')
+        play['Book line']=1.
+        win, loss, push, _=count_tails(1, 'STL', 1., 1.)
+        self.assertGreater(push,0)
+        play['Over odds']=100*loss/win
+        row=assess_edges(play,main,GAME,pd.DataFrame(),{},reference(),healthy(),NOW,NOW,
+                         minutes_cases={'yours':main,'tabs':main}).iloc[0]
+        self.assertAlmostEqual(row['Minutes test EV %'],0.)
+        self.assertEqual(row['Minutes flag'],'Clear')
 
     def test_role_is_combined_with_each_source_and_out_is_not_a_safe_under(self):
         main=finalized(raw_team());yours=main.copy();tabs=main.copy()

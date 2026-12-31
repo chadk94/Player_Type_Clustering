@@ -14,6 +14,13 @@ from matchup_projections import MATCHUP_METADATA, PRIOR_FIELD_BY_STAT
 from sportsbook_lines import TEAM_NAMES, STAT_ORDER, OddsFeedError, player_quotes, compare_with_book, EVENT_TIME_TOLERANCE, MIN_STEALS_BLOCKS_UNDER_ODDS
 
 EDGE_STATS = [stat for stat in STAT_ORDER if stat != 'TOV']
+EV_EPSILON = 1e-9  # Percentage units, to ignore floating-point residue at break-even.
+
+
+def expected_return_pct(win, loss, odds):
+    """Profit per $100 risked at valid American odds. Pushes earn and lose zero."""
+    profit = np.where(odds > 0, odds / 100, 100 / abs(odds))
+    return 100 * (win * profit - loss)
 
 
 def add_play_ev(edges):
@@ -36,8 +43,7 @@ def add_play_ev(edges):
             allowed &= ~stocks | odds.ge(MIN_STEALS_BLOCKS_UNDER_ODDS)
         odds = odds.where(allowed)
         prices[side] = odds
-        profit = (odds / 100).where(odds.gt(0), 100 / odds.abs())
-        candidates[side] = 100 * (probabilities[win] * profit - probabilities[loss])
+        candidates[side] = expected_return_pct(probabilities[win], probabilities[loss], odds)
     over_ev, under_ev = candidates['Over'], candidates['Under']
     over = over_ev.notna() & (under_ev.isna() | over_ev.ge(under_ev))
     under = under_ev.notna() & ~over
@@ -45,7 +51,7 @@ def add_play_ev(edges):
     result['EV odds'] = prices['Over'].where(over, prices['Under']).where(over | under)
     result['EV %'] = over_ev.where(over, under_ev).where(over | under)
     # Ignore floating-point residue at exact break-even; do not round eligibility.
-    result['Play'] = result['EV side'].where(result['EV %'].gt(1e-9), '')
+    result['Play'] = result['EV side'].where(result['EV %'].gt(EV_EPSILON), '')
     return result
 
 EDGE_COLUMNS = ['Rank','Player','PLAYER_ID','Team','Opponent','Stat','Play','Projected minutes',
@@ -140,7 +146,7 @@ def filter_game_edges(rows, plays_only, direction, stats, player_search):
     query = name_key(player_search)
     selected = rows.Stat.isin(selected_stats)
     if plays_only:
-        selected &= rows['EV %'].gt(1e-9) if 'EV %' in rows else rows.Play.ne('')
+        selected &= rows['EV %'].gt(EV_EPSILON) if 'EV %' in rows else rows.Play.ne('')
     if direction == 'Over':
         selected &= rows['EV side'].eq('Over') if 'EV side' in rows else rows['Signed edge %'].gt(0)
     elif direction == 'Under':

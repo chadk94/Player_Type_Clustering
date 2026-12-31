@@ -3,7 +3,7 @@ import math
 
 PROJECTION_GAP_LABEL = 'Projection gap'
 PROJECTION_GAP_HELP = ('Percentage difference between our projected average and the price-implied market average. '
-                       'This is not win probability or expected return. Rankings still use this gap.')
+                       'Sportsbook Edges ranks plays by expected return at the quoted price.')
 
 
 def negative_ev_badge(row):

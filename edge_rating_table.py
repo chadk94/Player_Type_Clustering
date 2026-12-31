@@ -13,10 +13,11 @@ from matchup_projections import RECENT_OPPONENT_GAMES
 from matchup_evidence import peer_panels
 from points_probability import PROBABILITY_COLUMNS
 from projection_presentation import PROJECTION_GAP_LABEL, PROJECTION_GAP_HELP, negative_ev_badge
+from sportsbook_edges import EV_EPSILON
 from sportsbook_lines import comparison_style, PLAY_THRESHOLD_PCT, OVER_ONLY_QUOTE_BASES, MILESTONE_UNITS
 from todays_plays import edge_pick
 
-EDGE_TABLE_UI_VERSION = 'review_direction_v3'
+EDGE_TABLE_UI_VERSION = 'minutes_ev_v4'
 
 PLAYER_PREVIEW_STATS = {'PTS': 'PTS', 'REB': 'REB', 'AST': 'AST', '3PM': 'FG3M',
                         'STL': 'STL', 'BLK': 'BLK', 'TOV': 'TOV', 'PF': 'PF', 'PRA': 'PRA'}
@@ -46,9 +47,10 @@ HEADER_HELP = {
     'Rank':'Player rank in this list, based on their highest qualifying EV. All their displayed props stay together.',
     'Edge %': PROJECTION_GAP_HELP,
     'EV %':'Expected net profit per $100 risked at the quoted odds, using the current modeled win/loss probabilities. Pushes return the stake. Positive EV qualifies; highest EV first within each player group.',
-    'Good-to minutes':'Minutes at which this side still clears 5% projection gap: lower limit for an Over, upper limit for an Under. Tested in half-minute steps through 48.',
+    'Good-to minutes':'Last positive EV at these odds as minutes fall for an Over or rise for an Under. Only this player’s minutes change. Stops at the first break-even or negative result in half-minute steps.',
+    'Minutes cushion':'Minutes from the current projection to the last positive EV at the displayed price. Zero means the next half-minute step does not qualify or the grid ends.',
     'Matchup rating':'1 = poor, 3 = average, 5 = excellent. Hover for 3 recent similar-player performances; click for up to 10.',
-    'Review flags':'Blowout risk covers Overs at 30+ minutes with a 10+ point spread. Negative EV means a negative expected return. Minutes risk flags playing time. Green ROLE + supports this side and purple ROLE works against it. Tabs agrees or disagrees beyond a 5% price-adjusted gap. History + supports the pick and History − opposes it. Click a badge for details.',
+    'Review flags':'Blowout risk covers Overs at 30+ minutes with a 10+ point spread. Minutes risk means negative EV or zero minutes with your rotation or TabsNBA’s. Green ROLE + supports this side and purple ROLE works against it. Tabs agrees or disagrees beyond a 5% price-adjusted gap. History + supports the pick and History − opposes it. Click a badge for details.',
     'Book line (Over)':'Sportsbook line followed by the Over price. Under prices appear in the next column.',
     'Exp. P(over)':'Experimental probability of going Over, conditional on playing. Whole-number lines can push.',
     'Exp. P(under)':'Experimental probability of going Under, conditional on playing. Whole-number lines can push.',
@@ -56,9 +58,18 @@ HEADER_HELP = {
 
 
 def minutes_popup(row):
-    """Describe the existing stress test; never imply its minutes came from a source."""
+    """Show the same quoted bet under each rotation, or explain a missing comparison."""
     def finite(value):
         return isinstance(value, (int, float)) and isfinite(value)
+
+    def ev_label(ev):
+        if not finite(ev):
+            return 'EV unavailable'
+        if abs(ev) <= EV_EPSILON:
+            return 'Break-even'
+        if abs(ev) < .005:
+            return 'EV between −0.01% and 0%' if ev < 0 else 'EV between 0% and +0.01%'
+        return f'{ev:+.2f}% EV'
 
     # Non-positive EV leaves Play blank, but the review still tested a side.
     side = row.get('EV side') or row.get('Play', '')
@@ -71,16 +82,21 @@ def minutes_popup(row):
                  'STL':'steals','BLK':'blocks'}.get(row.get('Stat'), row.get('Stat',''))
         parts = []
         for name, label in [('Your','Your minutes'),('Tabs','TabsNBA minutes')]:
-            values = [row.get(name+' minutes'),row.get(name+' minutes projection'),row.get(name+' minutes edge %')]
-            if all(finite(value) for value in values):
-                minutes, projection, edge = values
-                edge_label = f'{edge:+.2f}' if round(edge,1)==PLAY_THRESHOLD_PCT and edge!=PLAY_THRESHOLD_PCT else f'{edge:+.1f}'
-                parts.append(f'{label}: {minutes:.1f} min → {projection:.2f} {units}, {edge_label}% {side} projection gap.')
+            minutes, projection = row.get(name+' minutes'), row.get(name+' minutes projection')
+            if finite(minutes) and minutes == 0:
+                parts.append(f'{label}: 0 min · no active projection')
+            elif finite(minutes):
+                estimate = f'{projection:.2f} {units}' if finite(projection) else 'unavailable'
+                parts.append(f'{label}: {minutes:.1f} min → {estimate} · {ev_label(row.get(name+" minutes EV %"))}')
         if len(parts) == 2 and row.get('Minutes flag') != 'Unchecked':
-            summary = ('This bet does not clear 5% projection gap or has zero projected minutes under at least one source. '
-                       if row.get('Minutes flag') == 'MIN' else 'This bet clears 5% projection gap with either minutes source. ')
-            summary += '\n' + '\n'.join(parts)
-            summary += f'\nBlended model: {row["Projected minutes"]:.1f} min → {row["Projected"]:.2f} {units}.'
+            line, odds = row.get('Book line'), row.get(side+' odds')
+            if finite(line) and finite(odds):
+                parts.insert(0, f'{side} {line:g} {row["Stat"]} at {odds:+g}')
+            parts.append(f'Blended model: {row["Projected minutes"]:.1f} min → {row["Projected"]:.2f} {units}'
+                         + (f' · {ev_label(row["EV %"])}' if finite(row.get('EV %')) else ''))
+            summary = '\n'.join(parts)
+        elif len(parts) == 2 and row.get('Minutes EV checked', False):
+            summary = 'Couldn’t verify EV for both rotations.\n' + '\n'.join(parts)
         else:
             summary = 'We need complete, current minutes from both your rotation and TabsNBA to check this bet. Your minutes stay in use where the blend is unavailable.'
         return dict(detail=summary, technical=str(row.get('Minutes detail','')))
@@ -97,14 +113,15 @@ def minutes_popup(row):
     value, edge = row.get('Minutes test projection'), row.get('Minutes test edge %')
     units = {'PTS':'points', 'REB':'rebounds', 'AST':'assists', '3PM':'threes',
              'STL':'steals', 'BLK':'blocks', 'PRA':'points + rebounds + assists'}.get(row.get('Stat'), row.get('Stat', ''))
-    if all(finite(x) for x in (minutes, value, edge)) and side in ('Over', 'Under'):
+    if finite(minutes) and finite(value) and 'Minutes test EV %' in row:
+        outcome = ev_label(row['Minutes test EV %']) if minutes else 'no active projection'
+        summary += f' At {minutes:g} min, the model projects {value:.2f} {units} · {outcome}.'
+    elif all(finite(x) for x in (minutes, value, edge)) and side in ('Over', 'Under'):
         edge_label = f'{edge:.2f}' if round(edge, 1) == PLAY_THRESHOLD_PCT and edge != PLAY_THRESHOLD_PCT else f'{edge:.1f}'.rstrip('0').rstrip('.')
         if edge_label == '-0':
             edge_label = '0'
         summary += (f' If he plays {minutes:g} minutes, we still project {value:.2f} {units}, '
                     f'leaving a {edge_label}% {side} projection gap.')
-        if edge <= PLAY_THRESHOLD_PCT:
-            summary += f' That no longer clears your {PLAY_THRESHOLD_PCT:g}% cutoff.'
         if not has_reference:
             summary += ' The minutes check is still pending.'
     else:

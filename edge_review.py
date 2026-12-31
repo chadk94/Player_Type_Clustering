@@ -9,6 +9,8 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 from sportsbook_lines import PLAY_THRESHOLD_PCT
+from edge_minutes import rotation_ev
+from sportsbook_edges import EV_EPSILON
 from team_threes import exceeds_projected_points
 from sportsbook_injuries import pending_key_players
 
@@ -29,6 +31,7 @@ def unavailable_review(edges):
     out['Robust play']=False;out['Review group']='Unchecked';out['Review flags']='? Unchecked'
     out['Reference minutes']=np.nan;out['Minutes difference']=np.nan;out['Reference source']='Unavailable'
     out['Minutes test minutes']=np.nan
+    out['Minutes test EV %']=np.nan
     out['Rebound trend %']=np.nan
     return out
 
@@ -412,7 +415,7 @@ def directional_injury_review(row, side, pending, team_frames, injury_info):
 
 def assess_edges(edges, final, game, logs, matches, references=None, injury_info=None,
                  injury_stamp=None, as_of=None, passing=None, minutes_cases=None, lookup=None):
-    """Append explanations, scenario means, directional gaps and eligibility only.
+    """Append explanations, scenario means, fixed-price EV, directional gaps and eligibility.
 
 No data source is interpreted as clear when missing. Direction-aware injury
 warnings are a screening rule, not a numerical in/out forecast.
@@ -466,6 +469,7 @@ warnings are a screening rule, not a numerical in/out forecast.
             'Role detail':evidence.get(pid,{}).get('detail','Recent role history unavailable.'),
             'Injury detail':'Current, complete injury report unavailable.',
             'Minutes test minutes':np.nan,'Minutes test projection':np.nan,'Minutes test edge %':np.nan,
+            'Minutes test EV %':np.nan,
             'Recent test projection':np.nan,'Recent test edge %':np.nan,
             'Rebound trend %':np.nan,
             'Combined test projection':np.nan,'Combined test edge %':np.nan,
@@ -493,30 +497,49 @@ warnings are a screening rule, not a numerical in/out forecast.
         if minutes_cases is not None:
             record['Minutes detail']='Waiting for two complete, fresh rotations: yours and TabsNBA. The minutes check is pending.'
             record['Minutes comparison mode']='Both sources'
-            for name in ('Your', 'Tabs'):
-                record.update({name+' minutes':np.nan, name+' minutes projection':np.nan, name+' minutes edge %':np.nan})
+            record['Minutes EV checked']=False
+            sources = ('Your', 'Tabs')
+            samples_by_name = {}
+            for name in sources:
+                record.update({name+' minutes':np.nan, name+' minutes projection':np.nan,
+                               name+' minutes edge %':np.nan, name+' minutes EV %':np.nan})
             for name, key in [('Your','yours'), ('Tabs','tabs')]:
                 case, samples = rotations.get((key, row.Team), (None, {}))
                 sample = samples.get(pid)
-                if sample is None or not np.isfinite(sample[stat]):break
-                value=float(sample[stat]);edge=side_edge(value,row['Book implied total'],side)
+                if sample is None:break
+                samples_by_name[name] = sample
+                try:
+                    value=float(sample.get(stat,np.nan)) if sample['Projected minutes'] else 0.
+                except (TypeError, ValueError):
+                    value=np.nan
+                edge=side_edge(value,row['Book implied total'],side)
                 record.update({name+' minutes':float(sample['Projected minutes']),
                                name+' minutes projection':value,name+' minutes edge %':edge})
                 source_cases.append(case)
             # Complete browser rotations may explicitly label an omitted reserve
             # as a zero-allocation inference. It is a risk, not an unchecked feed.
             inferred_zero = (len(source_cases)==2 and record['Tabs minutes']==0 and
-                sample.get('Tabs minutes basis','').startswith('Assumed 0'))
+                str(samples_by_name['Tabs'].get('Tabs minutes basis','')).startswith('Assumed 0'))
             if len(source_cases)==2 and not saved_minutes and (reference is not None or inferred_zero):
-                worst=min(('Your','Tabs'),key=lambda name:record[name+' minutes edge %'])
-                minutes_ok=all(record[name+' minutes']>0 and round(record[name+' minutes edge %'],2)>PLAY_THRESHOLD_PCT for name in ('Your','Tabs'))
-                record.update({'Minutes flag':'Clear' if minutes_ok else 'MIN',
+                record['Minutes EV checked']=True
+                for name, sample in samples_by_name.items():
+                    if record[name+' minutes'] > 0:
+                        record[name+' minutes EV %'] = rotation_ev(row, side, sample, matches.get(pid))
+                # A DNP has no modeled win probability. Never price it as an Under win.
+                zero = [s for s in sources if record[s+' minutes'] == 0]
+                priced = [s for s in sources if np.isfinite(record[s+' minutes EV %'])]
+                worst = zero[0] if zero else min(priced, key=lambda s: record[s+' minutes EV %'], default='Your')
+                if zero or any(record[s+' minutes EV %'] < -EV_EPSILON for s in priced):
+                    record['Minutes flag'] = 'MIN'
+                elif len(priced) == 2:
+                    record['Minutes flag'] = 'Clear'
+                record.update({'Minutes test EV %':record[worst+' minutes EV %'],
                     'Minutes test minutes':record[worst+' minutes'],
                     'Minutes test projection':record[worst+' minutes projection'],
                     'Minutes test edge %':record[worst+' minutes edge %']})
-                record['Minutes detail']=('Recalculate the full team separately with your rotation and TabsNBA’s rotation, '
-                    'using the same player rates, opponent effects and market lines. Team targets and normalized archetype allocation are recalculated normally. '
-                    'Both sources must leave more than 5% directional projection gap and have the player active. No extra ±3-minute stress is added.')
+                record['Minutes detail']=('Each full rotation uses the same side, line, price and probability model. '
+                    'Team targets and player shares are recalculated for each rotation. '
+                    'Negative EV or zero minutes under either source triggers minutes risk. Pushes return the stake.')
                 if inferred_zero:
                     record['Minutes detail']+=' Tabs does not list this player in its complete 240-minute rotation; zero is an allocation assumption, not an OUT designation.'
             else:
@@ -527,11 +550,14 @@ warnings are a screening rule, not a numerical in/out forecast.
             try:
                 minute_case=rebalance_minutes(team,pid,target)
                 tested=scenario_projection(team,minute_case)
-                value=float(tested.loc[tested.PLAYER_ID.eq(pid),stat].iloc[0])
+                sample=tested.loc[tested.PLAYER_ID.eq(pid)].iloc[0]
+                value=float(sample[stat])
                 edge=side_edge(value,row['Book implied total'],side)
-                record.update({'Minutes test minutes':target,'Minutes test projection':value,'Minutes test edge %':edge})
-                adverse_diff=(row['Projected minutes']-float(reference.minutes))*(1 if side=='Over' else -1) if reference is not None else 0.
-                record['Minutes flag']='MIN' if edge<=PLAY_THRESHOLD_PCT or adverse_diff>=CONFIG['minutes_disagreement'] else ('Clear' if reference is not None else 'Unchecked')
+                ev=rotation_ev(row,side,sample,matches.get(pid)) if target>0 else np.nan
+                record.update({'Minutes test minutes':target,'Minutes test projection':value,'Minutes test edge %':edge,'Minutes test EV %':ev})
+                if reference is not None:
+                    if target==0 or ev < -EV_EPSILON:record['Minutes flag']='MIN'
+                    elif np.isfinite(ev):record['Minutes flag']='Clear'
                 record['Minutes detail']+=f'\nTest at {target:g} min: {value:.2f} {row.Stat}, {edge:+.1f}% {side} projection gap. Other active minutes redistribute proportionally to total 240, capped at 48; excluded players stay out.'
                 if reference is None:record['Minutes detail']+=' Independent comparison still unchecked.'
             except (ValueError,KeyError,IndexError):record['Minutes detail']+=' Complete rotation test unavailable.'
@@ -615,6 +641,10 @@ warnings are a screening rule, not a numerical in/out forecast.
             record['Injury flag']='Clear';record['Injury detail']='Both teams have complete, recent reports; no adverse availability warning under the direction-aware rules.'
         if informational:record['Injury detail']+='\n'+'\n'.join(informational)
         gaps=[side_edge(row.Projected,row['Book implied total'],side),record['Minutes test edge %'],record['Recent test edge %'],record['Combined test edge %']]
+        if minutes_cases is not None:
+            # The lowest EV and the lowest mean gap need not come from the same rotation.
+            # Keep the stricter More robust screen independent of the orange badge.
+            gaps.extend(record[s+' minutes edge %'] for s in sources)
         robust=(row.Play in ('Over','Under') and reference is not None and covered and injury_ok
                 and (minutes_cases is None or (len(source_cases)==2 and record['Minutes flag']=='Clear'))
                 and np.isfinite(gaps).all() and min(round(g,2) for g in gaps)>PLAY_THRESHOLD_PCT

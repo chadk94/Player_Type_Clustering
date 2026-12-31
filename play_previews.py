@@ -176,10 +176,10 @@ def recheck_saved_plays(picks, load_frames, review, api_key, forecasts, probabil
             for _, row in reviewed.iterrows():
                 badges, personal = review_badges(row)
                 if not isfinite(row['Book implied total']):
-                    # Without the original paired market, a failed gap test isn't evidence of risk.
-                    badges = [b for b in badges if b['color'] not in ('minutes','role','tabs')]
+                    # The saved side and price suffice for minutes EV. Gap checks need the paired market.
+                    badges = [b for b in badges if b['color'] not in ('role','tabs')]
                     badges.append(dict(label='Price checks pending', color='unchecked',
-                        detail='No matching saved market for this price. Minutes, role and Tabs gaps are unavailable.'))
+                        detail='No matching saved market for this price. Role and Tabs gaps are unavailable.'))
                 blowout, volatility = minutes_badges(row, context, history, label)
                 result[row.pick_id] = dict(at=int(now.timestamp()*1000), odds=row[row.Play+' odds'],
                     warnings=warning_snapshot([*personal, volatility, *badges, blowout]))

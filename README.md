@@ -672,8 +672,8 @@ qualify. Disable it to inspect the remaining comparisons, including negative-EV 
 Projection gap is secondary and does not qualify or rank these plays. The existing
 minutes, role, injury and Tabs checks are retained: More robust plays requires a
 positive-EV main pick plus the existing 5% projection-gap stress tests and Tabs agreement.
-Good-to minutes retains its existing 5% projection-gap sensitivity calculation;
-it can be blank for a positive-EV play that does not pass that separate check.
+Minutes risk is checked at the selected price under each full rotation.
+The separate projection-gap tests still apply to the More robust filter.
 CSV downloads include quote timestamps and matchup sample coverage.
 
 Steals and blocks Unders require American odds of **−160 or better** at the
@@ -683,14 +683,16 @@ An available Over for the same prop can still be evaluated. Player vs Opponent r
 and quote and leaves the edge and play blank for these excluded Unders.
 
 **Good-to minutes** shows the lowest minutes an Over can fall to, or the highest
-minutes an Under can rise to, while its displayed edge stays strictly above 5%.
+minutes an Under can rise to, while expected value stays strictly positive at the original line and odds.
 **Minutes cushion** is the distance from the player's projected minutes. Both
 columns are sortable and included in the game CSV. A dash means the row has no
 qualifying play or its cutoff could not be verified. Each scenario changes only
 this player's minutes, holding prices, matchup rates and teammate minutes fixed.
 It recalculates team shares, including separate offensive and defensive rebound
 allocations, and adds the recalculated components for PRA. The cutoff uses the
-first loss of the edge on the half-minute grid from 0.5 through 48. Exact saved
+same probability model as the ranking, including the scoring mix for points and
+pushes on whole lines. It stops before the first break-even, negative or unverified
+result on the half-minute grid from 0.5 through 48. Exact saved
 minutes also qualify as a starting point. DNP and overtime are outside the range.
 
 Game buttons include future sportsbook events that match the selected date's
@@ -1783,7 +1785,7 @@ line comparison; the attempt-based matchup rating is unchanged. Public logs are
 indexed once per dashboard data snapshot with no extra network requests. Projections,
 probabilities, edge ordering, the More robust filter and saved plays are unchanged.
 Selecting **More robust plays** reviews all verified upcoming games for the selected
-date and sportsbook and shows one table, grouped by each player's strongest Edge %.
+date and sportsbook and shows one table, grouped by each player's strongest EV.
 The full-slate count stays visible before player/stat/direction filters; game labels,
 Lo/Med/Hi saves and full-projection cards retain their original event identity.
 **Slate coverage and review details** lists per-game counts and unfinished checks;
@@ -1791,9 +1793,9 @@ failed feeds, blocked rotations and absent quotes are reported, never counted as
 Other review views keep the single-game selector. The full slate is loaded only when
 the robust view is selected, reusing cached quotes and calculations. Main projections,
 probabilities and review thresholds are unchanged.
-The gray **Minutes unverified** badge explains when a complete source rotation is missing.
-The minutes popup shows the source-only projections and remaining directional edges;
-the full-rotation calculation sits under **Technical details**.
+The gray **Minutes unverified** badge explains when rotation or price data is incomplete.
+The minutes popup shows the source-only projections and their EV at the original odds.
+The full-rotation calculation sits under **Technical details**.
 Injury popups group names by status and team, with one explanation per type of risk.
 Own-player, opponent, teammate-absence, and possible-return risks remain separate so grouping
 does not blur their different effects on an Over or Under.
@@ -1845,9 +1847,11 @@ does not blur their different effects on an Over or Under.
   Saved user minutes are never overwritten. Source-only scenarios preserve the user's full
   rotation and TabsNBA's full rotation separately; rebuild incoming players from their real
   baseline rather than dividing a zero-minute projection.
-  The orange flag now means either source leaves 5% directional edge or less, or excludes
-  the player. It no longer adds the previous three-minute stress or flags a disagreement
-  solely for being large. The popup shows both projections, both edges and the blended mean.
+  The orange flag means either rotation gives negative EV at the quoted price or
+  assigns zero minutes. Exactly break-even does not trigger the warning. A zero-minute
+  assignment gets no win probability, even on Unders. The popup compares both
+  projections and their EV with the blended model. These full-rotation results can
+  differ from the single-player Good-to minutes check.
 - **Role:** require at least three recent and five preceding appearances, with 45/60 minimum
   minutes. Compare up to five recent with ten preceding games. Points use 2PA, 3PA and FTA at
   fixed shooting conversion; threes use 3PA; assists use the current 50/50 potential-assist / pass
@@ -1927,8 +1931,9 @@ does not blur their different effects on an Over or Under.
   of the notification scope. Full verified alternative rotations are not yet supplied by
   the feed, so no numerical in/out projection is fabricated. No projections, PRA,
   probabilities, EV or original edge rankings change.
-- **More robust:** the blended play, both source rotations, role-only, and both source-plus-role scenarios
-  must all retain an edge strictly greater than 5%, rounded consistently to two decimal places.
+- **More robust:** the blended play must have positive EV and pass the minutes risk check.
+  The blended play, both source rotations, role-only, and both source-plus-role scenarios
+  must all retain a directional projection gap strictly greater than 5%, rounded consistently to two decimal places.
   Missing/stale sources, incomplete reports or adverse availability warnings prevent qualification.
   Passing this filter is not a calibrated win-confidence rating or demonstrated profitable rule.
 

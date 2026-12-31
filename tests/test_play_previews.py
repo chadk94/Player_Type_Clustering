@@ -80,7 +80,8 @@ class PreviewTests(TestCase):
             last_update=self.now.isoformat(),outcomes=[dict(name=side,description='Example',point=5.5,
             price=-110) for side in ('Over','Under')])])])
         review=Mock(side_effect=lambda rows,*args,**kw:rows.assign(**{'Injury flag':['Q','Clear'],
-            'Injury detail':['Teammate may sit',''], 'Role flag':['ROLE','ROLE']}))
+            'Injury detail':['Teammate may sit',''], 'Role flag':['ROLE','ROLE'],
+            'Minutes flag':['Clear','MIN']}))
         with patch('play_previews.cached_feed',return_value=prices), patch('sportsbook_lines.read_feed') as paid:
             result=recheck_saved_plays(picks,frames,review,'test',None,{},self.now)
         paid.assert_not_called()
@@ -91,7 +92,7 @@ class PreviewTests(TestCase):
         self.assertEqual(set(result),{'a','b'})
         self.assertIn('Q',[b['label'] for b in result['a']['warnings']])
         self.assertIn('ROLE',[b['label'] for b in result['a']['warnings']])
-        self.assertEqual([b['label'] for b in result['b']['warnings']],['Price checks pending'])
+        self.assertEqual([b['label'] for b in result['b']['warnings']],['Minutes risk','Price checks pending'])
 
     def test_empty_prices_get_schedule_only_and_starter_source(self):
         with patch('play_previews.cached_feed',return_value=None):
