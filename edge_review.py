@@ -7,6 +7,7 @@ redistribution is a sensitivity test, not a prediction of the coach's rotation.
 import json
 from pathlib import Path
 import numpy as np
+import rebound_assignments as assignments
 import pandas as pd
 from sportsbook_lines import PLAY_THRESHOLD_PCT
 from edge_minutes import rotation_ev
@@ -110,7 +111,10 @@ recomputed frames instead (see assess_edges).
     points=allocate('PTS','Pre-market PTS','Market team total')
     assists=allocate('AST','Pre-team AST','Team AST target')
     if len(target_values('Team REB target')):
-        rebounds=allocate('OREB','Pre-team OREB','Team OREB target')+allocate('DREB','Pre-team DREB','Team DREB target')
+        dreb=allocate('DREB','Pre-team DREB','Team DREB target')
+        rebounds=allocate('OREB','Pre-team OREB','Team OREB target')+assignments.allocate(out,dreb,scale)
+    elif assignments.RATE in out:
+        rebounds=production('OREB')*scale+assignments.allocate(out,production(assignments.RAW)*scale,scale)
     else:rebounds=production('REB')*scale
     threes=production('FG3M')*scale*weights('FG3A')
     targets=target_values('Candidate team 3PA')

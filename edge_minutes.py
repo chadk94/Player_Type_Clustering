@@ -1,5 +1,6 @@
 """How far a single player's minutes can move while a posted play still qualifies."""
 import numpy as np
+import rebound_assignments as assignments
 import pandas as pd
 
 from points_probability import points_scenario_tails, PROBABILITY_COLUMNS
@@ -30,8 +31,11 @@ def _minutes_projections(team, index, minutes):
     points = allocate('PTS', 'Pre-market PTS', 'Market team total')
     assists = allocate('AST', 'Pre-team AST', 'Team AST target')[:, index]
     if pd.notna(player.get('Team REB target')):
+        dreb = allocate('DREB', 'Pre-team DREB', 'Team DREB target')
         rebounds = (allocate('OREB', 'Pre-team OREB', 'Team OREB target')[:, index]
-                    + allocate('DREB', 'Pre-team DREB', 'Team DREB target')[:, index])
+                    + assignments.allocate(team, dreb, scale)[:, index])
+    elif assignments.RATE in team:
+        rebounds = scaled('OREB')[:, index] + assignments.allocate(team, scaled(assignments.RAW), scale)[:, index]
     else:
         rebounds = scaled('REB')[:, index]
 

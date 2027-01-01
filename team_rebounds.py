@@ -1,6 +1,7 @@
 """Credited rebound pools with separately normalized offensive/defensive shares."""
 import numpy as np
 import pandas as pd
+import rebound_assignments as assignments
 
 LINEUP_WEIGHT = 0.50
 
@@ -130,6 +131,10 @@ def apply_team_rebounds(projections, point_targets, own, allowed, opponents, *, 
     for stat in ['OREB', 'DREB', 'REB']:
         result[f'Pre-team {stat}'] = result[stat]
     result['Pre-rebound PRA'] = result.PRA
+    if assignments.RAW in result:
+        result['Pre-team DREB'] = result[assignments.RAW]
+        result['Pre-team REB'] = result.OREB + result[assignments.RAW]
+        result['Pre-rebound PRA'] = result.PTS + result.AST + result['Pre-team REB']
     for field in REBOUND_METADATA[4:]:
         result[field] = 1. if field.endswith('factor') else np.nan
     summaries, issues = [], []
@@ -153,6 +158,9 @@ def apply_team_rebounds(projections, point_targets, own, allowed, opponents, *, 
                 raise ValueError('Incomplete player rebound/points/assist coverage')
             if not np.allclose(active.REB, active.OREB + active.DREB):
                 raise ValueError('Player rebound components do not match')
+            if assignments.RAW in active:
+                # Start from the original matchup weights, even on a repeated preview.
+                active = active.assign(DREB=active[assignments.RAW], REB=active['Pre-team REB'])
             totals = active[['OREB', 'DREB']].sum()
             if totals.le(0).any():
                 raise ValueError('No positive rebound production to allocate')
@@ -160,7 +168,14 @@ def apply_team_rebounds(projections, point_targets, own, allowed, opponents, *, 
             for stat in ['OREB', 'DREB']:
                 target = targets.loc[team, f'Team {stat} target']
                 shares = active[stat] / totals[stat]
-                result.loc[mask, stat] = shares * target
+                values = shares * target
+                if stat == 'DREB' and assignments.RATE in active:
+                    updated = assignments.allocate(active, values.to_numpy(float))
+                    result.loc[mask, assignments.CHANGE] = updated - values.to_numpy(float)
+                    if target > 0:
+                        shares = updated / target
+                    values = updated
+                result.loc[mask, stat] = values
                 result.loc[mask, f'Team {stat} factor'] = target / totals[stat]
                 result.loc[mask, f'{stat} share'] = shares
             result.loc[mask, 'REB'] = result.loc[mask, 'OREB'] + result.loc[mask, 'DREB']

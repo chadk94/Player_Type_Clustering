@@ -6,6 +6,7 @@ from edge_precompute import IdleEdges, saved_game_inputs, yield_to_dashboard
 from background_feed import BackgroundFeed
 from injury_audio import voice_clip
 import steal_calibration
+import rebound_assignments as assignments
 from steal_deflections import StealDeflectionFeed, POLICY_VERSION as STEAL_POLICY_VERSION
 from block_history import prior_samples as block_prior_samples, POLICY_VERSION as BLOCK_POLICY_VERSION
 from pathlib import Path
@@ -1084,6 +1085,8 @@ def _render_team_projections(ui, team_rates, game_frames, approved_bundle=None, 
     if result is None:
         return
     base, before, final = result
+    for message in assignments.descriptions(final):
+        ui.caption(message + ' · Team rebound totals held fixed.')
     order = [game['Away'], game['Home']]
     totals, breakdown, issues = team_projection_tables(base, before, final, order)
     for issue in issues:
@@ -1513,6 +1516,7 @@ def render_live_dashboard(ui, roster):
                 game_roster = game_roster_on(pd.Timestamp(start).tz_convert(roles.EAST).date())
                 labeled, effective = roles.apply_roles(base, game_roster, changes)
                 before = apply_matchup(labeled.assign(Opponent=opponents), effective, teams, prior_effects, current_effects)
+                before = assignments.attach(before, approved_bundle, away, home, start)
                 if len(matchup_frame_cache) >= 96:
                     del matchup_frame_cache[next(iter(matchup_frame_cache))]
                 matchup_frame_cache[key] = base, before
@@ -1646,6 +1650,9 @@ def render_live_dashboard(ui, roster):
                 return apply_matchup(labeled, effective, teams, prior_effects, current_effects, opponent)
             if flag_key in st.session_state:
                 adjusted = custom_matchup(baseline)
+                if adjusted_on and assignments.RATE in team_matchups:
+                    edited = assignments.replace_player(team_matchups, adjusted, player_id)
+                    adjusted = edited.loc[edited.PLAYER_ID.eq(player_id)]
             else:
                 adjusted = team_matchups.loc[team_matchups.PLAYER_ID.eq(player_id)]
             row = adjusted.iloc[0]
@@ -1753,6 +1760,9 @@ def render_live_dashboard(ui, roster):
             final_player = (adjusted if adjusted_on else baseline).iloc[0].copy()
             final_player['PTS'] = float(preview.loc[preview.Stat.eq('PTS'), 'Projected'].iloc[0])
             final_player['Opponent'] = opponent
+            if adjusted_on:
+                for message in assignments.descriptions(adjusted):
+                    ui.caption(message + ' · Team rebound totals held fixed.')
             with ui.expander('Personal fouls probability'):
                 foul_line = ui.number_input('Your fouls line', min_value=0., max_value=6., value=None,
                     step=.5, key=f'foul_line_{player_id}_{opponent}', placeholder='Enter a whole or half foul')
@@ -1786,7 +1796,9 @@ def render_live_dashboard(ui, roster):
                         if column in recent_source:
                             recent_source.loc[recent_source.PLAYER_ID.eq(player_id),column] = baseline.iloc[0][column]
                     if adjusted_on:
-                        recent_source = custom_matchup(recent_source)
+                        recent_source = (edited if assignments.RATE in team_matchups and flag_key in st.session_state
+                                         else team_matchups if assignments.RATE in team_matchups
+                                         else custom_matchup(recent_source))
                 recent = recent_role_comparison(recent_source, player_roster, players, logs, SEASON,
                                                 matched_players=matched_players if player_day == today else None)
                 comparison = add_recent_columns(comparison, recent, player_id)
@@ -2361,6 +2373,7 @@ def render_live_dashboard(ui, roster):
             labeled, effective = roles.apply_roles(base, current, changes)
             opponents = base.Team.map({a:h, h:a})
             before = apply_matchup(labeled.assign(Opponent=opponents), effective, teams, prior_effects, current_effects)
+            before = assignments.attach(before, approved_bundle, a, h, case.tip)
             frames[side] = base, before, before
         # Match exactly once. Both alternatives use the same line or both stay uncalibrated.
         api_key = get_odds_api_key()
