@@ -11,7 +11,7 @@ BASE = f'{ESPN}/site/v2/sports/basketball/nba/'
 ET = ZoneInfo('America/New_York')
 
 
-def recent_boxes(through, history, fetch=fetch_json, days=10, verified=None):
+def recent_boxes(through, history, fetch=fetch_json, days=14, verified=None):
     """Check recent finals independently. Retain old games on partial outages."""
     year = through.year + (through.month >= 9)
     dates = [through - timedelta(days=i) for i in range(days)]
@@ -28,6 +28,15 @@ def recent_boxes(through, history, fetch=fetch_json, days=10, verified=None):
         count = known.groupby('GAME_ID').size()
         complete = set(count.index[count.eq(checked.groupby('GAME_ID').size().reindex(count.index))])
 
+    missing_days = set()
+    known_games = set(history.GAME_ID) if not history.empty else set()
+
+    def finish(frame):
+        # Failed events never enter the row denominator. Report them separately
+        # so a mostly complete slate cannot hide a missing game.
+        frame.attrs['incomplete_days'] = sorted(missing_days)
+        return frame
+
     def slate(day):
         try:
             events = fetch(BASE + 'scoreboard?dates=' + day.strftime('%Y%m%d') + '&limit=100')['events']
@@ -35,6 +44,7 @@ def recent_boxes(through, history, fetch=fetch_json, days=10, verified=None):
                     and e['competitions'][0]['status']['type']['completed'] is True
                     and e['competitions'][0]['status']['type']['name'].startswith('STATUS_FINAL')]
         except Exception as exc:
+            missing_days.add(day.isoformat())
             print(f'::warning::{day} scoreboard unavailable ({type(exc).__name__})')
             return []
 
@@ -46,6 +56,8 @@ def recent_boxes(through, history, fetch=fetch_json, days=10, verified=None):
                 raise ValueError('Unexpected game date')
             return rows
         except Exception as exc:
+            if gid not in known_games:
+                missing_days.add(day.isoformat())
             print(f'::warning::{day} game {gid} unavailable ({type(exc).__name__})')
             return []
 
@@ -53,7 +65,7 @@ def recent_boxes(through, history, fetch=fetch_json, days=10, verified=None):
         games = {gid: day for result in pool.map(slate, dates) for gid, day in result}
         pending = [(gid, day) for gid, day in games.items() if gid not in complete or day == through]
         if games and not pending:
-            return history.copy()
+            return finish(history.copy())
         rows = [row for result in pool.map(game, pending) for row in result]
     if not rows:
         raise ValueError('No fresh regular-season boxes in the review window')
@@ -62,4 +74,4 @@ def recent_boxes(through, history, fetch=fetch_json, days=10, verified=None):
         fresh = pd.concat([history[~history.GAME_ID.isin(fresh.GAME_ID)], fresh], ignore_index=True)
     if fresh.duplicated(['GAME_ID','ESPN_PLAYER_ID']).any():
         raise ValueError('Ambiguous box identities')
-    return fresh
+    return finish(fresh)

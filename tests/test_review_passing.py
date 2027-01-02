@@ -15,6 +15,30 @@ from test_edge_review import NOW, GAME, logs, raw_team, finalized, edge, referen
 
 
 class ReviewPassingTests(TestCase):
+    def test_queen_offline_recovery_after_three_recent_games_were_missing(self):
+        archive = archived_review_passing('2026-27')
+        games = archive[archive.PLAYER_ID.eq(1642852) & archive.GAME_DATE.le('2026-12-31')].copy()
+        self.assertEqual(len(games), 36)
+        self.assertEqual(games.tail(3).GAME_DATE.tolist(), ['2026-12-28','2026-12-30','2026-12-31'])
+        self.assertEqual(games.tail(3).POTENTIAL_AST.tolist(), [7,9,6])
+        self.assertEqual(games.tail(3).PASSES_MADE.tolist(), [26,38,52])
+        boxes = games[['GAME_ID','MIN','AST']].assign(
+            ESPN_PLAYER_ID='4869780', GAME_DATE=games.GAME_DATE+'T18:00Z')
+        boxes.loc[boxes.GAME_ID.eq('401910232'),'GAME_DATE'] = '2027-01-01T01:00Z'
+        matches={1642852:pd.Series(dict(ESPN_PLAYER_ID='4869780'))}
+        stale=games.iloc[:-3]
+        missing=passing_role_evidence(boxes,1642852,5,stale)
+        self.assertIn('2 of 5 recent games',missing['passing_detail'])
+        self.assertNotIn('AST',missing['ratios'])
+        for remote,local in [(stale,games),(games,stale),(None,games)]:
+            with patch('edge_review_sources.archived_review_passing',return_value=local):
+                read=Mock(return_value={})
+                rows=review_passing('2026-27',boxes,matches,read,backup=remote)
+                read.assert_not_called()
+            evidence=passing_role_evidence(boxes,1642852,5,rows)
+            self.assertIn('5 of 5 recent games and 10 of 10 preceding games (36 of 36 season games)',evidence['passing_detail'])
+            self.assertIn('AST',evidence['ratios'])
+
     def test_brunson_needs_the_verified_utah_game_even_when_tracking_is_available(self):
         archive = archived_review_passing('2026-27')
         games = archive[archive.PLAYER_ID.eq(1628973) & archive.GAME_DATE.le('2026-12-27')].copy()

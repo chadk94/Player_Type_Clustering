@@ -72,6 +72,14 @@ class IdleEdgeTests(TestCase):
         pd.testing.assert_frame_equal(game_references(refs, GAME), selected)
         self.assertEqual(refs.attrs['incomplete_teams'], ['ATL','BOS'])
 
+    def test_review_refresh_retries_cold_or_lagging_sources_sooner(self):
+        early = datetime(2027,1,2,3,tzinfo=timezone.utc)
+        late = early+timedelta(hours=12)
+        archive = pd.DataFrame({'GAME_DATE':['2026-12-31']})
+        self.assertEqual(dashboard.review_backup_interval(None, late),60)
+        self.assertEqual(dashboard.review_backup_interval(archive, early),600)
+        self.assertEqual(dashboard.review_backup_interval(archive, late),120)
+
     def test_idle_sources_never_start_network_checks(self):
         boxes = pd.DataFrame([dict(ESPN_PLAYER_ID='99', GAME_ID='g', GAME_DATE='2026-11-15', MIN=30, AST=2)])
         injury, passing, backup = Mock(), Mock(), Mock()

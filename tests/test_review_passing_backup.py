@@ -9,7 +9,7 @@ from unittest.mock import Mock, patch
 import pandas as pd
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'integrations'))
-from publish_review_passing import refresh, retry_days
+from publish_review_passing import refresh, retry_days, check_live_source
 from edge_review_sources import (PASSING_ARCHIVE_COLUMNS, decode_passing_archive, review_backup_status,
                                  fetch_review_backup, matched_review_boxes, review_passing)
 
@@ -54,6 +54,39 @@ class ReviewBackupTests(unittest.TestCase):
             updated, weak = refresh(SEASON, DAY, self.boxes, self.cached, self.seed, fetch)
             pd.testing.assert_frame_equal(updated, self.cached)
             self.assertEqual(weak, ['2026-12-22'])
+
+    def test_live_check_cannot_pass_using_an_old_snapshot(self):
+        self.assertFalse(check_live_source(SEASON,self.boxes,Mock(side_effect=TimeoutError)))
+        self.assertFalse(check_live_source(SEASON,self.boxes,Mock(return_value=self.table.assign(AST=23))))
+        self.assertTrue(check_live_source(SEASON,self.boxes,Mock(return_value=self.table)))
+
+    def test_serial_retry_after_timeout_retains_other_records(self):
+        slow = Mock(return_value=self.table)
+        result, weak = refresh(SEASON, DAY, self.boxes, self.cached, self.seed,
+                               Mock(side_effect=TimeoutError), slow_fetch=slow)
+        slow.assert_called_once_with(SEASON, DAY)
+        self.assertEqual(weak, [])
+        self.assertEqual(result.PLAYER_ID.tolist(), [1,2,3])
+        slow.reset_mock()
+        refresh(SEASON, DAY, self.boxes, result, self.seed, Mock(), slow_fetch=slow)
+        slow.assert_not_called()
+
+    def test_partial_retry_never_replaces_first_verified_rows(self):
+        first = self.table.rename(index={3:2})
+        late = pd.concat([first.assign(PASSES_MADE=777), self.table])
+        for table, expected in [(late,[1,2,3]), (late.assign(AST=33),[1,2])]:
+            updated, _ = refresh(SEASON, DAY, self.boxes, self.seed, self.seed,
+                                 Mock(return_value=first), slow_fetch=Mock(return_value=table))
+            self.assertEqual(updated.PLAYER_ID.tolist(),expected)
+            self.assertTrue(updated.PASSES_MADE.eq(55).all())
+
+    def test_two_weeks_of_outage_recover_in_one_run_even_with_old_gaps(self):
+        dates = pd.date_range(end=DAY, periods=19)
+        boxes = pd.concat([self.boxes.iloc[[2]].assign(day=d.date().isoformat(), GAME_ID=str(i))
+                           for i,d in enumerate(dates)])
+        updated, weak = refresh(SEASON, DAY, boxes, self.seed, self.seed, Mock(return_value=self.table))
+        self.assertTrue(set(dates[-14:].strftime('%Y-%m-%d')) <= set(updated.GAME_DATE))
+        self.assertEqual(weak, [])
 
     def test_older_partial_days_do_not_starve(self):
         days = [f'2026-12-{i:02}' for i in range(1, 21)]
@@ -128,6 +161,18 @@ class IndependentInputTests(unittest.TestCase):
             self.assertEqual(result.MIN.tolist(),[27])
             with self.assertRaises(ValueError):
                 recent_boxes(date(2026,12,21),pd.DataFrame(),fetch,days=1)
+
+    def test_missing_final_visible_even_when_every_loaded_box_is_covered(self):
+        from review_boxes import recent_boxes
+        games=[dict(id=k, competitions=[dict(status=dict(type=dict(completed=True, name='STATUS_FINAL')))])
+               for k in ['123','456']]
+        def box(data,year,gid):
+            if gid=='456': raise ValueError('Test incomplete box')
+            return [dict(GAME_ID=gid,ESPN_PLAYER_ID='99', GAME_DATE='2026-12-23T01:00Z',MIN=30)]
+        with patch('review_boxes.verified_box',side_effect=box):
+            result=recent_boxes(DAY,pd.DataFrame(),Mock(return_value={'events':games}),days=1)
+        self.assertEqual(result.attrs['incomplete_days'],['2026-12-22'])
+        self.assertEqual(result.GAME_ID.tolist(),['123'])
 
     def test_refresh_replaces_stale_game_and_preserves_unavailable_game(self):
         from review_boxes import recent_boxes

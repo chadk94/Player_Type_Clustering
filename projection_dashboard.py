@@ -117,11 +117,20 @@ def review_backup_feed(season):
     return BackgroundFeed()
 
 
+def review_backup_interval(backup, checked_at):
+    """Retry a cold or lagging review source sooner without blocking a render."""
+    if backup is None or backup.empty:
+        return 60
+    today = checked_at.astimezone(ZoneInfo('America/New_York')).date()
+    last = datetime.fromisoformat(backup.GAME_DATE.max()).date()
+    return 120 if (today-last).days > 1 else 600
+
+
 def review_backup(season, *, cached_only=False):
     feed = review_backup_feed(season)
     if cached_only:
         return feed.peek()
-    return feed.read(partial(fetch_review_backup, season), refresh_after=600).value
+    return feed.read(partial(fetch_review_backup, season), refresh_after=review_backup_interval).value
 
 
 @st.cache_resource
@@ -2249,7 +2258,9 @@ def render_live_dashboard(ui, roster):
                     ui.caption('Volatility flags are unavailable until the private NBA minutes connection supplies recent forecast history.')
                 ui.caption('🟢 History +: recent results support the pick · 🔴 History −: recent results oppose it. Informational only; projections and filters are unchanged.')
                 ui.caption('🟢 Tabs agrees: more than 5% projection gap on our side · 🟡 Tabs disagrees: more than 5% against · Gray Tabs neutral: within ±5%. Tabs checks use the price-adjusted market projection. More robust requires green plus the existing checks. Missing data shows no Tabs flag; our projections and rankings stay unchanged.')
-                if ui.button('Refresh review checks',key='edges_review_refresh',help='Read any completed background minutes and passing updates. Your model projections stay unchanged.'):
+                if ui.button('Refresh review checks', key='edges_review_refresh',
+                             on_click=review_backup_feed(SEASON).invalidate,
+                             help='Recheck the passing backup and read completed minutes updates. Your model projections stay unchanged.'):
                     prepared.jobs.clear()
                     review_cache.clear()
                     rotation_plan_cache.clear()

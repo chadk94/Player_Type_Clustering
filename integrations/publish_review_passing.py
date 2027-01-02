@@ -1,7 +1,8 @@
 """Refresh only the public passing checkpoint, after the final boxes have been verified."""
 import argparse
 from concurrent.futures import ThreadPoolExecutor
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
+from functools import partial
 import gzip
 import hashlib
 import json
@@ -27,7 +28,7 @@ def retry_days(missing, through):
     return days[-3:] + (older[start:] + older[:start])[:3]
 
 
-def refresh(season, through, boxes, prior, cached, fetch=fetch_passing_day):
+def refresh(season, through, boxes, prior, cached, fetch=fetch_passing_day, *, slow_fetch=None):
     """Keep history on failure. Revalidate every candidate against the current box."""
     def checked(frame):
         return reconcile_passing(frame, boxes)[PASSING_ARCHIVE_COLUMNS]
@@ -37,17 +38,37 @@ def refresh(season, through, boxes, prior, cached, fetch=fetch_passing_day):
     verified = pd.concat([checked(prior), checked(cached)], ignore_index=True).drop_duplicates(KEY)
     missing = boxes.loc[~pd.MultiIndex.from_frame(boxes[KEY]).isin(pd.MultiIndex.from_frame(verified[KEY]))]
 
-    def retry(day):
+    def retry(day, loader=fetch):
         try:
-            table = fetch(season, date.fromisoformat(day))
+            table = loader(season, date.fromisoformat(day))
             return checked_passing_day(missing.loc[missing.day.eq(day)], table)
         except Exception as exc:
             print(f'{day}: retry unavailable ({type(exc).__name__}), keeping verified history')
             return None
 
+    # A prolonged outage can leave several consecutive slates completely absent.
+    # Cover the last two weeks first, even when old partial dates consume the rotation.
+    dates = retry_days(missing.day, through)
+    recent_cutoff = (through - timedelta(days=13)).isoformat()
+    dates += sorted(set(missing.loc[missing.day.ge(recent_cutoff), 'day']) - set(dates), reverse=True)
     with ThreadPoolExecutor(max_workers=3) as pool:
-        recovered = [part for part in pool.map(retry, retry_days(missing.day, through))
+        recovered = [part for part in pool.map(retry, dates)
                      if part is not None and not part.empty]
+    # The dashboard uses a short request timeout. The background publisher can
+    # afford a separate, serialized pass after timeouts and partial responses.
+    if slow_fetch is not None and dates:
+        received = pd.concat([verified, *recovered], ignore_index=True)
+        checked_keys = pd.MultiIndex.from_frame(received[KEY])
+        remaining = missing.loc[~pd.MultiIndex.from_frame(missing[KEY]).isin(checked_keys)]
+        for day in sorted(set(remaining.day) & set(dates), reverse=True)[:5]:
+            if day < recent_cutoff:
+                break
+            part = retry(day, slow_fetch)
+            if part is None or part.empty:
+                print(f'::warning::{day} missing passing records after both attempts')
+                continue
+            # A partial retry must never replace a previously verified row.
+            recovered.append(part.loc[~pd.MultiIndex.from_frame(part[KEY]).isin(checked_keys)])
     # Existing records survive partial season inputs. The dashboard independently
     # rejects even a previously published row if its current box no longer agrees.
     merged = pd.concat([prior, verified, *recovered], ignore_index=True).drop_duplicates(KEY, keep='last')
@@ -61,7 +82,21 @@ def refresh(season, through, boxes, prior, cached, fetch=fetch_passing_day):
     return merged, [day for day, count in recent.items() if coverage[day] < .9 * count]
 
 
-def publish(directory, through, cache=CACHE, fetch=fetch_passing_day, *, independent=False):
+def check_live_source(season, boxes, fetch):
+    """A current archive can mask an unreachable source. Probe it on deployment."""
+    day = boxes.day.max()
+    group = boxes[boxes.day.eq(day)]
+    try:
+        matched = checked_passing_day(group, fetch(season, date.fromisoformat(day)))
+    except Exception as exc:
+        print(f'::warning::NBA live passing check for {day} unavailable ({type(exc).__name__})')
+        return False
+    level = 'notice' if len(matched) else 'warning'
+    print(f'::{level}::NBA live passing check for {day} verified {len(matched)}/{len(group)} rows')
+    return not matched.empty
+
+
+def publish(directory, through, cache=CACHE, fetch=fetch_passing_day, *, independent=False, check_source=False):
     year = through.year + (through.month >= 9)
     season = f'{year-1}-{year%100:02d}'
     path = directory / f'review_passing_{season}.csv.gz'
@@ -89,7 +124,10 @@ def publish(directory, through, cache=CACHE, fetch=fetch_passing_day, *, indepen
     cached = (prior.iloc[:0] if independent else
               pd.read_csv(cache / f'passing-{year}.csv.gz', dtype={'GAME_ID':str},
                           usecols=PASSING_ARCHIVE_COLUMNS))
-    merged, weak = refresh(season, through, boxes, prior, cached, fetch)
+    slow = partial(fetch_passing_day, timeout=20) if independent and fetch is fetch_passing_day else None
+    merged, weak = refresh(season, through, boxes, prior, cached, fetch, slow_fetch=slow)
+    if check_source:
+        check_live_source(season, boxes, slow or fetch)
     if not path.exists() or not merged.equals(prior):
         payload = gzip.compress(merged.to_csv(index=False).encode(), mtime=0)
         meta.update(rows=len(merged), through=merged.GAME_DATE.max(),
@@ -99,8 +137,11 @@ def publish(directory, through, cache=CACHE, fetch=fetch_passing_day, *, indepen
         path.write_bytes(payload)
         info.write_text(json.dumps(meta, indent=2)+'\n')
     print(f'{season}: {len(merged)} rows through {merged.GAME_DATE.max()}')
+    missing_dates = [d for d in logs.attrs.get('incomplete_days', [])
+                     if d >= (through - timedelta(days=2)).isoformat()]
+    weak = sorted(set(weak).union(missing_dates))
     if weak:
-        print('::warning::Passing below 90% on ' + ', '.join(weak) + '. Retrying on the next run.')
+        print('::warning::Incomplete passing coverage or missing finals on ' + ', '.join(weak) + '. Retrying on the next run.')
     return path, weak
 
 
@@ -109,8 +150,9 @@ if __name__ == '__main__':
     parser.add_argument('directory', type=Path)
     parser.add_argument('--end', type=date.fromisoformat, required=True)
     parser.add_argument('--independent', action='store_true')
+    parser.add_argument('--check-source', action='store_true')
     args = parser.parse_args()
-    path, weak = publish(args.directory, args.end, independent=args.independent)
+    path, weak = publish(args.directory, args.end, independent=args.independent, check_source=args.check_source)
     if args.independent:
         info = json.loads(path.with_suffix('.source.json').read_text())
         print(f"Most recent verified tracking: {info['through']}")
@@ -118,8 +160,9 @@ if __name__ == '__main__':
         # Signal a full outage *after* allowing a partial recovery to publish.
         missing = len(weak) >= 3
         if missing:
-            print("::error::Three consecutive slates below 90% passing coverage")
+            print('::warning::Three recent slates still have incomplete passing coverage')
         import os
         if os.environ.get("GITHUB_OUTPUT"):
             with open(os.environ["GITHUB_OUTPUT"],"a") as output:
+                print("retry="+str(bool(weak)).lower(), file=output)
                 print("outage="+str(missing).lower(), file=output)

@@ -47,13 +47,13 @@ def bundled(season):
     return prior, seed
 
 
-def fetch_passing_day(season, day):
+def fetch_passing_day(season, day, *, timeout=5):
     """Fetch one NBA regular-season game day for all players."""
     nba_date = day.strftime('%m/%d/%Y')
     payload = leaguedashptstats.LeagueDashPtStats(
         pt_measure_type='Passing', player_or_team='Player', per_mode_simple='Totals',
         season=season, season_type_all_star='Regular Season', date_from_nullable=nba_date,
-        date_to_nullable=nba_date, timeout=5).get_dict()
+        date_to_nullable=nba_date, timeout=timeout).get_dict()
     expected = dict(Season=season, SeasonType='Regular Season', PtMeasureType='Passing',
                     PlayerOrTeam='Player', PerMode='Totals', DateFrom=nba_date, DateTo=nba_date)
     if any(payload['parameters'].get(k) != v for k, v in expected.items()):

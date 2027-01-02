@@ -1868,15 +1868,20 @@ does not blur their different effects on an Over or Under.
   The assist-role review reuses the public per-game passing checkpoint in
   `data/review_passing_2026-27.csv.gz` after app restarts. The adjacent
   `.source.json` gives the last game date, row count and checksum.
-  The overnight NBA job also writes a rolling copy on the `nba-review-passing`
-  branch after it publishes final results. It rechecks public NBA totals against
-  final ESPN boxes and retries missing players even on dates with some coverage.
-  Each run retries the three most recent incomplete dates and rotates through up
-  to three older dates. A warning identifies any of the last three game dates with
-  less than 90% coverage of matched appearances. This is a monitoring threshold
-  only. It never determines whether an individual qualifies for a role check.
-  The dashboard reads this copy in the background every ten minutes while active.
-  A failed download or checksum mismatch keeps the last good copy available.
+  The passing job maintains the rolling copy on the `nba-review-passing`
+  branch independently of grading. Each run reconciles NBA tracking against final
+  ESPN boxes, checks every incomplete date in the last 14 days and rotates through
+  older cached gaps. Up to five recent dates receive a second, sequential attempt
+  with a 20-second timeout. Already verified records survive a partial response.
+  If a recent final is missing, a recent slate falls below 90% coverage, or the
+  first job fails, a second GitHub-hosted runner retries against the latest
+  published copy. Manual and deployment runs also check the recovery job.
+  The coverage alarm does not determine a player's eligibility. Neither job
+  changes projections or publishes picks, odds or approved rotations.
+  Active dashboard reads recheck a current backup after ten minutes, a lagging
+  one after two minutes and an empty one after one minute. Refresh review checks
+  requests an immediate background recheck. A failed download or checksum
+  mismatch leaves the last verified copy available.
   Successful daily NBA responses are also saved atomically in the app's temporary
   cache as soon as the background request completes, even without another page rerun.
   The feed can reuse these on a process restart while checking for corrections;
