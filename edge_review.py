@@ -8,6 +8,7 @@ import json
 from pathlib import Path
 import numpy as np
 import rebound_assignments as assignments
+import threes_volume as volume
 import pandas as pd
 from sportsbook_lines import PLAY_THRESHOLD_PCT
 from edge_minutes import rotation_ev
@@ -78,7 +79,7 @@ An incoming zero-minute player requires an actual reprojected baseline; do not
 invent one by dividing a zero projection. Injury branches can supply fully
 recomputed frames instead (see assess_edges).
 """
-    out=team.copy(deep=True)
+    out=volume.original(team).copy(deep=True)
     original=out['Projected minutes'].to_numpy(float)
     updated=np.array([minutes[int(p)] for p in out.PLAYER_ID],float) if minutes is not None else original.copy()
     if not np.isfinite(updated).all() or (updated<0).any() or (updated>48).any() or abs(updated.sum()-240)>1e-6:
@@ -123,12 +124,17 @@ recomputed frames instead (see assess_edges).
         raw=production('Pre-team 3PM')*scale*weights('FG3A')
         if not np.isfinite(attempts).all() or not np.isfinite(raw).all() or attempts.sum()<=0:
             raise ValueError('Incomplete three-point attempt allocation.')
-        threes=raw*float(targets.iloc[0])/attempts.sum()
-        if exceeds_projected_points(threes,points).any():threes=raw
+        three_factor=float(targets.iloc[0])/attempts.sum()
+        if exceeds_projected_points(raw*three_factor,points).any():
+            three_factor=1.
+        threes=raw*three_factor
     out['Projected minutes']=updated
     for stat,values in dict(PTS=points,AST=assists,REB=rebounds,FG3M=threes,
                            PRA=points+assists+rebounds,STL=production('STL')*scale,
                            BLK=production('BLK')*scale).items():out[stat]=values
+    if volume.BASE_M in team:
+        out['FG3A'] = attempts*three_factor if len(targets) else production('FG3A')*scale*weights('FG3A')
+        return volume.apply(out, team[volume.SPREAD])
     return out
 
 

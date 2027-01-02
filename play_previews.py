@@ -6,6 +6,7 @@ import re
 
 import pandas as pd
 import requests
+import threes_volume as volume
 
 from edge_minutes_flags import forecast_index, minute_context, minutes_badges
 from edge_rating_table import player_projection_cards, review_badges, warning_snapshot
@@ -66,7 +67,7 @@ def preview_frames(query, api_key, schedule_on, project, adjust, *, now):
         except (KeyError, TypeError, ValueError, IndexError, AttributeError, OddsFeedError):
             # A missing spread or team rate cannot erase the player projection.
             final = before
-    return dict(game=game, base=base, final=final, lines=lines or {})
+    return dict(game=game, base=base, final=volume.apply(final), lines=lines or {})
 
 
 def preview_game(query, api_key, schedule_on, project, adjust, *, now, starters=None):

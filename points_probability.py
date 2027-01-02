@@ -7,6 +7,7 @@ import math
 import numpy as np
 import pandas as pd
 
+from threes_volume import BASE_M
 from live_projections import match_player_stats, name_key
 from sportsbook_lines import player_quotes
 
@@ -31,7 +32,8 @@ def scoring_context(roster, current):
 
 def scoring_components(row, observed=None, profile=None):
     profile = model_profile() if profile is None else profile
-    mean, threes = float(row['PTS']), float(row['FG3M'])
+    mix_threes = row.get(BASE_M, np.nan)
+    mean, threes = float(row['PTS']), float(row['FG3M'] if pd.isna(mix_threes) else mix_threes)
     minutes = float(row['Projected minutes'])
     if not all(np.isfinite([mean, threes, minutes])) or mean < 0 or threes < 0 or minutes <= 0:
         raise ValueError('Needs valid points, threes and positive minutes')

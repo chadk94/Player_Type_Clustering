@@ -1,6 +1,7 @@
 """How far a single player's minutes can move while a posted play still qualifies."""
 import numpy as np
 import rebound_assignments as assignments
+import threes_volume as volume
 import pandas as pd
 
 from points_probability import points_scenario_tails, PROBABILITY_COLUMNS
@@ -39,7 +40,7 @@ def _minutes_projections(team, index, minutes):
     else:
         rebounds = scaled('REB')[:, index]
 
-    threes = scaled('FG3M')[:, index]
+    threes = scaled(volume.BASE_M if volume.BASE_M in team else 'FG3M')[:, index]
     attempt_target = player.get('Candidate team 3PA', np.nan)
     if pd.notna(attempt_target):
         raw_makes = scaled('Pre-team 3PM')
@@ -50,7 +51,9 @@ def _minutes_projections(team, index, minutes):
         fallback = exceeds_projected_points(makes, points).any(axis=1)
         threes = np.where(fallback, raw_makes[:, index], makes[:, index])
 
-    return {'PTS': points[:, index], 'AST': assists, 'REB': rebounds, '3PM': threes,
+    scoring = {'Scoring 3PM': threes} if volume.BASE_M in team else {}
+    return {**scoring, 'PTS': points[:, index], 'AST': assists, 'REB': rebounds,
+            '3PM': volume.grid(player, minutes, threes),
             'PRA': points[:, index] + rebounds + assists,
             'STL': scaled('STL')[:, index], 'BLK': scaled('BLK')[:, index]}
 
@@ -89,7 +92,7 @@ def _grid_ev(row, player, observed, forecasts):
         raise ValueError('Individual baseline unavailable')
     means = forecasts[row.Stat]
     if row.Stat == 'PTS':
-        over, under = points_scenario_tails(player, observed, means, forecasts['3PM'], line)
+        over, under = points_scenario_tails(player, observed, means, forecasts.get('Scoring 3PM', forecasts['3PM']), line)
     else:
         over, under, _, _ = count_tails(player.PLAYER_ID, row.Stat, means, line)
     win, loss = (over, under) if row.Play == 'Over' else (under, over)

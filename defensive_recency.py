@@ -7,6 +7,7 @@ import pandas as pd
 
 from team_rate_blend import DEFENSIVE_RATE_COLUMNS, season_rates
 from team_assists import apply_team_assists
+import threes_volume as volume
 from team_threes import apply_team_threes
 from team_rebounds import apply_team_rebounds
 
@@ -79,9 +80,11 @@ def compare_game(final, rates, opponents):
             if col not in active or not np.isfinite(active[col]).all() or active[col].nunique() != 1:
                 raise ValueError(f'{team}: a verified {col} is needed')
         targets[team] = float(active['Market team total'].iloc[0])
-    trial, _, errors = apply_team_assists(final, targets, rates['assists'], opponents)
+    trial, _, errors = apply_team_assists(volume.original(final), targets, rates['assists'], opponents)
     trial, _, three_errors = apply_team_threes(trial, targets, rates['threes'], opponents)
     trial, _, reb_errors = apply_team_rebounds(trial, targets, rates['rebounds_own'], rates['rebounds_allowed'], opponents)
+    if volume.BASE_M in final:
+        trial = volume.apply(trial, final[volume.SPREAD])
     if errors or three_errors or reb_errors:
         raise ValueError('; '.join(errors + three_errors + reb_errors))
     rows, player_rows = [], []

@@ -6,6 +6,7 @@ from edge_precompute import IdleEdges, saved_game_inputs, yield_to_dashboard
 from background_feed import BackgroundFeed
 from injury_audio import voice_clip
 import steal_calibration
+import threes_volume as volume
 import rebound_assignments as assignments
 from steal_deflections import StealDeflectionFeed, POLICY_VERSION as STEAL_POLICY_VERSION
 from block_history import prior_samples as block_prior_samples, POLICY_VERSION as BLOCK_POLICY_VERSION
@@ -670,6 +671,11 @@ def player_market_snapshot(team, opponent, scheduled_start, book, *, ui=None):
         return event, game_lines, props, str(exc)
 
 
+@st.cache_data(max_entries=4, show_spinner=False)
+def three_references(logs, identities, day, forecasts, version):
+    return volume.references(logs, identities, day, forecasts)
+
+
 def team_projection_preview(ui, frame, event, book, api_key, team_rates):
     return team_projection_from_lines(ui, frame, event, book, team_rates, load_team_game_lines(event, book, api_key))
 
@@ -679,7 +685,7 @@ def team_projection_from_lines(ui, frame, event, book, team_rates, game_lines, *
         targets = market_targets(game_lines, event, book, allow_saved=True)
     except (OddsFeedError,ValueError,KeyError,TypeError,AttributeError):
         ui.caption('Team points, assist, three-point and rebound adjustments unavailable: no usable current or saved spread/total for this sportsbook and game. Existing model estimates are retained.')
-        return frame
+        return volume.apply(frame)
     render_source(ui, game_lines, 'Game spread/total')
     # Prices and provenance are checked before reusing any team calculations.
     memo = st.session_state.get('team_adjustments_cache')
@@ -692,7 +698,7 @@ def team_projection_from_lines(ui, frame, event, book, team_rates, game_lines, *
     values = pd.util.hash_pandas_object(frame, index=True).to_numpy().tobytes()
     # Single-team previews also depend on the opposing rotation.
     lineup_key = None if lineup_shares is None else tuple(sorted(lineup_shares.items()))
-    cache_key = (POLICY_VERSION, lineup_key, event['id'], book, tuple(sorted(targets.items())), tuple(frame.columns),
+    cache_key = (POLICY_VERSION, volume.VERSION, lineup_key, event['id'], book, tuple(sorted(targets.items())), tuple(frame.columns),
                  hashlib.sha256(values).digest())
     if cache_key not in cache:
         notes = ProjectionNotes()
@@ -754,7 +760,7 @@ def calculate_team_adjustments(ui, frame, targets, event, team_rates, lineup_sha
         adjusted,three_summary,three_issues = apply_team_threes(adjusted,targets,team_rates['threes'],{home:away,away:home})
         if not three_summary.empty:
             details = [f"{r.Team}: {r['Original 3PM']:.2f} → {r['Team 3PM target']:.2f} threes ({(r.Factor-1)*100:+.2f}%)" for _,r in three_summary.iterrows()]
-            ui.caption('Team three-point adjustment · '+'; '.join(details)+'. Uses progressively blended 3PA/FGA rates to target attempts. Normalized archetype attempt shares and each player’s shooting percentage determine makes; changing minutes recalculates both.')
+            ui.caption('Team three-point adjustment before player volume and minutes risk · '+'; '.join(details)+'. Uses progressively blended 3PA/FGA rates to target attempts. Normalized archetype attempt shares and each player’s shooting percentage determine makes; changing minutes recalculates both.')
         if three_issues:
             ui.caption('Threes kept at model estimates: '+'; '.join(three_issues))
     except (ValueError,KeyError,TypeError,OSError):
@@ -773,7 +779,10 @@ def calculate_team_adjustments(ui, frame, targets, event, team_rates, lineup_sha
             ui.caption('Rebounds kept at model estimates: '+'; '.join(rebound_issues))
     except (ValueError,KeyError,TypeError,OSError):
         ui.caption('Team rebound adjustment unavailable: historical team rates could not be verified. Existing rebound estimates are retained.')
-    ui.caption('PRA uses updated points + updated rebounds + updated assists. Threes adjust the scoring mix within those points. Matchup ratings show the original opponent effect before team adjustments.')
+    adjusted = volume.apply(adjusted, abs(targets[home]-targets[away]))
+    if volume.EXPOSURE in adjusted:
+        ui.caption('Threes use 50% matchup and 50% historical attempt rates with short-game risk. Points retain the original scoring mix.')
+    ui.caption('PRA uses updated points + updated rebounds + updated assists. Matchup ratings show the original opponent effect before team adjustments.')
     return adjusted
 
 
@@ -834,7 +843,7 @@ def team_game_projection(ui, game, book_name, schedule, now, snapshots, team_rat
     if blocked:
         ui.warning(blocked)
         return
-    snapshot_key = (game['key'], BOOKS[book_name], POLICY_VERSION, MATCHUP_POLICY_VERSION, SHOOTING_POLICY_VERSION, PLAYER_RATE_POLICY_VERSION, ASSIST_POLICY_VERSION, STEAL_POLICY_VERSION, steal_calibration.VERSION, BLOCK_POLICY_VERSION)
+    snapshot_key = (game['key'], BOOKS[book_name], POLICY_VERSION, MATCHUP_POLICY_VERSION, SHOOTING_POLICY_VERSION, PLAYER_RATE_POLICY_VERSION, ASSIST_POLICY_VERSION, STEAL_POLICY_VERSION, steal_calibration.VERSION, BLOCK_POLICY_VERSION, volume.VERSION)
     order = [game['Away'], game['Home']]
     base, before = game_frames(*order, game['GameTimeUTC'])
     if 'Approved role' in before:
@@ -872,7 +881,7 @@ def team_game_projection(ui, game, book_name, schedule, now, snapshots, team_rat
             base, before, final = (saved[name].copy(deep=True) for name in ['base', 'before', 'final'])
             ui.caption(f"Showing the pregame projection saved at {saved['saved_at'].tz_convert('America/Denver'):%I:%M %p %Z}. In-game odds are not used.")
         else:
-            final = before.copy()
+            final = volume.apply(before)
             ui.caption('Pregame lines are unavailable and no pregame projection is saved in this session. Showing model projections without team-target adjustments.')
     return base, before, final
 
@@ -1504,6 +1513,13 @@ def render_live_dashboard(ui, roster):
             # Multiple simultaneous approvals can conflict. Do not stack them.
             return {p:r for options in active.values() if len(options)==1 for p,r in options[0].items()}
 
+        @lru_cache(maxsize=3)
+        def volume_inputs(day):
+            ids = {int(pid): str(row.ESPN_PLAYER_ID) for pid, row in matched_players.items()
+                   if pd.notna(row.get('ESPN_PLAYER_ID'))}
+            forecasts = forecast_index(st.session_state.get('nba_minutes_link', {}).get('forecast_review'), day)
+            return three_references(logs, ids, day, forecasts, volume.VERSION)
+
         matchup_frame_cache = {}
         def game_frames(away, home, start, mode='blended', *, preview=None, cached_only=False):
             frame = project_for_game(home, away, start, mode)
@@ -1517,6 +1533,7 @@ def render_live_dashboard(ui, roster):
                 labeled, effective = roles.apply_roles(base, game_roster, changes)
                 before = apply_matchup(labeled.assign(Opponent=opponents), effective, teams, prior_effects, current_effects)
                 before = assignments.attach(before, approved_bundle, away, home, start)
+                before = volume.attach(before, volume_inputs(pd.Timestamp(start).tz_convert(roles.EAST).date()))
                 if len(matchup_frame_cache) >= 96:
                     del matchup_frame_cache[next(iter(matchup_frame_cache))]
                 matchup_frame_cache[key] = base, before
@@ -1559,7 +1576,7 @@ def render_live_dashboard(ui, roster):
             return comparison_rates(prior_team_rates(), team_rates, logs)
         probability_context = {int(pid): row.to_dict() for pid, row in matched_players.items()}
         ui.caption(f'Allowed assist, three-attempt and offensive-rebound shares use a {DEFENSIVE_PRIOR_GAMES:g}-game prior through eight completed games, then phase out last season by {DEFENSIVE_FULL_CURRENT_GAMES:g}. Other team rates keep a {PRIOR_GAMES:g}-game prior. Threes preserve individual shooting percentages; PRA uses final points + rebounds + assists.')
-        ui.caption('Three-point accuracy blends prior-career NBA shooting with this season using a 200-attempt prior. Career weight never falls below 50%. Minutes and normalized archetype attempt shares still determine volume. Players without prior NBA attempts retain their existing baseline.')
+        ui.caption('Three-point accuracy blends prior-career NBA shooting with this season using a 200-attempt prior. Career weight never falls below 50%. Threes blend matchup and historical attempts per minute equally, with a short-game allowance for threes only. Players without prior NBA attempts retain their existing baseline.')
         ui.caption(f"Archetype matchups count last season as {matchup_prior_games('PTS'):g} games for points, three-point attempts, assists and rebounds, "
                    f"{matchup_prior_games('STL'):g} for steals and blocks, and {MATCHUP_PRIOR_GAMES:g} for the other stat components. Three-point makes follow attempts.")
         with ui.expander('Team rate weights and data coverage'):
@@ -1726,6 +1743,12 @@ def render_live_dashboard(ui, roster):
             if market_error:
                 ui.caption(market_error)
             if event is None:
+                standalone = volume.apply(volume.attach(adjusted if adjusted_on else baseline, volume_inputs(player_day)))
+                preview.loc[preview.Stat.eq('3PM'), 'Projected'] = standalone.iloc[0].FG3M
+                if adjusted_on:
+                    adjusted = standalone
+                else:
+                    baseline = standalone
                 if not market_error:
                     ui.caption(f'No matching pregame sportsbook event is available for {team} vs {opponent}. Lines stay blank after tip-off; prices from a later rematch are not substituted.')
             else:
@@ -1737,6 +1760,7 @@ def render_live_dashboard(ui, roster):
                     replacement = adjusted if adjusted_on else baseline
                     full_team = pd.concat([full_team.iloc[:position], replacement, full_team.iloc[position+1:]],
                                           ignore_index=True)
+                full_team = volume.attach(full_team, volume_inputs(player_day))
                 market_team = team_projection_from_lines(ui, full_team, event, book_key, team_rates, game_lines,
                                                          lineup_shares=player_lineup_shares)
                 recent_source = market_team
@@ -1912,7 +1936,7 @@ def render_live_dashboard(ui, roster):
                             final = team_projection_preview(ui, before, event, BOOKS[matchup_book], key, team_rates)
                         except (OddsFeedError, requests.RequestException, ValueError, KeyError, TypeError):
                             ui.caption(f'{away} @ {home}: game team adjustments unavailable; retaining matchup projections.')
-                    frames.append(final)
+                    frames.append(volume.apply(final))
             if uncovered:
                 extra = f' {len(uncovered)-1} other scheduled games are also not covered.' if len(uncovered)>1 else ''
                 ui.warning(uncovered[0] + extra)
@@ -2374,7 +2398,8 @@ def render_live_dashboard(ui, roster):
             opponents = base.Team.map({a:h, h:a})
             before = apply_matchup(labeled.assign(Opponent=opponents), effective, teams, prior_effects, current_effects)
             before = assignments.attach(before, approved_bundle, a, h, case.tip)
-            frames[side] = base, before, before
+            before = volume.attach(before, volume_inputs(day))
+            frames[side] = base, before, volume.apply(before)
         # Match exactly once. Both alternatives use the same line or both stay uncalibrated.
         api_key = get_odds_api_key()
         if api_key and book_name in BOOKS:
@@ -2469,7 +2494,7 @@ def render_live_dashboard(ui, roster):
                             basis = f'{book_name} team targets'
                 except (OddsFeedError, requests.RequestException, ValueError, TypeError, KeyError):
                     pass
-            return pair[0].set_index('PLAYER_ID'), pair[1].set_index('PLAYER_ID'), basis
+            return volume.apply(pair[0]).set_index('PLAYER_ID'), volume.apply(pair[1]).set_index('PLAYER_ID'), basis
         render_roles(ui, role_state, game_roster_on(day), games, role_reviews, preview,
                      report, injury_report_feed().invalidate,
                      lineup_summary=lambda: show_starters(ui, games, approved_bundle, lineup_matches,
